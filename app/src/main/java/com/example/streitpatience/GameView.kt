@@ -677,6 +677,42 @@ class GameView(context: Context) : View(context) {
         }
     }
 
+    /** Cache für geladene Bitmaps */
+    private val bitmapCache = mutableMapOf<String, Bitmap>()
+
+    private fun getCardBitmap(card: Card, w: Float, h: Float): Bitmap {
+        val key = if (card.faceUp) "card_${card.rank}_${suitToSymbol(card.suit)}" else "back_${if (card.owner == 0) "red" else "black"}"
+        
+        if (bitmapCache[key] != null) return bitmapCache[key]!!
+        
+        val resourceId = resources.getIdentifier(key, "drawable", context.packageName)
+        if (resourceId == 0) {
+            // Fallback: leere Bitmap
+            return Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+        }
+        
+        val options = BitmapFactory.Options().apply {
+            inMutable = true
+            inScaled = true
+        }
+        val sourceBitmap = BitmapFactory.decodeResource(resources, resourceId, options)
+        if (sourceBitmap == null) {
+            return Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+        }
+        
+        // Skalieren auf die gewünschte Größe
+        val scaledBitmap = Bitmap.createScaledBitmap(sourceBitmap, w.toInt(), h.toInt(), true)
+        bitmapCache[key] = scaledBitmap
+        return scaledBitmap
+    }
+
+    private fun suitToSymbol(suit: Suit): String = when (suit) {
+        Suit.HERZ -> "hearts"
+        Suit.KARO -> "diamonds"
+        Suit.KREUZ -> "clubs"
+        Suit.PIK -> "spades"
+    }
+
     private fun drawCardContents(
         canvas: Canvas,
         card: Card,
@@ -687,35 +723,49 @@ class GameView(context: Context) : View(context) {
         invalid: Boolean
     ) {
         val h = w * 1.45f
-        val rect = RectF(x + 2, y, x + w - 2, y + h)
-        paint.style = Paint.Style.FILL
-        paint.color = when {
-            card.faceUp -> Color.WHITE
-            card.owner == 0 -> Color.rgb(165, 32, 40)
-            else -> Color.rgb(28, 28, 34)
-        }
-        canvas.drawRoundRect(rect, 10f, 10f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
-        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        val bitmap = getCardBitmap(card, w, h)
+        
+        if (bitmap.width > 0 && bitmap.height > 0) {
+            canvas.drawBitmap(bitmap, x, y, paint)
+        } else {
+            // Fallback: alte Zeichnmethode
+            val rect = RectF(x + 2, y, x + w - 2, y + h)
+            paint.style = Paint.Style.FILL
+            paint.color = when {
+                card.faceUp -> Color.WHITE
+                card.owner == 0 -> Color.rgb(165, 32, 40)
+                else -> Color.rgb(28, 28, 34)
+            }
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
 
+            if (invalid) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 6f
+                paint.color = Color.rgb(220, 30, 30)
+                canvas.drawRoundRect(rect, 10f, 10f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(60, 220, 30, 30)
+                canvas.drawRoundRect(rect, 10f, 10f, paint)
+            }
+
+            if (!card.faceUp) return
+            val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
+            val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
+            drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
+            drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
+        }
+        
         if (invalid) {
-            // Roter Rahmen + hauchrote Fläche: Zug ist nicht erlaubt
+            // Roter Rahmen für ungültige Züge
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 6f
             paint.color = Color.rgb(220, 30, 30)
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb(60, 220, 30, 30)
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            canvas.drawRect(RectF(x, y, x + w, y + h), paint)
         }
-
-        if (!card.faceUp) return
-        val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
-        val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
-        drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
-        drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
     }
 
     private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int) {
