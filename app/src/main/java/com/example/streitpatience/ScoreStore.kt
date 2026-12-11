@@ -1,0 +1,100 @@
+package com.example.streitpatience
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Verwaltet Spielernamen, Punktestände und Highscores über mehrere Partien.
+ * Reine Kotlin-Klasse ohne Android-Abhängigkeiten, damit sie in Unit-Tests läuft.
+ * Persistenz erfolgt über serialize()/parse() (z. B. in SharedPreferences abgelegt).
+ */
+class ScoreStore {
+
+    /** Punkte eines Spielers: Siege, Niederlagen, Unentschieden. */
+    data class PlayerStats(val name: String, val wins: Int, val losses: Int, val draws: Int) {
+        val games: Int get() = wins + losses + draws
+    }
+
+    private val wins = mutableMapOf<String, Int>()
+    private val losses = mutableMapOf<String, Int>()
+    private val draws = mutableMapOf<String, Int>()
+
+    /**
+     * Trägt das Ergebnis einer Partie ein.
+     * @param name0 Name von Spieler Rot (owner 0)
+     * @param name1 Name von Spieler Schwarz (owner 1)
+     * @param winner 0 oder 1 bei Sieg, null bei Unentschieden
+     */
+    fun recordGame(name0: String, name1: String, winner: Int?) {
+        val red = normalize(name0, DEFAULT_RED)
+        val black = normalize(name1, DEFAULT_BLACK)
+        if (winner == null) {
+            draws[red] = (draws[red] ?: 0) + 1
+            draws[black] = (draws[black] ?: 0) + 1
+        } else {
+            val winnerName = if (winner == 0) red else black
+            val loserName = if (winner == 0) black else red
+            wins[winnerName] = (wins[winnerName] ?: 0) + 1
+            losses[loserName] = (losses[loserName] ?: 0) + 1
+        }
+    }
+
+    /** Punkte eines Spielers (0/0/0, wenn noch nicht gespielt). */
+    fun statsFor(name: String): PlayerStats {
+        val n = normalize(name, DEFAULT_RED)
+        return PlayerStats(n, wins[n] ?: 0, losses[n] ?: 0, draws[n] ?: 0)
+    }
+
+    /**
+     * Highscore-Liste: nach Siegen absteigend, dann Unentschieden, dann Namen aufsteigend.
+     * Spieler ohne Spiele fehlen in der Liste.
+     */
+    fun leaderboard(): List<PlayerStats> {
+        val names = (wins.keys + losses.keys + draws.keys).distinct()
+        return names.map { statsFor(it) }
+            .sortedWith(
+                compareByDescending<PlayerStats> { it.wins }
+                    .thenByDescending { it.draws }
+                    .thenBy { it.name }
+            )
+    }
+
+    /** Serialisiert alle Punkte als JSON-String. */
+    fun serialize(): String {
+        val array = JSONArray()
+        for (stats in leaderboard()) {
+            array.put(JSONObject()
+                .put("name", stats.name)
+                .put("wins", stats.wins)
+                .put("losses", stats.losses)
+                .put("draws", stats.draws))
+        }
+        return array.toString()
+    }
+
+    /** Ersetzt den Inhalt durch den Zustand aus einem serialize()-String. */
+    fun parse(json: String) {
+        wins.clear()
+        losses.clear()
+        draws.clear()
+        val array = JSONArray(json)
+        for (i in 0 until array.length()) {
+            val o = array.getJSONObject(i)
+            val name = o.getString("name")
+            if (o.optInt("wins", 0) > 0) wins[name] = o.getInt("wins")
+            if (o.optInt("losses", 0) > 0) losses[name] = o.getInt("losses")
+            if (o.optInt("draws", 0) > 0) draws[name] = o.getInt("draws")
+        }
+    }
+
+    companion object {
+        const val DEFAULT_RED = "Rot"
+        const val DEFAULT_BLACK = "Schwarz"
+
+        /** Leere Namen fallen auf den Standardnamen zurück, sonst wird getrimmt. */
+        fun normalize(name: String, fallback: String): String {
+            val trimmed = name.trim()
+            return if (trimmed.isEmpty()) fallback else trimmed
+        }
+    }
+}
