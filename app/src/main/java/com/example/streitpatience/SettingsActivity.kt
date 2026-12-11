@@ -20,17 +20,22 @@ import android.widget.LinearLayout
 class SettingsActivity : Activity() {
 
     private lateinit var settings: GameSettings
+    private lateinit var layoutSettings: LayoutSettings
     private lateinit var stoppSwitch: Switch
     private lateinit var priorityFree: RadioButton
     private lateinit var priorityEnforced: RadioButton
     private lateinit var handFree: RadioButton
     private lateinit var handMustPlay: RadioButton
     private lateinit var sequenceSwitch: Switch
+    private lateinit var layoutClassic: RadioButton
+    private lateinit var layoutZones: RadioButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = GameSettings(this)
+        layoutSettings = LayoutSettings(this)
         val rules = settings.load()
+        val layoutMode = layoutSettings.load()
 
         val density = resources.displayMetrics.density
         fun padding(dp: Int) = (dp * density).toInt()
@@ -59,6 +64,14 @@ class SettingsActivity : Activity() {
             text = getString(R.string.settings_sequence_moves)
             isChecked = rules.sequenceMovesEnabled
         }
+        layoutClassic = RadioButton(this).apply {
+            text = getString(R.string.settings_layout_classic)
+            isChecked = layoutMode == LayoutMode.CLASSIC
+        }
+        layoutZones = RadioButton(this).apply {
+            text = getString(R.string.settings_layout_zones)
+            isChecked = layoutMode == LayoutMode.ZONES
+        }
 
         fun heading(textRes: Int) = TextView(this).apply {
             text = getString(textRes)
@@ -79,6 +92,10 @@ class SettingsActivity : Activity() {
         val handGroup = RadioGroup(this).apply {
             addView(handFree)
             addView(handMustPlay)
+        }
+        val layoutGroup = RadioGroup(this).apply {
+            addView(layoutClassic)
+            addView(layoutZones)
         }
 
         val saveButton = Button(this).apply {
@@ -105,6 +122,8 @@ class SettingsActivity : Activity() {
                 textSize = 22f
                 setPadding(0, 0, 0, padding(12))
             })
+            addView(heading(R.string.settings_layout_title))
+            addView(layoutGroup)
             addView(stoppSwitch)
             addView(description(R.string.settings_stopp_desc))
             addView(heading(R.string.settings_priority_title))
@@ -128,6 +147,9 @@ class SettingsActivity : Activity() {
                 else HandCardRuleOption.FREE,
                 sequenceMovesEnabled = sequenceSwitch.isChecked
             )
+        )
+        layoutSettings.save(
+            if (layoutZones.isChecked) LayoutMode.ZONES else LayoutMode.CLASSIC
         )
         finish()
     }

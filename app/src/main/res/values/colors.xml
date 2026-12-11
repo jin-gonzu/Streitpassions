@@ -13,4 +13,14 @@
     <color name="highlight_valid">#8000FF00</color>  <!-- Gültiges Ziel (grün, 50% Alpha) -->
     <color name="text_white">#FFFFFF</color>
     <color name="text_gray">#808080</color>
+
+    <!-- Zonen-Layout -->
+    <color name="zone_computer_border">#2196F3</color>  <!-- Computer-Zone: Blau -->
+    <color name="zone_player_border">#4CAF50</color>    <!-- Spieler-Zone: Grün -->
+    <color name="zone_computer_background">#332196F3</color>  <!-- Computer-Zone: blau getönt (20%) -->
+    <color name="zone_player_background">#334CAF50</color>    <!-- Spieler-Zone: grün getönt (20%) -->
+    <color name="zone_aces_background">#0F3D26</color>    <!-- Ass-Stapel Mitte: vertiefte Fläche -->
+    <color name="zone_aces_border">#FFFFFF44</color>      <!-- Ass-Stapel Mitte: dezente Umrandung -->
+    <color name="zone_bar_background">#10281C</color>   <!-- HUD-/Aktionsleiste -->
+    <color name="zone_label">#FFFFFFCC</color>           <!-- Zonen-Beschriftung -->
 </resources>

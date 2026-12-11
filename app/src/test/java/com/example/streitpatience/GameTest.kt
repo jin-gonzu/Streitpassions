@@ -17,7 +17,7 @@ class GameTest {
     @Test
     fun testNewGame_CreatesCorrectNumberOfPiles() {
         val allPiles = game.hands + game.wastes + game.reserves + game.tableau + game.foundations
-        assertEquals(20, allPiles.size) // 2 hands + 2 wastes + 2 reserves + 8 tableau + 8 foundations
+        assertEquals(22, allPiles.size) // 2 hands + 2 wastes + 2 reserves + 8 tableau + 8 foundations
     }
 
     @Test
@@ -40,12 +40,14 @@ class GameTest {
         // Jeder Spieler sollte Karten auf der Hand haben
         // 52 Karten pro Spieler - 13 Reserve = 39, aber 4 gehen ins Tableau
         // Also: 39 - 4 = 35? Lass uns die tatsächliche Anzahl prüfen
-        val player0TotalCards = game.reserves[0].cards.size + 0 + game.hands[0].cards.size
-        val player1TotalCards = game.reserves[1].cards.size + game.hands[1].cards.size
+        val player0Total = game.reserves[0].cards.size + game.hands[0].cards.size +
+            game.wastes[0].cards.size + game.tableau.subList(4, 8).sumOf { it.cards.size }
+        val player1Total = game.reserves[1].cards.size + game.hands[1].cards.size +
+            game.wastes[1].cards.size + game.tableau.subList(0, 4).sumOf { it.cards.size }
         
         // Jeder Spieler sollte 52 Karten insgesamt haben
-        assertEquals(52, game.allPiles.filter { it.owner == 0 }.sumOf { it.cards.size })
-        assertEquals(52, game.allPiles.filter { it.owner == 1 }.sumOf { it.cards.size })
+        assertEquals(52, player0Total)
+        assertEquals(52, player1Total)
     }
 
     @Test
@@ -137,32 +139,39 @@ class GameTest {
     @Test
     fun testIsSource_OwnHandIsSource() {
         game.newGame()
+        // Handkarten sind nach newGame face-down; erst face-up + eigener Zug macht sie zur Quelle
+        game.currentPlayer = 0
+        game.hands[0].top?.faceUp = true
         assertTrue(game.isSource(game.hands[0]))
+        game.currentPlayer = 1
+        game.hands[1].top?.faceUp = true
         assertTrue(game.isSource(game.hands[1]))
     }
 
     @Test
     fun testIsSource_OwnReserveIsSource() {
         game.newGame()
+        // Reserve-Top ist nach newGame face-up; Quelle nur f�r den Spieler am Zug
+        game.currentPlayer = 0
         assertTrue(game.isSource(game.reserves[0]))
+        game.currentPlayer = 1
         assertTrue(game.isSource(game.reserves[1]))
     }
 
     @Test
-    fun testIsSource_OwnWasteIsSource() {
+    fun testIsSource_WasteIsNotSource() {
         game.newGame()
+        game.currentPlayer = 0
         // Wastes können auch Quellen sein, wenn sie Karten haben
         // Aber standardmäßig sind sie leer nach newGame
         // Lass uns eine Karte auf den Waste legen
-        game.tapHand(game.hands[0]) // Deckt die oberste Handkarte auf
-        game.tapHand(game.hands[0]) // Legt sie auf den Waste
+        game.hands[0].top?.faceUp = true
+        assertTrue(game.move(game.hands[0], game.wastes[0])) // Hand -> eigener Waste
         
         // Jetzt sollte der Waste des aktuellen Spielers eine Quelle sein
         // Aber nur wenn er Karten hat und die oberste face-up ist
-        if (game.wastes[0].cards.isNotEmpty()) {
-            game.wastes[0].top?.faceUp = true
-            assertTrue(game.isSource(game.wastes[0]))
-        }
+        // Waste ist Ziel-Stapel und laut isSource() keine Quelle
+        assertFalse(game.isSource(game.wastes[0]))
     }
 
     @Test
@@ -217,6 +226,7 @@ class GameTest {
     @Test
     fun testCanMove_ToFoundation_AceStartsFoundation() {
         game.newGame()
+        game.currentPlayer = 0
         // Lege ein Ass auf eine leere Foundation
         val ace = Card(Suit.HERZ, 1, 0, true)
         game.hands[0].cards.add(ace)
@@ -227,6 +237,7 @@ class GameTest {
     @Test
     fun testCanMove_ToFoundation_SequentialCards() {
         game.newGame()
+        game.currentPlayer = 0
         // Lege ein Ass auf Foundation
         val ace = Card(Suit.HERZ, 1, 0, true)
         val two = Card(Suit.HERZ, 2, 0, true)
@@ -264,6 +275,7 @@ class GameTest {
     @Test
     fun testCanMove_ToTableau_AlternatingColors() {
         game.newGame()
+        game.currentPlayer = 0
         // Rote Karte (Herz) auf schwarze Karte (Kreuz)
         val redCard = Card(Suit.HERZ, 5, 0, true)
         val blackCard = Card(Suit.KREUZ, 6, 0, true)
@@ -290,6 +302,7 @@ class GameTest {
     @Test
     fun testCanMove_ToTableau_DescendingRank() {
         game.newGame()
+        game.currentPlayer = 0
         // 5 auf 6 (absteigend)
         val five = Card(Suit.HERZ, 5, 0, true)
         val six = Card(Suit.KREUZ, 6, 0, true)
@@ -316,6 +329,8 @@ class GameTest {
     @Test
     fun testCanMove_ToTableau_EmptyTableau() {
         game.newGame()
+        game.currentPlayer = 0
+        game.tableau[0].cards.clear() // nach newGame liegt hier bereits 1 Karte
         // Leere Tableau kann jede Karte aufnehmen
         val king = Card(Suit.HERZ, 13, 0, true)
         game.hands[0].cards.add(king)
@@ -328,6 +343,7 @@ class GameTest {
     @Test
     fun testCanMove_ToWaste_OwnWasteFromHand() {
         game.newGame()
+        game.currentPlayer = 0
         // Von der eigenen Hand auf den eigenen Waste
         val card = Card(Suit.HERZ, 5, 0, true)
         game.hands[0].cards.add(card)
@@ -375,6 +391,8 @@ class GameTest {
     @Test
     fun testCanMove_ToReserve_OwnReserve_ReturnsFalse() {
         game.newGame()
+        game.currentPlayer = 0
+        game.reserves[0].cards.clear() // leerer gegnerischer Stapel -> fitsOpponent false
         val card = Card(Suit.HERZ, 5, 0, true)
         game.hands[0].cards.add(card)
         
@@ -387,6 +405,7 @@ class GameTest {
     @Test
     fun testMove_ValidMove_ReturnsTrue() {
         game.newGame()
+        game.currentPlayer = 0
         val ace = Card(Suit.HERZ, 1, 0, true)
         game.hands[0].cards.add(ace)
         
@@ -421,6 +440,7 @@ class GameTest {
     @Test
     fun testMove_ValidMove_TransfersCard() {
         game.newGame()
+        game.currentPlayer = 0
         val ace = Card(Suit.HERZ, 1, 0, true)
         game.hands[0].cards.add(ace)
         val initialHandSize = game.hands[0].cards.size
@@ -439,8 +459,9 @@ class GameTest {
         val card1 = Card(Suit.HERZ, 1, 0, true)
         val card2 = Card(Suit.HERZ, 2, 0, false) // Face down
         
-        game.reserves[0].cards.add(card1)
-        game.reserves[0].cards.add(card2)
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(card2) // face-down Karte liegt unten
+        game.reserves[0].cards.add(card1) // Ass (face-up, Rang 1) liegt oben
         
         val initialSize = game.reserves[0].cards.size
         
@@ -454,6 +475,7 @@ class GameTest {
     @Test
     fun testMove_ToWaste_EndsTurn() {
         game.newGame()
+        game.currentPlayer = 0
         val card = Card(Suit.HERZ, 5, 0, true)
         game.hands[0].cards.add(card)
         
@@ -468,6 +490,7 @@ class GameTest {
     @Test
     fun testMove_ToFoundation_DoesNotEndTurn() {
         game.newGame()
+        game.currentPlayer = 0
         val ace = Card(Suit.HERZ, 1, 0, true)
         game.hands[0].cards.add(ace)
         
@@ -482,6 +505,8 @@ class GameTest {
     @Test
     fun testMove_ToTableau_DoesNotEndTurn() {
         game.newGame()
+        game.currentPlayer = 0
+        game.tableau[0].cards.clear() // leeres Tableau nimmt jede Karte auf
         val card = Card(Suit.HERZ, 5, 0, true)
         game.hands[0].cards.add(card)
         
@@ -498,6 +523,7 @@ class GameTest {
     @Test
     fun testTapHand_DecksTopCard() {
         game.newGame()
+        game.currentPlayer = 0
         val initialHandSize = game.hands[0].cards.size
         
         // Die oberste Karte sollte face-down sein
@@ -518,8 +544,9 @@ class GameTest {
     fun testTapHand_EmptyHand_WendsWaste() {
         game.newGame()
         // Leere die Hand und fülle den Waste
-        val card = game.hands[0].cards.removeAt(0)
-        card.faceUp = true
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        val card = Card(Suit.HERZ, 5, 0, true)
         game.wastes[0].cards.add(card)
         
         assertEquals(0, game.hands[0].cards.size)
@@ -540,6 +567,7 @@ class GameTest {
     @Test
     fun testTapHand_EmptyHandAndEmptyWaste_ChangesPlayer() {
         game.newGame()
+        game.currentPlayer = 0
         // Leere sowohl Hand als auch Waste
         game.hands[0].cards.clear()
         game.wastes[0].cards.clear()
@@ -585,6 +613,7 @@ class GameTest {
     @Test
     fun testWinnerDetection_Player0Wins() {
         game.newGame()
+        game.currentPlayer = 0
         // Simuliere, dass Spieler 0 alle Karten losgeworden ist
         game.hands[0].cards.clear()
         game.wastes[0].cards.clear()
@@ -661,7 +690,10 @@ class GameTest {
         game.reserves[1].cards.clear()
         
         game.currentPlayer = 1
-        game.move(game.foundations[0], game.foundations[1]) // Irgendeine Bewegung
+        // Gueltiger Zug als Spieler 1 (Ass vom Tableau auf leere Foundation) loest checkWinner aus
+        game.tableau[0].cards.clear()
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 1, true))
+        assertTrue(game.move(game.tableau[0], game.foundations[0]))
         
         assertEquals(1, game.winner)
     }
@@ -683,6 +715,8 @@ class GameTest {
     @Test
     fun testCanMove_KingToEmptyTableau() {
         game.newGame()
+        game.currentPlayer = 0
+        game.tableau[0].cards.clear() // nach newGame liegt hier bereits 1 Karte
         val king = Card(Suit.HERZ, 13, 0, true)
         game.hands[0].cards.add(king)
         
@@ -693,6 +727,7 @@ class GameTest {
     @Test
     fun testCanMove_QueenToKingOnTableau() {
         game.newGame()
+        game.currentPlayer = 0
         val king = Card(Suit.HERZ, 13, 0, true)
         val queen = Card(Suit.KREUZ, 12, 0, true) // Andere Farbe
         

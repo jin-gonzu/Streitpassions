@@ -73,4 +73,24 @@
     <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
     <string name="settings_save">Speichern</string>
     <string name="settings_cancel">Abbrechen</string>
+
+    <!-- Layout-Auswahl -->
+    <string name="settings_layout_title">Layout</string>
+    <string name="settings_layout_classic">Klassisch</string>
+    <string name="settings_layout_zones">Zonen</string>
+
+    <!-- Zonen-Layout (Platzhalter-Beschriftungen) -->
+    <string name="zone_computer">Computer</string>
+    <string name="zone_aces">Ass-Stapel</string>
+    <string name="zone_player">Spieler</string>
+    <string name="zone_actions">Aktionen</string>
+
+    <!-- Zonen-Layout: HUD-Leiste oben -->
+    <string name="zone_timer_format">%1$d:%2$02d</string>
+    <string name="zone_turn_player">Du bist am Zug</string>
+    <string name="zone_turn_computer">Computer ist am Zug</string>
+    <string name="zone_turn_opponent">Gegner ist am Zug</string>
+    <string name="zone_menu_new_game">Neues Spiel</string>
+    <string name="zone_menu_reset">Zum Menü</string>
+    <string name="zone_undo_desc">Zug rückgängig machen</string>
 </resources>

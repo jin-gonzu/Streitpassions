@@ -1,0 +1,63 @@
+package com.example.streitpatience
+
+import android.graphics.PointF
+import android.graphics.RectF
+import kotlin.math.min
+
+/**
+ * Berechnet alle Positionen des Spielfelds.
+ * width/height = Größe des GameView (Buttons liegen NICHT darin, sondern in eigenen Leisten).
+ *
+ *  Zone Schwarz:   [Dreizehner]   [Ablage]   [Hand]
+ *  4 Reihen:       [Reihe ←]  [Ass][Ass]  [→ Reihe]
+ *  Zone Rot:       [Dreizehner]   [Ablage]   [Hand]
+ */
+class BoardLayout(val width: Float, val height: Float) {
+    val cardH = min(width / 7.2f * 1.45f, height / 7.8f)
+    val cardW = cardH / 1.45f
+
+    private val pitch = cardH * 1.2f
+    // Restliche Höhe wird zu Abstand zwischen Spielerzonen und Mitte
+    private val gap = ((height - 6 * pitch) / 2).coerceIn(cardH * 0.3f, cardH * 0.8f)
+    private val top = (height - (6 * pitch + 2 * gap)) / 2
+
+    private val midGap = cardW * 0.1f
+    private val foundX = floatArrayOf(width / 2 - cardW - midGap / 2, width / 2 + midGap / 2)
+    private val leftBase = foundX[0] - cardW * 1.1f
+    private val rightBase = foundX[1] + cardW * 1.1f
+    private val fanRoom = leftBase - cardW * 0.05f
+
+    private fun rowY(i: Int) = top + pitch + gap + i * pitch
+    private fun zoneY(player: Int) =
+        if (player == 1) top else top + pitch + gap + 4 * pitch + gap
+
+    /** Heller Hintergrund einer Spielerzone (für die Markierung "am Zug"). */
+    fun zoneRect(player: Int): RectF {
+        val y = zoneY(player)
+        return RectF(cardW * 0.1f, y - cardH * 0.12f, width - cardW * 0.1f, y + cardH * 1.12f)
+    }
+
+    /** Versatz zwischen Karten einer seitlichen Reihe (negativ = nach links). */
+    fun fanStep(tableauIndex: Int, count: Int): Float {
+        if (count < 2) return 0f
+        val s = min(cardW * 0.42f, fanRoom / (count - 1))
+        return if (tableauIndex < 4) -s else s
+    }
+
+    fun place(game: Game): Map<Pile, PointF> {
+        val m = HashMap<Pile, PointF>()
+        for (i in 0..3) {
+            m[game.tableau[i]] = PointF(leftBase, rowY(i))
+            m[game.tableau[i + 4]] = PointF(rightBase, rowY(i))
+            m[game.foundations[i]] = PointF(foundX[0], rowY(i))
+            m[game.foundations[i + 4]] = PointF(foundX[1], rowY(i))
+        }
+        for (p in 0..1) {
+            val y = zoneY(p)
+            m[game.reserves[p]] = PointF(leftBase, y)
+            m[game.wastes[p]] = PointF(width / 2 - cardW / 2, y)
+            m[game.hands[p]] = PointF(rightBase, y)
+        }
+        return m
+    }
+}

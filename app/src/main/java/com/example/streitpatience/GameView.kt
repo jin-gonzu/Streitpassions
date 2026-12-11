@@ -32,6 +32,7 @@ class GameView(context: Context) : View(context) {
 
     private var cardW = 0f
     private var cardH = 0f
+    private var boardLayout: BoardLayout? = null
     private val positions = HashMap<Pile, PointF>()
     private val stoppRect = RectF()
 
@@ -183,12 +184,12 @@ class GameView(context: Context) : View(context) {
         dragFrom = null
         dragCount = 1
         positions.clear()
-        if (w > h) layoutLandscape(w, h) else layoutPortrait(w, h)
+        relayout(w, h)
         // "Stopp!"-Button für den Gegner, unten links neben der Statuszeile
         stoppRect.set(cardW * 0.2f, h - cardW * 1.25f, cardW * 2.4f, h - cardW * 0.35f)
 
         // Umschalt-Button "Gegenübersitzen" in der oberen linken Ecke;
-        // links daneben liegt nichts (Reserve-Stapel erst bei Spalte 1,5)
+        // links daneben liegt nichts (Reserve-Stapel erst bei Spalte 0,6)
         val flipMargin = cardW * 0.1f
         flipBtn.set(flipMargin, flipMargin, flipMargin + cardW, flipMargin + cardW)
         // Einstellungen-Button (Hausregeln) in der oberen rechten Ecke
@@ -200,91 +201,36 @@ class GameView(context: Context) : View(context) {
         undoBtn.set(w - cardW * 2.4f, h - cardW * 1.25f, w - cardW * 0.2f, h - cardW * 0.35f)
     }
 
-    /** Hochformat: Tableau in zwei senkrechten Reihen, lokaler Spieler unten. */
-    private fun layoutPortrait(w: Int, h: Int) {
-        cardW = min(w / 8f, h / 11f)
-        cardH = cardW * 1.45f
-        val left = (w - 8 * cardW) / 2
-        val rowH = cardH * 1.1f
-        val top = (h - 4 * rowH) / 2
+    /** Unterkante des Einstellungs-Buttons oben rechts; MainActivity platziert seinen Menü-Button darunter. */
+    fun settingsButtonBottom(): Float = settingsBtn.bottom
+
+    /** Berechnet alle Stapelpositionen über BoardLayout (ggf. an der Mittelachse gespiegelt). */
+    private fun relayout(w: Int, h: Int) {
+        val layout = BoardLayout(w.toFloat(), h.toFloat())
+        boardLayout = layout
+        cardW = layout.cardW
+        cardH = layout.cardH
+        positions.clear()
+        positions.putAll(layout.place(game))
         // Bluetooth-Modus: Spieler 1 sieht das Brett an der Mittelachse gespiegelt
-        val mirror = mirrorLayout()
-        fun at(column: Float, y: Float): PointF {
-            val c = if (mirror) 7f - column else column
-            return PointF(left + c * cardW, y)
-        }
-
-        for (i in 0..3) {
-            val y = top + i * rowH
-            // Vergrößerter Abstand zwischen mittleren und seitlichen Stapeln
-            positions[game.tableau[i]] = at(2.2f, y)
-            positions[game.tableau[i + 4]] = at(5.2f, y)
-            positions[game.foundations[i]] = at(3.2f, y)
-            positions[game.foundations[i + 4]] = at(4.2f, y)
-        }
-        for (p in 0..1) {
-            // Lokaler Spieler unten, Gegner oben
-            val isBottom = p == (localPlayer ?: 0)
-            val y = if (isBottom) top + 4 * rowH + cardH * 0.2f else top - cardH * 1.3f
-            // Seitliche Stapel weiter nach außen für bessere Trennung
-            positions[game.reserves[p]] = at(1.0f, y)
-            positions[game.wastes[p]] = at(3.0f, y)
-            positions[game.hands[p]] = at(6.4f, y)
-        }
-    }
-
-    /**
-     * Querformat: Tableau in vier waagerechten Reihen in der Mitte,
-     * Ass-Stapel dazwischen; Spieler Schwarz links, Spieler Rot rechts.
-     */
-    private fun layoutLandscape(w: Int, h: Int) {
-        cardW = min(w / 11f, h / 7.5f)
-        cardH = cardW * 1.45f
-        val rowH = cardH * 1.1f
-        val top = (h - 4 * rowH) / 2
-        // Vergrößerter Abstand zwischen mittlerer Gruppe und seitlichen Stapeln
-        val gap = cardW * 0.6f
-        // Freiraum für die maximale seitliche Karten-Fächerung der Tableau-Reihen
-        val spread = cardW * 2f
-        val leftEdge = (w - (6 * cardW + 2 * gap + 2 * spread)) / 2
-        val gridX = leftEdge + cardW + gap + spread
-
-        for (i in 0..3) {
-            val y = top + i * rowH
-            positions[game.tableau[i]] = PointF(gridX, y)
-            positions[game.foundations[i]] = PointF(gridX + cardW, y)
-            positions[game.foundations[i + 4]] = PointF(gridX + 2 * cardW, y)
-            positions[game.tableau[i + 4]] = PointF(gridX + 3 * cardW, y)
-        }
-        for (p in 0..1) {
-            // Spieler Schwarz links, Spieler Rot rechts; je drei Stapel untereinander
-            // Seitliche Stapel weiter nach außen für bessere visuelle Trennung
-            val x = if (p == 1) leftEdge - cardW * 0.2f else gridX + 4 * cardW + spread + gap + cardW * 0.2f
-            for (j in 0..2) {
-                val pile = when (j) {
-                    0 -> game.reserves[p]
-                    1 -> game.wastes[p]
-                    else -> game.hands[p]
-                }
-                positions[pile] = PointF(x, top + (j + 0.5f) * rowH)
-            }
+        if (mirrorLayout()) {
+            for (p in positions.values) p.x = w - p.x - cardW
         }
     }
 
     /**
      * Wahr, wenn ein Stapel an dieser Position zur Schwarz-Seite gehört:
-     * Hochformat die obere Hälfte, Querformat die linke Hälfte.
+     * obere Hälfte des Hochformats.
      */
     private fun isTopHalf(pos: PointF): Boolean =
-        if (width > height) pos.x + cardW / 2f < width / 2f
-        else pos.y + cardH / 2f < height / 2f
+        pos.y + cardH / 2f < height / 2f
 
     /** Horizontaler Versatz der Karten in den seitlichen Reihen. */
     private fun step(pile: Pile, count: Int): Float {
         if (pile.type != PileType.TABLEAU || count < 2) return 0f
-        val leftColumn = game.tableau.indexOf(pile) < 4
-        val direction = if (leftColumn == mirrorLayout()) 1 else -1
-        return direction * min(cardW * 0.45f, 2 * cardW / (count - 1))
+        val s = boardLayout?.fanStep(game.tableau.indexOf(pile), count) ?: 0f
+        // Gespiegeltes Brett: Fächerung seitenverkehrt, damit sie nach außen zeigt
+        return if (mirrorLayout()) -s else s
     }
 
     private fun topRect(pile: Pile): RectF = cardRect(pile, pile.cards.lastIndex)
@@ -327,40 +273,33 @@ class GameView(context: Context) : View(context) {
         paint.strokeWidth = 3f
         paint.color = Color.BLACK
         paint.alpha = 180
-        
-        if (width > height) {
-            // Querformat: vertikale Linien zwischen mittig und seitlich
-            val middleLeft = positions[game.tableau[0]]?.x ?: return
-            val middleRight = (positions[game.tableau[7]]?.x ?: return) + cardW
-            val leftSideRight = (positions[game.reserves[0]]?.x ?: return) + cardW
-            val rightSideLeft = positions[game.reserves[1]]?.x ?: return
-            
-            // Linie zwischen linker Seite und mittlerer Gruppe
-            val leftX = (leftSideRight + middleLeft) / 2f
-            canvas.drawLine(leftX, 0f, leftX, height.toFloat(), paint)
-            
-            // Linie zwischen mittlerer Gruppe und rechter Seite
-            val rightX = (middleRight + rightSideLeft) / 2f
-            canvas.drawLine(rightX, 0f, rightX, height.toFloat(), paint)
-        } else {
-            // Hochformat: horizontale Linien zwischen oben/mitte und unten
-            val topY = (positions[game.reserves[1]]?.y ?: return) + cardH
-            val bottomY = positions[game.reserves[0]]?.y ?: return
-            val middleTop = positions[game.tableau[0]]?.y ?: return
-            val middleBottom = (positions[game.tableau[3]]?.y ?: return) + cardH
-            
-            // Linie zwischen oberer Seite und mittlerer Gruppe
-            val topLineY = (topY + middleTop) / 2f
-            canvas.drawLine(0f, topLineY, width.toFloat(), topLineY, paint)
-            
-            // Linie zwischen mittlerer Gruppe und unterer Seite
-            val bottomLineY = (middleBottom + bottomY) / 2f
-            canvas.drawLine(0f, bottomLineY, width.toFloat(), bottomLineY, paint)
-        }
+
+        // Horizontale Linien zwischen oberer Zone/mittleren Reihen und unterer Zone
+        val topY = (positions[game.reserves[1]]?.y ?: return) + cardH
+        val bottomY = positions[game.reserves[0]]?.y ?: return
+        val middleTop = positions[game.tableau[0]]?.y ?: return
+        val middleBottom = (positions[game.tableau[3]]?.y ?: return) + cardH
+
+        // Linie zwischen oberer Zone und mittlerer Gruppe
+        val topLineY = (topY + middleTop) / 2f
+        canvas.drawLine(0f, topLineY, width.toFloat(), topLineY, paint)
+
+        // Linie zwischen mittlerer Gruppe und unterer Zone
+        val bottomLineY = (middleBottom + bottomY) / 2f
+        canvas.drawLine(0f, bottomLineY, width.toFloat(), bottomLineY, paint)
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.rgb(24, 92, 60))
+
+        // Zone des Spielers am Zug dezent hervorheben
+        if (!game.isGameOver()) {
+            boardLayout?.let { layout ->
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(28, 255, 255, 255)
+                canvas.drawRoundRect(layout.zoneRect(game.currentPlayer), 12f, 12f, paint)
+            }
+        }
 
         for (pile in game.allPiles) {
             val pos = positions.getValue(pile)
@@ -549,8 +488,8 @@ class GameView(context: Context) : View(context) {
         if (n == 0) return
         val cols = min(4, n)
         val rows = ceil(n / cols.toFloat()).toInt()
-        val availW = width * 0.88f
-        val availH = height * 0.66f
+        val availW = width * 0.94f
+        val availH = height * 0.78f
         val w = min(availW / cols, availH / (rows * 1.45f))
         val h = w * 1.45f
         val gap = w * 0.08f

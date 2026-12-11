@@ -362,6 +362,11 @@ class Game : Parcelable {
             pile.cards.addAll(waste.cards.asReversed())
             pile.cards.forEach { it.faceUp = false }
             waste.cards.clear()
+            // Ablage wenden beendet den Zug (sonst Endlosschleife, s. isBlocked)
+            stoppHint = false
+            stoppClaimableFor =
+                if (rules.stoppRuleEnabled && hasFoundationMove(currentPlayer)) currentPlayer else null
+            currentPlayer = 1 - currentPlayer
         } else {
             pile.top?.faceUp = true
         }

@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 class MainActivity : Activity() {
     private lateinit var updateManager: UpdateManager
     private lateinit var gameView: GameView
+    private lateinit var zonesGameView: ZonesGameView
     private var currentDialog: AlertDialog? = null
     private var downloadDialog: AlertDialog? = null
     private var downloadProgressBar: ProgressBar? = null
@@ -62,6 +63,9 @@ class MainActivity : Activity() {
     private var playerRed = ScoreStore.DEFAULT_RED
     private var playerBlack = ScoreStore.DEFAULT_BLACK
 
+    // Layout-Auswahl (klassisch / Zonen); das Zonen-Layout selbst folgt später
+    private var layoutMode: LayoutMode = LayoutMode.CLASSIC
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -71,12 +75,40 @@ class MainActivity : Activity() {
         // Bluetooth-Multiplayer aufbauen
         multiplayerManager = MultiplayerManager(this)
         gameView = GameView(this)
+        zonesGameView = ZonesGameView(this)
+        // Zonen-Layout zeigt dasselbe Spiel-Objekt wie das klassische Layout
+        zonesGameView.game = gameView.game
+        // HUD-Icons des Zonen-Layouts: Zahnrad oeffnet direkt die Einstellungen,
+        // Zurueck-Pfeil geht zum Startmenue
+        zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
+        zonesGameView.onBackClick = { showStartMenu() }
+        // Rückgängig-FAB der Aktionsleiste: an die bestehende Undo-Funktion (Game.undo) binden
+        zonesGameView.onUndoClick = {
+            val g = gameView.game
+            if (g.canUndo() && g.undo()) {
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                // Multiplayer-Gast über den zurückgenommenen Zug informieren (wie GameView.performUndo)
+                gameView.onLocalAction?.invoke()
+            }
+        }
+        // Touch-Callbacks des Zonen-Layouts: lokaler Zug, Partieende, Neustart, KI-Kick
+        zonesGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
+        zonesGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
+        zonesGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
+        zonesGameView.onAfterAction = {
+            zonesGameView.invalidate()
+            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+        }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
 
-        // Gespeicherte Punkte und letzte Spielernamen laden
+        // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
         loadScores()
         loadPlayerNames()
+        layoutMode = LayoutSettings(this).load()
+        // Gespeicherten Spielstand wiederherstellen (falls eine Partie läuft)
+        val gameRestored = loadSavedGame()
 
         // Button, um während einer Partie ins Startmenü zurückzukehren
         menuButton = Button(this).apply {
@@ -91,6 +123,13 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(24, 92, 60))
             addView(
                 gameView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                zonesGameView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -114,8 +153,24 @@ class MainActivity : Activity() {
         }
         setContentView(root)
 
+        // Layout-Umschaltung: klassisch (GameView) oder Zonen (ZonesGameView)
+        applyLayoutMode()
+
+        // Menü-Button direkt unter den Einstellungs-Button oben rechts platzieren,
+        // damit sich die beiden Buttons nicht überschneiden
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val lp = menuButton.layoutParams as? FrameLayout.LayoutParams
+                ?: return@addOnGlobalLayoutListener
+            val top = (gameView.settingsButtonBottom() + 8 * resources.displayMetrics.density).toInt()
+            if (lp.topMargin != top) {
+                lp.topMargin = top
+                menuButton.layoutParams = lp
+            }
+        }
+
         // Startmenü zeigen; Partie beginnt erst nach "Spiel starten"
-        showStartMenu()
+        // (ein wiederhergestellter Spielstand überspringt das Menü)
+        if (!gameRestored) showStartMenu()
 
         // Update-Prüfung beim App-Start
         updateManager.checkForUpdate()
@@ -133,6 +188,21 @@ class MainActivity : Activity() {
                 handleMultiplayerState(state)
             }
         }
+    }
+
+    /** Blendet abhängig vom LayoutMode entweder GameView (klassisch) oder ZonesGameView (Zonen) ein. */
+    private fun applyLayoutMode() {
+        val zones = layoutMode == LayoutMode.ZONES
+        zonesGameView.visibility = if (zones) View.VISIBLE else View.GONE
+        gameView.visibility = if (zones) View.GONE else View.VISIBLE
+        updateMenuButtonVisibility()
+    }
+
+    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-Layout: Zurück-Pfeil in der HUD). */
+    private fun updateMenuButtonVisibility() {
+        menuButton.visibility =
+            if (startMenu.visibility == View.VISIBLE || layoutMode == LayoutMode.ZONES) View.GONE
+            else View.VISIBLE
     }
 
     // ========== Startmenü ==========
@@ -256,7 +326,7 @@ class MainActivity : Activity() {
         gameView.pauseAi()
         refreshMenuScores()
         startMenu.visibility = View.VISIBLE
-        menuButton.visibility = View.GONE
+        updateMenuButtonVisibility()
     }
 
     private fun startGame() {
@@ -271,7 +341,7 @@ class MainActivity : Activity() {
         gameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         startMenu.visibility = View.GONE
-        menuButton.visibility = View.VISIBLE
+        updateMenuButtonVisibility()
         // KI starten, falls sie den ersten Zug hat
         gameView.kickAi()
     }
@@ -331,18 +401,72 @@ class MainActivity : Activity() {
             .apply()
     }
 
+    // ========== Spielstand-Persistenz ==========
+
+    /**
+     * Stellt einen gespeicherten Spielstand aus den SharedPreferences wieder her.
+     * @return true, wenn ein laufender Spielstand geladen wurde (Menü wird übersprungen)
+     */
+    private fun loadSavedGame(): Boolean {
+        val json = prefs().getString(KEY_SAVED_GAME, null) ?: return false
+        val g = gameView.game
+        try {
+            g.deserialize(json)
+        } catch (e: Exception) {
+            // Defekte Daten: verwerfen,Menu mit neuem Spiel starten
+            prefs().edit().remove(KEY_SAVED_GAME).apply()
+            return false
+        }
+        if (g.winner != null || g.isDraw) {
+            // Beendete Partie wird nicht wiederhergestellt
+            prefs().edit().remove(KEY_SAVED_GAME).apply()
+            return false
+        }
+        // Laufende Partie direkt wieder aufnehmen (ohne Startmenü)
+        startMenu.visibility = View.GONE
+        updateMenuButtonVisibility()
+        if (vsAiToggle.isChecked != g.vsAi) vsAiToggle.isChecked = g.vsAi
+        gameView.setPlayerNames(playerRed, playerBlack)
+        gameView.invalidate()
+        zonesGameView.invalidate()
+        return true
+    }
+
+    /** Speichert den laufenden Spielstand; beendet Partien werden gelöscht. */
+    private fun saveGameState() {
+        val g = gameView.game
+        val editor = prefs().edit()
+        when {
+            g.winner != null || g.isDraw ->
+                // Beendete Partie wird nicht wiederhergestellt
+                editor.remove(KEY_SAVED_GAME)
+            startMenu.visibility != View.VISIBLE || prefs().contains(KEY_SAVED_GAME) ->
+                // Partie läuft (oder wurde nur ins Menü zurückgelegt): Stand sichern
+                editor.putString(KEY_SAVED_GAME, g.serialize())
+            else -> return // frisches Startmenü, noch keine Partie begonnen
+        }
+        editor.apply()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveGameState()
+    }
+
     // ========== Bluetooth-Multiplayer ==========
 
     /** Verbindet Manager- und GameView-Callbacks. */
     private fun wireMultiplayerCallbacks() {
         multiplayerManager.onSessionStarted = { localPlayer ->
             gameView.localPlayer = localPlayer
+            zonesGameView.localPlayer = localPlayer
             startMenu.visibility = View.GONE
             menuButton.visibility = View.VISIBLE
             if (localPlayer == 0) {
                 // Host erzeugt das Spiel und sendet es an den Gast
                 gameView.game.newGame()
                 gameView.invalidate()
+                zonesGameView.invalidate()
                 multiplayerManager.sendNewGame(gameView.game.serialize())
             }
         }
@@ -350,6 +474,7 @@ class MainActivity : Activity() {
             try {
                 gameView.game.deserialize(gameJson)
                 gameView.invalidate()
+                zonesGameView.invalidate()
             } catch (e: Exception) {
                 // Ungültiger Zustand: ignorieren, nächster Zug synchronisiert erneut
             }
@@ -357,10 +482,12 @@ class MainActivity : Activity() {
         multiplayerManager.onRestartRequested = {
             gameView.game.newGame()
             gameView.invalidate()
+            zonesGameView.invalidate()
             multiplayerManager.sendNewGame(gameView.game.serialize())
         }
         gameView.onLocalAction = {
             multiplayerManager.sendState(gameView.game.serialize())
+            saveGameState() // Spielstand sofort persistieren
         }
         gameView.onRestartRequest = {
             multiplayerManager.requestNewGame()
@@ -371,6 +498,7 @@ class MainActivity : Activity() {
     private fun endMultiplayerSession() {
         multiplayerManager.stop()
         gameView.localPlayer = null
+        zonesGameView.localPlayer = null
     }
 
     /** Prüft Bluetooth-Voraussetzungen; fragt Berechtigung/Einschalten bei Bedarf nach. */
@@ -501,6 +629,7 @@ class MainActivity : Activity() {
             }
             is MultiplayerManager.UiState.Error -> {
                 gameView.localPlayer = null
+                zonesGameView.localPlayer = null
                 mpDialog = AlertDialog.Builder(this)
                     .setTitle(R.string.mp_title)
                     .setMessage(state.message)
@@ -561,6 +690,7 @@ class MainActivity : Activity() {
             vsAiToggle.isChecked = gameView.game.vsAi
         }
         gameView.invalidate()
+        zonesGameView.invalidate()
         if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
     }
 
@@ -569,7 +699,11 @@ class MainActivity : Activity() {
         // Hausregeln aus den Einstellungen auf das laufende Spiel anwenden
         // (auch nach Rückkehr aus der SettingsActivity)
         gameView.game.rules = GameSettings(this).load()
+        // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch und Zonen)
+        layoutMode = LayoutSettings(this).load()
+        applyLayoutMode()
         gameView.invalidate()
+        zonesGameView.invalidate()
         // Versucht, eine ausstehende Installation abzuschließen
         updateManager.tryInstallPending()
     }
@@ -719,6 +853,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val KEY_GAME_STATE = "gameState"
+        private const val KEY_SAVED_GAME = "savedGame"
         private const val KEY_SCORES = "scores"
         private const val KEY_NAME_RED = "nameRed"
         private const val KEY_NAME_BLACK = "nameBlack"
