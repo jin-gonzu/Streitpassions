@@ -51,9 +51,10 @@
   > **Empfohlenes Modell:** GLM 5.3 Niedrig – Animations-Logik in GameView.kt (ValueAnimator/ObjectAnimator)
   > **✅ Erledigt:** Drop-Animation (150ms) und Drag-Animation (100ms) mit DecelerateInterpolator implementiert
 
-- [ ] **Bessere Karten, Grafiken runterladen:**
+- [x] **Bessere Karten, Grafiken runterladen:**
   - Professionelle Kartendesigns statt einfacher Text-Darstellung
-  > **Hinweis:** Grafikaufgabe – Ressourcen in `res/drawable/` ablegen
+  > **Empfohlenes Modell:** Manuell – PNG-Karten von hayeah/playing-cards-assets heruntergeladen
+  > **✅ Erledigt:** 52 Karten + 2 Rückseiten als PNG in res/drawable/, GameView.kt für Bitmap-Nutzung angepasst
 
 ---
 
