@@ -11,6 +11,7 @@
   - Aktuell wird `isDraw = true` in `checkWinner()` gesetzt, wenn `isBlocked()` true ist
   - Prüfen, ob die Blockade-Erkennung korrekt funktioniert oder zu früh auslöst
   - Nur bei echter Pattsituation (kein Spieler kann mehr ziehen) anzeigen
+  > **Empfohlenes Modell:** GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien (Game.kt, GameView.kt) mit Debugging der Blockade-Logik
 
 ---
 
@@ -36,15 +37,15 @@
 
 - [ ] **Abstand zwischen Karten in der Mitte und Karten an der Seite etwas größer und visuell besser darstellen:**
   - z.B. mittels schwarzer Kanten für bessere visuelle Trennung
-  > **Empfohlenes Modell:** GLM 5.3 Niedrig – UI-Layout-Anpassungen
+  > **Empfohlenes Modell:** GLM 5.3 Niedrig – Einfache Code-Änderungen in GameView.kt (Layout-Parameter)
 
 - [ ] **Karten in der Mitte sollen immer gleich liegen:**
   - Auf dem Hintergrund soll das entsprechende Symbol (Herz, Karo, Kreuz, Pik) dargestellt werden
-  > **Empfohlenes Modell:** GLM 5.3 Niedrig – GameView Layout-Anpassungen
+  > **Empfohlenes Modell:** GLM 5.3 Niedrig – UI-Layout-Anpassungen in GameView.kt (Positionierung + Hintergrund-Drawables)
 
 - [ ] **Animationen hinzufügen für das Bewegen von Karten:**
   - Glatte Übergänge beim Ziehen und Ablegen
-  > **Empfohlenes Modell:** GLM 5.3 Niedrig – Animations-Logik in GameView
+  > **Empfohlenes Modell:** GLM 5.3 Niedrig – Animations-Logik in GameView.kt (ValueAnimator/ObjectAnimator)
 
 - [ ] **Bessere Karten, Grafiken runterladen:**
   - Professionelle Kartendesigns statt einfacher Text-Darstellung
@@ -66,12 +67,19 @@
 
 ---
 
-## 📋 Modell-Zusammenfassung (nur offene Code-Aufgaben)
+## 📋 Modell-Zusammenfassung
 
-> **Hinweis:** Alle Code-Aufgaben sind erledigt. Offene Punkte sind nur noch manuelle Aufgaben (GitHub Secrets, Keystore, Grafiken, UI-Feinjustierung).
+| Priorität | Aufgabe | Modell | Begründung |
+|-----------|---------|--------|------------|
+| 🔴 KRITISCH | Unentschieden-Meldung erscheint zu oft | GLM 5.3 Hoch | Debugging über mehrere Dateien, Logik-Analyse |
+| 🟢 NIEDRIG | Abstand zwischen Karten | GLM 5.3 Niedrig | Einfache UI-Anpassung, klare Beschreibung |
+| 🟢 NIEDRIG | Karten in der Mitte gleich lagern | GLM 5.3 Niedrig | Einfache UI-Anpassung, klare Beschreibung |
+| 🟢 NIEDRIG | Animationen für Kartenbewegungen | GLM 5.3 Niedrig | Einfache Animations-Logik, klare Beschreibung |
+
+> **Hinweis:** Manuelle Aufgaben (GitHub Secrets, Keystore, Grafiken) benötigen keinen Code-Agent.
 
 ---
 
 > **Wichtig:** Die Agenten starten **nicht automatisch**. Jede Code-Session muss manuell mit den Prompts aus [AGENT-PROMPTS.md](file:///G:/Software%20Development/Streitpassions/AGENT-PROMPTS.md) gestartet werden.
 
-*Letzte Aktualisierung: Alle abgeschlossenen Aufgaben entfernt*
+*Letzte Aktualisierung: Alle abgeschlossenen Aufgaben entfernt, Modell-Empfehlungen hinzugefügt*
