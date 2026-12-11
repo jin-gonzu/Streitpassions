@@ -461,7 +461,7 @@ class MainActivity : Activity() {
             gameView.localPlayer = localPlayer
             zonesGameView.localPlayer = localPlayer
             startMenu.visibility = View.GONE
-            menuButton.visibility = View.VISIBLE
+            updateMenuButtonVisibility()
             if (localPlayer == 0) {
                 // Host erzeugt das Spiel und sendet es an den Gast
                 gameView.game.newGame()
@@ -676,7 +676,7 @@ class MainActivity : Activity() {
         nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
         startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
-        menuButton.visibility = if (inMenu) View.GONE else View.VISIBLE
+        updateMenuButtonVisibility()
         @Suppress("DEPRECATION")
         val saved = savedInstanceState.getParcelable<Game>(KEY_GAME_STATE) ?: return
         try {
