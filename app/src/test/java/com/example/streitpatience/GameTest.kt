@@ -40,7 +40,7 @@ class GameTest {
         // Jeder Spieler sollte Karten auf der Hand haben
         // 52 Karten pro Spieler - 13 Reserve = 39, aber 4 gehen ins Tableau
         // Also: 39 - 4 = 35? Lass uns die tatsÃ¤chliche Anzahl prÃ¼fen
-        val player0TotalCards = game.reserves[0].cards.size + game.tableau.count { it.owner == 0 || it == game.tableau[0..3] }.let { 0 } + game.hands[0].cards.size
+        val player0TotalCards = game.reserves[0].cards.size + 0 + game.hands[0].cards.size
         val player1TotalCards = game.reserves[1].cards.size + game.hands[1].cards.size
         
         // Jeder Spieler sollte 52 Karten insgesamt haben
@@ -101,8 +101,35 @@ class GameTest {
             } else if (rank0 > rank1) {
                 assertEquals("Player 0 should start when their top reserve card has higher rank", 0, g.currentPlayer)
             }
-            // Wenn die RÃ¤nge gleich sind, wird Spieler 0 standardmÃ¤ÃŸig gewÃ¤hlt
+            // Wenn die RÃ¤nge gleich sind, entscheidet die Farbe (Rot gewinnt) oder der Zufall
         }
+    }
+
+    @Test
+    fun testDetermineStartPlayer_HigherRankStarts() {
+        val low = Card(Suit.PIK, 5, 0)
+        val high = Card(Suit.HERZ, 10, 1)
+        assertEquals("Higher rank (player 0) should start", 0, game.determineStartPlayer(high, low))
+        assertEquals("Higher rank (player 1) should start", 1, game.determineStartPlayer(low, high))
+    }
+
+    @Test
+    fun testDetermineStartPlayer_EqualRank_RedBeatsBlack() {
+        val red = Card(Suit.KARO, 7, 0)
+        val black = Card(Suit.KREUZ, 7, 1)
+        assertEquals("Red suit (player 0) should start on equal rank", 0, game.determineStartPlayer(red, black))
+        assertEquals("Red suit (player 1) should start on equal rank", 1, game.determineStartPlayer(black, red))
+    }
+
+    @Test
+    fun testDetermineStartPlayer_EqualRankSameColor_RandomResult() {
+        val herz = Card(Suit.HERZ, 3, 0)
+        val karo = Card(Suit.KARO, 3, 1)
+        val results = (1..100).map { game.determineStartPlayer(herz, karo) }.toSet()
+        assertTrue(
+            "Same color and rank should be decided randomly (both players possible)",
+            results.containsAll(listOf(0, 1))
+        )
     }
 
     // ========== TESTS FÃœR isSource() ==========
@@ -476,14 +503,14 @@ class GameTest {
         // Die oberste Karte sollte face-down sein
         val topCard = game.hands[0].top
         assertNotNull(topCard)
-        val initialFaceUp = topCard.faceUp
+        val initialFaceUp = topCard!!.faceUp
         
         game.tapHand(game.hands[0])
         
         // Die oberste Karte sollte jetzt face-up sein
         val newTopCard = game.hands[0].top
         assertNotNull(newTopCard)
-        assertTrue(newTopCard.faceUp)
+        assertTrue(newTopCard!!.faceUp)
         assertEquals(initialHandSize, game.hands[0].cards.size)
     }
 
@@ -679,5 +706,638 @@ class GameTest {
 
     private fun createCard(suit: Suit, rank: Int, owner: Int = 0, faceUp: Boolean = true): Card {
         return Card(suit, rank, owner, faceUp)
+    }
+
+    // ========== TESTS FÃœR isBlocked() ==========
+
+    @Test
+    fun testIsBlocked_NormalGameNotBlocked() {
+        game = Game()
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_GameWithValidMoveNotBlocked() {
+        game = Game()
+        // Add an ace to tableau that can be moved to foundation
+        game.tableau[0].cards.clear()
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_NoFaceUpCardsIsNotBlocked() {
+        game = Game()
+        // Make all cards face down
+        for (pile in game.allPiles) {
+            for (card in pile.cards) {
+                card.faceUp = false
+            }
+        }
+        // Mit dem Fix: Spieler können Hand-Karten aufdecken, also nicht blockiert
+        // (außer Hand ist leer und Waste ist leer)
+        // In einem neuen Spiel hat jeder Spieler Hand-Karten, die aufgedeckt werden können
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_OnlyKingsOnTableauNotBlocked() {
+        game = Game()
+        // Clear all piles except tableau with kings
+        for (pile in game.allPiles) {
+            pile.cards.clear()
+        }
+        // Add kings to tableau (they can be moved to empty tableau)
+        game.tableau[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau[1].cards.add(Card(Suit.KARO, 13, 0, true))
+        
+        // Kings can be moved to empty tableau, so game is not blocked
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_WithWinnerNotBlocked() {
+        game = Game()
+        // Force a winner
+        game.winner = 0
+        // Game with winner is not blocked (it's already over)
+        assertFalse(game.isBlocked())
+    }
+
+    // ========== NEUE TESTS FÜR DAS FIX: isBlocked() mit Hand-Aktionen ==========
+
+    @Test
+    fun testIsBlocked_FaceDownCardInHand_NotBlocked() {
+        game = Game()
+        // Leere alle Stapel außer eine face-down Karte in Hand von Spieler 0
+        game.allPiles.forEach { it.cards.clear() }
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        
+        // Spieler 0 kann die Karte aufdecken durch tapHand -> nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_EmptyHandButHasWaste_NotBlocked() {
+        game = Game()
+        // Leere alle Stapel, aber Spieler 0 hat Waste mit Karten
+        game.allPiles.forEach { it.cards.clear() }
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        
+        // Spieler 0 kann Waste auf Hand zurücklegen durch tapHand -> nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_BothPlayersHaveFaceDownHandCards_NotBlocked() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        game.hands[1].cards.add(Card(Suit.KARO, 7, 1, false))
+        
+        // Beide Spieler können ihre Karten aufdecken -> nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_Player0HasFaceDownHand_Player1HasWaste_NotBlocked() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        game.wastes[1].cards.add(Card(Suit.KARO, 7, 1, true))
+        
+        // Beide Spieler haben Aktionen -> nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_TrueBlockade_AllHandsEmptyAllWastesEmptyNoValidMoves() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        
+        // Erstelle eine Situation, in der wirklich keine Züge mehr möglich sind:
+        // - Beide Spieler haben keine Hand-Karten und keine Waste-Karten
+        // - Reserven sind leer
+        // - Tableaus haben Karten, die nirgends hin können
+        // - Foundations haben Karten, die nicht ergänzt werden können
+        
+        // Füge Reserve-Karten hinzu (aber die Spieler können sie nicht spielen, 
+        // weil sie keine gültigen Ziele haben)
+        game.reserves[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.reserves[1].cards.add(Card(Suit.KARO, 5, 1, true))
+        
+        // Fülle alle Tableaus mit Karten, die nicht zu den Reserve-Karten passen
+        // 5 Herz kann auf 6 Kreuz/Pik (schwarz, Rang 6) oder auf Foundation wenn 4 Herz da ist
+        // 5 Karo kann auf 6 Kreuz/Pik (schwarz, Rang 6) oder auf Foundation wenn 4 Karo da ist
+        // Also: fülle Tableaus mit Karten, die nicht passen
+        for (i in 0..7) {
+            // Füge eine 7 Kreuz hinzu - 5 Herz/Karo kann nicht darauf (braucht 6)
+            game.tableau[i].cards.add(Card(Suit.KREUZ, 7, 0, true))
+        }
+        
+        // Fülle Foundations mit Karten, die nicht zu 5 passen
+        for (i in 0..7) {
+            // 5 braucht 4 auf Foundation - füge stattdessen 3 hinzu
+            game.foundations[i].cards.add(Card(Suit.HERZ, 3, 0, true))
+        }
+        
+        // Jetzt gibt es wirklich keine gültigen Züge mehr:
+        // - Keine Hand-Aktionen (Hände sind leer)
+        // - Keine Waste-Aktionen (Wastes sind leer)
+        // - Reserve-Karten können nicht auf Tableau (7 Kreuz, braucht 6)
+        // - Reserve-Karten können nicht auf Foundation (3 Herz, braucht 4)
+        assertTrue(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_Player0HasNoActions_Player1HasFaceDownCard_NotBlocked() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        // Spieler 0: keine Hand, keine Waste, keine gültigen Züge
+        // Spieler 1: hat face-down Karte in Hand
+        game.hands[1].cards.add(Card(Suit.KARO, 7, 1, false))
+        
+        // Spieler 1 kann seine Karte aufdecken -> Spiel ist nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_Player0CanTapHand_Player1HasValidMove_NotBlocked() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        // Spieler 0: face-down Karte in Hand
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        // Spieler 1: gültiger Zug verfügbar
+        game.hands[1].cards.add(Card(Suit.KARO, 1, 1, true))
+        
+        // Beide Spieler haben Aktionen/Züge -> nicht blockiert
+        assertFalse(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_ReserveCardsNotFaceUp_NoHandActions_NoValidMoves_IsBlocked() {
+        game = Game()
+        game.allPiles.forEach { it.cards.clear() }
+        // Beide Spieler: leere Hände, leere Wastes
+        // Reserven haben Karten, aber nur die oberste ist face-up
+        game.reserves[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.reserves[1].cards.add(Card(Suit.KARO, 7, 1, true))
+        // Aber keine gültigen Züge möglich (z.B. auf Tableau, das schon voll ist)
+        game.tableau[0].cards.add(Card(Suit.KREUZ, 4, 0, true)) // 5 Herz kann nicht auf 4 Kreuz
+        game.tableau[1].cards.add(Card(Suit.PIK, 6, 1, true)) // 7 Karo kann nicht auf 6 Pik
+        
+        // Prüfen: Können die Reserven-Karten irgendwo hin?
+        // 5 Herz kann nicht auf 4 Kreuz (Farbe stimmt nicht: beide schwarz?)
+        // Tatsächlich: Herz ist rot, Kreuz ist schwarz -> sollte passen!
+        // Rang: 5 sollte auf 6 kommen, nicht auf 4
+        // Also: 5 Herz auf 4 Kreuz: Rang stimmt nicht (5 != 4 + 1)
+        
+        // Lass uns eine Situation erstellen, wo wirklich keine Züge möglich sind
+        game.allPiles.forEach { it.cards.clear() }
+        // Füge Karten hinzu, die nirgends hingehören
+        game.reserves[0].cards.add(Card(Suit.HERZ, 13, 0, true)) // König
+        game.reserves[1].cards.add(Card(Suit.KARO, 13, 1, true)) // König
+        // Tableaus haben schon Karten, die nicht passen
+        game.tableau[0].cards.add(Card(Suit.HERZ, 12, 0, true)) // Dame
+        game.tableau[1].cards.add(Card(Suit.KARO, 12, 1, true)) // Dame
+        
+        // Die Könige können auf leere Tableaus, also:
+        // Wir müssen alle Tableaus füllen, sodass keine leeren mehr da sind
+        for (i in 0..7) {
+            if (game.tableau[i].cards.isEmpty()) {
+                game.tableau[i].cards.add(Card(Suit.KREUZ, if (i % 2 == 0) 13 else 12, 0, true))
+            }
+        }
+        
+        // Jetzt sollten die Könige nicht mehr auf Tableau gelegt werden können
+        // Aber sie könnten auf leere Foundations? Nein, nur Asse können das.
+        
+        // Tatsächlich: wenn alle Tableaus voll sind und keine gültigen Züge mehr,
+        // und keine Hand-Aktionen mehr, dann sollte es blockiert sein
+        
+        // Vereinfachung: beide Spieler haben keine Hand, keine Waste, 
+        // keine gültigen Züge von Reserve/Tableau
+        game.allPiles.forEach { it.cards.clear() }
+        // Füge Reserve-Karten hinzu, aber keine Ziele
+        game.reserves[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.reserves[1].cards.add(Card(Suit.KARO, 5, 1, true))
+        
+        // Blockiere alle möglichen Ziele
+        // Foundations: brauchen Asse
+        // Tableaus: fülle mit Karten, die nicht passen
+        for (i in 0..7) {
+            game.tableau[i].cards.add(Card(Suit.KREUZ, 7, 0, true))
+        }
+        
+        // Jetzt: 5 Herz kann nicht auf 7 Kreuz (Farbe: rot vs schwarz OK, aber Rang: 5 != 7 - 1 = 6)
+        // 5 Karo kann nicht auf 7 Kreuz (Farbe: rot vs schwarz OK, aber Rang: 5 != 6)
+        
+        assertTrue(game.isBlocked())
+    }
+
+    // ========== TESTS FÃœR ZUGPRIORISIERUNG (Dreizehner â†’ Ass-Stapel â†’ Tableau â†’ Waste) ==========
+
+    /** Leert das Brett nach newGame() und setzt deterministische Karten fÃ¼r Spieler 0. */
+    private fun setupPriorityBoard() {
+        game.newGame()
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.winner = null
+    }
+
+    @Test
+    fun testMovePriority_InvalidMove_ReturnsNull() {
+        setupPriorityBoard()
+        val king = Card(Suit.HERZ, 13, 0, true)
+        game.tableau[0].cards.add(king)
+        // Gleicher Stapel ist nie ein gÃ¼ltiger Zug
+        assertNull(game.movePriority(game.tableau[0], game.tableau[0]))
+    }
+
+    @Test
+    fun testMovePriority_KingMove_IsDreizehner() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        game.tableau[0].cards.add(king)
+        // KÃ¶nig auf leeres Tableau: hÃ¶chste PrioritÃ¤t DREIZEHNER
+        assertEquals(MovePriority.DREIZEHNER, game.movePriority(game.tableau[0], game.tableau[1]))
+    }
+
+    @Test
+    fun testMovePriority_FoundationMove_IsAssStapel() {
+        setupPriorityBoard()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertEquals(MovePriority.ASS_STAPEL, game.movePriority(game.hands[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testMovePriority_TableauMove_IsTableau() {
+        setupPriorityBoard()
+        val five = Card(Suit.HERZ, 5, 0, true)
+        val six = Card(Suit.KREUZ, 6, 0, true)
+        game.tableau[0].cards.add(six)
+        game.hands[0].cards.add(five)
+        assertEquals(MovePriority.TABLEAU, game.movePriority(game.hands[0], game.tableau[0]))
+    }
+
+    @Test
+    fun testMovePriority_WasteMove_IsWaste() {
+        setupPriorityBoard()
+        val five = Card(Suit.HERZ, 5, 0, true)
+        game.hands[0].cards.add(five)
+        assertEquals(MovePriority.WASTE, game.movePriority(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testMovePriority_KingBeatsFoundation() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.tableau[0].cards.add(king)
+        game.hands[0].cards.add(ace)
+        // KÃ¶nig-Zug hat Vorrang vor Ass-Stapel-Zug
+        assertEquals(MovePriority.DREIZEHNER, game.movePriority(game.tableau[0], game.tableau[1]))
+        assertEquals(MovePriority.ASS_STAPEL, game.movePriority(game.hands[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testPrioritizedMoves_SortedByPriority() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.tableau[0].cards.add(king)
+        game.hands[0].cards.add(ace)
+
+        val moves = game.prioritizedMoves()
+        val priorities = moves.map { game.movePriority(it.first, it.second)!! }
+
+        // Aufsteigend sortiert: Dreizehner â†’ Ass-Stapel â†’ Tableau â†’ Waste
+        assertEquals(priorities.sortedBy { it.order }, priorities)
+        assertEquals(MovePriority.DREIZEHNER, priorities.first())
+        assertEquals(MovePriority.WASTE, priorities.last())
+        // Der erste Zug ist der KÃ¶nig vom Tableau
+        assertSame(game.tableau[0], moves.first().first)
+        // Der letzte Zug ist die Ablage auf den eigenen Waste
+        assertSame(game.wastes[0], moves.last().second)
+    }
+
+    @Test
+    fun testBestMove_ReturnsHighestPriorityMove() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.tableau[0].cards.add(king)
+        game.hands[0].cards.add(ace)
+
+        val best = game.bestMove()
+        assertNotNull(best)
+        assertSame(game.tableau[0], best!!.first)
+        assertEquals(MovePriority.DREIZEHNER, game.movePriority(best.first, best.second))
+    }
+
+    @Test
+    fun testBestMove_NoValidMove_ReturnsNull() {
+        setupPriorityBoard()
+        // Alle Karten verdeckt -> keine Quelle, kein Zug
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        assertNull(game.bestMove())
+        assertTrue(game.prioritizedMoves().isEmpty())
+    }
+
+    @Test
+    fun testBestMove_DoesNotChangeState() {
+        setupPriorityBoard()
+        game.hands[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        val pilesBefore = game.allPiles.map { it.cards.size }
+        val playerBefore = game.currentPlayer
+
+        game.prioritizedMoves()
+        game.bestMove()
+
+        assertEquals(pilesBefore, game.allPiles.map { it.cards.size })
+        assertEquals(playerBefore, game.currentPlayer)
+        assertNull(game.winner)
+    }
+
+    @Test
+    fun testHasHigherPriorityMove_WasteCandidateWithFoundationAvailable() {
+        setupPriorityBoard()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        // Waste-Ablage verfÃ¼gbar, aber Ass-Stapel hat Vorrang
+        assertTrue(game.movePriority(game.hands[0], game.wastes[0]) == MovePriority.WASTE)
+        assertTrue(game.hasHigherPriorityMove(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testHasHigherPriorityMove_DreizehnerHasNoHigher() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        game.tableau[0].cards.add(king)
+        // HÃ¶chste PrioritÃ¤t: kein hÃ¶herer Zug mÃ¶glich
+        assertFalse(game.hasHigherPriorityMove(game.tableau[0], game.tableau[1]))
+    }
+
+    @Test
+    fun testHasHigherPriorityMove_FoundationCandidateWithKingAvailable() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.tableau[0].cards.add(king)
+        game.hands[0].cards.add(ace)
+        // Ass-Stapel-Zug verfÃ¼gbar, aber Dreizehner hat Vorrang
+        assertTrue(game.hasHigherPriorityMove(game.hands[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testHasHigherPriorityMove_InvalidCandidate_ReturnsFalse() {
+        setupPriorityBoard()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        // UngÃ¼ltiger Kandidat (eigene Reserve): false, kein Stopp-Grund
+        assertFalse(game.hasHigherPriorityMove(game.hands[0], game.reserves[0]))
+    }
+
+    @Test
+    fun testMove_PriorisierungBlockiertKeineZuege() {
+        setupPriorityBoard()
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.tableau[0].cards.add(king)
+        game.hands[0].cards.add(ace)
+
+        // Trotz verfÃ¼gbarer hÃ¶herer PrioritÃ¤t bleibt der niedrige Zug erlaubt:
+        // canMove/move dÃ¼rfen durch die Priorisierung nicht eingeschrÃ¤nkt werden
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.wastes[0].cards.size)
+    }
+
+    // ========== TESTS FÜR SERIALISIERUNG (onSaveInstanceState) ==========
+
+    @Test
+    fun testSerializeDeserialize_RestoresExactState() {
+        val json = game.serialize()
+        val restored = Game()
+        restored.deserialize(json)
+
+        fun snapshot(g: Game) = g.allPiles.map { pile ->
+            pile.cards.map { Triple(it.suit, it.rank, it.faceUp) }
+        }
+        assertEquals(snapshot(game), snapshot(restored))
+        assertEquals(game.currentPlayer, restored.currentPlayer)
+        assertEquals(game.winner, restored.winner)
+        assertEquals(game.isDraw, restored.isDraw)
+    }
+
+    @Test
+    fun testSerializeDeserialize_AfterMovesAndTapHand() {
+        // Karte auf der Hand aufdecken und einen Zug machen, falls einer möglich ist
+        game.tapHand(game.hands[game.currentPlayer])
+        val from = game.allPiles.firstOrNull { game.isSource(it) } ?: return
+        val to = game.allPiles.firstOrNull { game.canMove(from, it) } ?: return
+        assertTrue(game.move(from, to))
+
+        val json = game.serialize()
+        val restored = Game()
+        restored.deserialize(json)
+
+        fun snapshot(g: Game) = g.allPiles.map { pile ->
+            pile.cards.map { Triple(it.suit, it.rank, it.faceUp) }
+        }
+        assertEquals(snapshot(game), snapshot(restored))
+        assertEquals(game.currentPlayer, restored.currentPlayer)
+        assertEquals(game.isGameOver(), restored.isGameOver())
+        assertEquals(0, restored.getMoveCount())
+    }
+
+    @Test
+    fun testDeserialize_ClearsMoveHistory() {
+        val from = game.allPiles.firstOrNull { game.isSource(it) } ?: return
+        val to = game.allPiles.firstOrNull { game.canMove(from, it) } ?: return
+        assertTrue(game.move(from, to))
+        assertTrue(game.canUndo())
+
+        game.deserialize(game.serialize())
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testDeserialize_InvalidJsonThrows() {
+        assertThrows(Exception::class.java) { game.deserialize("kein json") }
+    }
+
+    // ========== TESTS FÜR undo() (Rückgängig-Funktion) ==========
+
+    @Test
+    fun testUndo_NoMoves_ReturnsFalse() {
+        assertFalse(game.canUndo())
+        assertFalse(game.undo())
+    }
+
+    @Test
+    fun testUndo_RevertsSimpleMove() {
+        game.currentPlayer = 0
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+        assertEquals(ace, game.foundations[0].top)
+        assertEquals(1, game.getMoveCount())
+
+        assertTrue(game.undo())
+        assertEquals(ace, game.hands[0].top)
+        assertEquals(0, game.foundations[0].cards.size)
+        assertEquals(0, game.currentPlayer)
+        assertEquals(0, game.getMoveCount())
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testUndo_RestoresPlayerAfterTurnEnd() {
+        game.currentPlayer = 0
+        val card = Card(Suit.HERZ, 5, 0, true)
+        game.hands[0].cards.add(card)
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+
+        assertTrue(game.undo())
+        assertEquals(0, game.currentPlayer)
+        assertEquals(card, game.hands[0].top)
+        assertEquals(0, game.wastes[0].cards.size)
+    }
+
+    @Test
+    fun testUndo_RestoresFaceUpOfExposedReserveCard() {
+        game.currentPlayer = 0
+        game.reserves[0].cards.clear()
+        val hidden = Card(Suit.PIK, 10, 0, false)
+        val ace = Card(Suit.PIK, 1, 0, true)
+        game.reserves[0].cards.add(hidden)
+        game.reserves[0].cards.add(ace)
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // move() deckt die freigelegte Reserve-Karte auf
+        assertTrue(game.reserves[0].top!!.faceUp)
+
+        assertTrue(game.undo())
+        assertEquals(ace, game.reserves[0].top)
+        // ursprünglicher Face-Up-Status der Karte darunter wiederhergestellt
+        assertFalse(hidden.faceUp)
+    }
+
+    @Test
+    fun testUndo_MultipleTimes_RevertsAllMoves() {
+        game.currentPlayer = 0
+        val aceHerz = Card(Suit.HERZ, 1, 0, true)
+        val aceKaro = Card(Suit.KARO, 1, 0, true)
+        game.hands[0].cards.add(aceHerz)
+        game.hands[0].cards.add(aceKaro)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+        assertTrue(game.move(game.hands[0], game.foundations[1]))
+        assertEquals(2, game.getMoveCount())
+
+        assertTrue(game.undo())
+        assertTrue(game.undo())
+        assertEquals(aceKaro, game.hands[0].top)
+        assertEquals(0, game.getMoveCount())
+        assertEquals(0, game.foundations[0].cards.size)
+        assertEquals(0, game.foundations[1].cards.size)
+    }
+
+    @Test
+    fun testUndo_TakesBackWinningMove() {
+        game.currentPlayer = 0
+        // Spieler 0 hat nur noch ein Ass auf der Reserve
+        game.hands[0].cards.clear()
+        game.wastes[0].cards.clear()
+        game.reserves[0].cards.clear()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.reserves[0].cards.add(ace)
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        assertEquals(0, game.winner)
+        // auch der spielentscheidende Zug ist rücknehmbar
+        assertTrue(game.canUndo())
+
+        assertTrue(game.undo())
+        assertNull(game.winner)
+        assertFalse(game.isGameOver())
+        assertEquals(ace, game.reserves[0].top)
+    }
+
+    @Test
+    fun testUndo_ResetsDrawState() {
+        game.currentPlayer = 0
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+
+        // simuliere eine erkannte Blockade (Unentschieden)
+        game.isDraw = true
+        assertTrue(game.isGameOver())
+
+        assertTrue(game.undo())
+        assertFalse(game.isDraw)
+        assertFalse(game.isGameOver())
+    }
+
+    @Test
+    fun testUndo_RevertsSequenceMove() {
+        game.currentPlayer = 0
+        // Tableau deterministic aufbauen: roter König, schwarze Dame als gültige Folge
+        game.tableau[0].cards.clear()
+        game.tableau[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau[0].cards.add(Card(Suit.KREUZ, 12, 0, true))
+        game.tableau[1].cards.clear()
+
+        assertTrue(game.moveSequence(game.tableau[0], 0, game.tableau[1]))
+        assertEquals(2, game.tableau[1].cards.size)
+        assertEquals(0, game.tableau[0].cards.size)
+
+        assertTrue(game.undo())
+        assertEquals(2, game.tableau[0].cards.size)
+        assertEquals(0, game.tableau[1].cards.size)
+        assertEquals(Suit.HERZ, game.tableau[0].cards[0].suit)
+        assertEquals(Suit.KREUZ, game.tableau[0].cards[1].suit)
+    }
+
+    @Test
+    fun testUndo_AfterCardMissingOnTarget_ReturnsFalseAndKeepsHistory() {
+        game.currentPlayer = 0
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+
+        // Ziel-Stapel wurde extern verändert: Karte ist nicht mehr oben
+        game.foundations[0].cards.clear()
+
+        assertFalse(game.undo())
+        // Der Zug bleibt in der Historie, statt einen inkonsistenten Zustand zu erzeugen
+        assertEquals(1, game.getMoveCount())
+    }
+
+    @Test
+    fun testRestoreFrom_CopiesStateAndKeepsUndo() {
+        val other = Game()
+        val from = other.allPiles.firstOrNull { other.isSource(it) } ?: return
+        val to = other.allPiles.firstOrNull { other.canMove(from, it) } ?: return
+        fun snapshot(g: Game) = g.allPiles.map { p ->
+            p.cards.map { Triple(it.suit, it.rank, it.faceUp) }
+        }
+        val before = snapshot(other)
+        assertTrue(other.move(from, to))
+
+        val target = Game()
+        target.restoreFrom(other)
+
+        assertEquals(other.currentPlayer, target.currentPlayer)
+        assertEquals(other.getMoveCount(), target.getMoveCount())
+        assertEquals(snapshot(other), snapshot(target))
+
+        // Undo muss über die Stapel-Identität des Zielspiels funktionieren
+        assertTrue(target.canUndo())
+        assertTrue(target.undo())
+        assertEquals(before, snapshot(target))
     }
 }

@@ -1,5 +1,9 @@
 package com.example.streitpatience
 
+import android.os.Parcel
+import android.os.Parcelable
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 
 enum class Suit(val symbol: String, val isRed: Boolean) {
@@ -7,18 +11,81 @@ enum class Suit(val symbol: String, val isRed: Boolean) {
 }
 
 /** rank: 1 = Ass ... 11 = Bube, 12 = Dame, 13 = König. owner: 0 = Rot, 1 = Schwarz */
-class Card(val suit: Suit, val rank: Int, val owner: Int, var faceUp: Boolean = false) {
+class Card(val suit: Suit, val rank: Int, val owner: Int, var faceUp: Boolean = false) : Parcelable {
     val rankText get() = when (rank) { 1 -> "A"; 11 -> "B"; 12 -> "D"; 13 -> "K"; else -> "$rank" }
+
+    private constructor(src: Parcel) : this(
+        suit = Suit.values()[src.readInt()],
+        rank = src.readInt(),
+        owner = src.readInt(),
+        faceUp = src.readInt() == 1
+    )
+
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(suit.ordinal)
+        dest.writeInt(rank)
+        dest.writeInt(owner)
+        dest.writeInt(if (faceUp) 1 else 0)
+    }
+
+    override fun describeContents() = 0
+
+    companion object {
+        @JvmField
+        val CREATOR: Parcelable.Creator<Card> = object : Parcelable.Creator<Card> {
+            override fun createFromParcel(src: Parcel) = Card(src)
+            override fun newArray(size: Int): Array<Card?> = arrayOfNulls(size)
+        }
+    }
 }
 
 enum class PileType { HAND, WASTE, RESERVE, TABLEAU, FOUNDATION }
 
-class Pile(val type: PileType, val owner: Int = -1) {
-    val cards = mutableListOf<Card>()
-    val top get() = cards.lastOrNull()
+/**
+ * Priorisierung von Zügen: DREIZEHNER → ASS_STAPEL → TABLEAU → WASTE.
+ * Ein Zug mit niedrigerem [order] muss bevorzugt werden.
+ * DREIZEHNER: Zug mit einer Dreizehner-Karte (König, Rang 13).
+ * ASS_STAPEL: Zug auf einen Ass-Stapel (Foundation).
+ * TABLEAU: Zug auf ein Tableau-Feld.
+ * WASTE: Ablage auf den eigenen Waste sowie alle übrigen Ziele
+ * (z. B. Gegner-Waste und Gegner-Reserve).
+ */
+enum class MovePriority(val order: Int) {
+    DREIZEHNER(0),
+    ASS_STAPEL(1),
+    TABLEAU(2),
+    WASTE(3)
 }
 
-class Game {
+class Pile(val type: PileType, val owner: Int = -1) : Parcelable {
+    val cards = mutableListOf<Card>()
+    val top get() = cards.lastOrNull()
+
+    private constructor(src: Parcel) : this(
+        type = PileType.values()[src.readInt()],
+        owner = src.readInt()
+    ) {
+        src.readTypedList(cards, Card.CREATOR)
+    }
+
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(type.ordinal)
+        dest.writeInt(owner)
+        dest.writeTypedList(cards)
+    }
+
+    override fun describeContents() = 0
+
+    companion object {
+        @JvmField
+        val CREATOR: Parcelable.Creator<Pile> = object : Parcelable.Creator<Pile> {
+            override fun createFromParcel(src: Parcel) = Pile(src)
+            override fun newArray(size: Int): Array<Pile?> = arrayOfNulls(size)
+        }
+    }
+}
+
+class Game : Parcelable {
     val hands = List(2) { Pile(PileType.HAND, it) }
     val wastes = List(2) { Pile(PileType.WASTE, it) }
     val reserves = List(2) { Pile(PileType.RESERVE, it) }   // Dreizehner-Stapel
@@ -27,14 +94,41 @@ class Game {
     val allPiles = hands + wastes + reserves + tableau + foundations
 
     var currentPlayer = 0
-        private set
+        internal set
     var winner: Int? = null
+        internal set
+    var isDraw: Boolean = false
+        internal set
+
+    /**
+     * Spieler, der beim Beenden seines Zuges einen Pflichtzug (Karte auf den
+     * Ass-Stapel) übersehen hat. Dessen Gegner darf solange "Stopp!" rufen,
+     * bis der nächste Zugwechsel erfolgt.
+     */
+    var stoppClaimableFor: Int? = null
         private set
+
+    /** Zeigt an, dass "Stopp!" gerufen wurde und der säumige Spieler den Pflichtzug nun ausführen muss. */
+    var stoppHint: Boolean = false
+        private set
+
+    /** True, wenn Spieler 1 (Schwarz) im Einzelspieler-Modus vom Computergegner gespielt wird. */
+    var vsAi: Boolean = false
+    
+    /** Konfigurierbare Hausregeln (werden aus den Einstellungen geladen). */
+    var rules: GameRules = GameRules()
+
+    // Rückgängig-Funktion
+    private val moveHistory = mutableListOf<MoveHistory>()
 
     init { newGame() }
 
     fun newGame() {
         allPiles.forEach { it.cards.clear() }
+        moveHistory.clear()
+        resetGameState()
+        stoppClaimableFor = null
+        stoppHint = false
         for (p in 0..1) {
             val deck = Suit.values()
                 .flatMap { s -> (1..13).map { Card(s, it, p) } }
@@ -48,8 +142,21 @@ class Game {
             hands[p].cards.addAll(deck)
         }
         // Höhere offene Dreizehner-Karte beginnt
-        currentPlayer = if (reserves[1].top!!.rank > reserves[0].top!!.rank) 1 else 0
-        winner = null
+        currentPlayer = determineStartPlayer(reserves[0].top!!, reserves[1].top!!)
+    }
+
+    /**
+     * Bestimmt den Startspieler anhand der offenen Dreizehner-Karten:
+     * 1. Höherer Rang beginnt.
+     * 2. Bei gleichem Rang gewinnt die rote Farbe (Herz/Karo vor Kreuz/Pik).
+     * 3. Bei gleichem Rang und gleicher Farbe entscheidet der Zufall.
+     */
+    internal fun determineStartPlayer(card0: Card, card1: Card): Int = when {
+        card1.rank > card0.rank -> 1
+        card0.rank > card1.rank -> 0
+        card1.suit.isRed && !card0.suit.isRed -> 1
+        card0.suit.isRed && !card1.suit.isRed -> 0
+        else -> if (kotlin.random.Random.nextBoolean()) 1 else 0
     }
 
     fun isSource(pile: Pile): Boolean {
@@ -61,7 +168,11 @@ class Game {
         }
     }
 
-    fun canMove(from: Pile, to: Pile): Boolean {
+    fun canMove(from: Pile, to: Pile): Boolean =
+        baseCanMove(from, to) && rules.allowsMove(this, from, to)
+
+    /** Zug-Validierung nach den Basis-Spielregeln (ohne Hausregeln). */
+    internal fun baseCanMove(from: Pile, to: Pile): Boolean {
         if (from === to || !isSource(from)) return false
         val card = from.top ?: return false
         val target = to.top
@@ -84,13 +195,154 @@ class Game {
         target != null && target.faceUp && card.suit == target.suit &&
             abs(card.rank - target.rank) == 1
 
+    /**
+     * Kartenfolgen verschieben (Hausregel): Prüft, ob die Karten ab [startIndex]
+     * bis zur obersten Karte eine gültige Folge bilden – von unten nach oben
+     * fällt der Rang um genau 1 und die Farben wechseln sich ab.
+     * Nur Tableau-Stapel enthalten Folgen.
+     */
+    fun isRun(pile: Pile, startIndex: Int): Boolean {
+        if (pile.type != PileType.TABLEAU) return false
+        if (startIndex < 0 || startIndex > pile.cards.lastIndex) return false
+        for (i in startIndex until pile.cards.lastIndex) {
+            val below = pile.cards[i]
+            val above = pile.cards[i + 1]
+            if (below.suit.isRed == above.suit.isRed || below.rank != above.rank + 1) return false
+        }
+        return true
+    }
+
+    /**
+     * Kartenfolgen verschieben (Hausregel): Eine gültige Folge aus einem
+     * Tableau-Stapel kann als Ganzes auf einen anderen Tableau-Stapel gezogen
+     * werden, wenn die unterste Karte der Folge dort passt
+     * (abwechselnde Farbe, Rang genau eins niedriger – oder leeres Ziel).
+     */
+    fun canMoveSequence(from: Pile, startIndex: Int, to: Pile): Boolean {
+        if (!rules.sequenceMovesEnabled) return false
+        if (from === to || from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return false
+        if (winner != null || !isSource(from) || !isRun(from, startIndex)) return false
+        val bottom = from.cards[startIndex]
+        val target = to.top
+        return target == null ||
+            (bottom.suit.isRed != target.suit.isRed && bottom.rank == target.rank - 1)
+    }
+
+    /** Verschiebt die gültige Folge ab [startIndex] gemeinsam auf [to]. */
+    fun moveSequence(from: Pile, startIndex: Int, to: Pile): Boolean {
+        if (!canMoveSequence(from, startIndex, to)) return false
+        val count = from.cards.size - startIndex
+        moveHistory.add(
+            MoveHistory(
+                from = from,
+                to = to,
+                card = from.cards[startIndex],
+                previousFromSize = from.cards.size,
+                previousToSize = to.cards.size,
+                fromWasFaceUp = null,
+                previousCurrentPlayer = currentPlayer,
+                wasEndsTurn = false,
+                cardCount = count,
+                insertIndex = startIndex
+            )
+        )
+        to.cards.addAll(from.cards.subList(startIndex, from.cards.size))
+        from.cards.subList(startIndex, from.cards.size).clear()
+        checkWinner()
+        return true
+    }
+
+    // ========== Zugpriorisierung: Dreizehner → Ass-Stapel → Tableau → Waste ==========
+
+    /**
+     * Bestimmt die Priorität eines möglichen Zugs des aktuellen Spielers.
+     * Reihenfolge: Dreizehner (König, Rang 13) → Ass-Stapel → Tableau → Waste.
+     *
+     * @return Priorität des Zugs oder null, wenn der Zug aktuell nicht zulässig ist.
+     */
+    fun movePriority(from: Pile, to: Pile): MovePriority? {
+        if (!canMove(from, to)) return null
+        val card = from.top ?: return null
+        return when {
+            card.rank == 13 -> MovePriority.DREIZEHNER
+            to.type == PileType.FOUNDATION -> MovePriority.ASS_STAPEL
+            to.type == PileType.TABLEAU -> MovePriority.TABLEAU
+            else -> MovePriority.WASTE
+        }
+    }
+
+    /**
+     * Alle aktuell gültigen Züge des aktuellen Spielers, nach Priorität
+     * sortiert (Dreizehner → Ass-Stapel → Tableau → Waste).
+     */
+    fun prioritizedMoves(): List<Pair<Pile, Pile>> {
+        val moves = mutableListOf<Pair<Pile, Pile>>()
+        for (from in allPiles) {
+            if (!isSource(from)) continue
+            for (to in allPiles) {
+                if (to !== from && movePriority(from, to) != null) moves.add(from to to)
+            }
+        }
+        return moves.sortedBy { movePriority(it.first, it.second)!!.order }
+    }
+
+    /**
+     * Der aktuell gültige Zug des aktuellen Spielers mit der höchsten
+     * Priorität, oder null, wenn kein Zug möglich ist.
+     */
+    fun bestMove(): Pair<Pile, Pile>? = prioritizedMoves().firstOrNull()
+
+    /**
+     * Prüft, ob der aktuelle Spieler neben dem Kandidatenzug (from → to)
+     * einen gültigen Zug mit höherer Priorität hat.
+     * Grundlage für die "Stopp!"-Regel und Zug-Hinweise.
+     */
+    fun hasHigherPriorityMove(from: Pile, to: Pile): Boolean {
+        val candidate = movePriority(from, to) ?: return false
+        for (source in allPiles) {
+            if (!isSource(source)) continue
+            for (target in allPiles) {
+                if (target === source) continue
+                val priority = movePriority(source, target) ?: continue
+                if (priority.order < candidate.order) return true
+            }
+        }
+        return false
+    }
+
     fun move(from: Pile, to: Pile): Boolean {
         if (!canMove(from, to)) return false
         val endsTurn = to.type == PileType.WASTE && to.owner == currentPlayer
+        val card = from.cards[from.cards.lastIndex]
+        val previousFromSize = from.cards.size
+        val previousToSize = to.cards.size
+        val fromWasFaceUp = if (from.type == PileType.RESERVE && from.cards.size > 1) from.cards[from.cards.lastIndex - 1].faceUp else null
+        
         to.cards.add(from.cards.removeAt(from.cards.lastIndex))
         if (from.type == PileType.RESERVE) from.top?.faceUp = true
+        
+        // Speichere den Zug in der Historie
+        moveHistory.add(MoveHistory(
+            from = from,
+            to = to,
+            card = card,
+            previousFromSize = previousFromSize,
+            previousToSize = previousToSize,
+            fromWasFaceUp = fromWasFaceUp,
+            previousCurrentPlayer = currentPlayer,
+            wasEndsTurn = endsTurn
+        ))
+        
+        stoppHint = false
         checkWinner()
-        if (endsTurn) currentPlayer = 1 - currentPlayer
+        if (endsTurn) {
+            // Pflichtzug-Check: Hat der Spieler beim Zugwechsel noch einen
+            // möglichen Ass-Stapel-Zug übersehen? (Nur bei aktivierter Stopp-Regel)
+            stoppClaimableFor =
+                if (rules.stoppRuleEnabled && winner == null &&
+                    hasFoundationMove(currentPlayer)) currentPlayer else null
+            currentPlayer = 1 - currentPlayer
+        }
         return true
     }
 
@@ -99,7 +351,14 @@ class Game {
         if (winner != null || pile !== hands[currentPlayer]) return
         val waste = wastes[currentPlayer]
         if (pile.cards.isEmpty()) {
-            if (waste.cards.isEmpty()) { currentPlayer = 1 - currentPlayer; return }
+            if (waste.cards.isEmpty()) {
+                // Zugwechsel ohne Kartenplay: auch hier Pflichtzug-Check (nur bei aktivierter Stopp-Regel)
+                stoppHint = false
+                stoppClaimableFor =
+                    if (rules.stoppRuleEnabled && hasFoundationMove(currentPlayer)) currentPlayer else null
+                currentPlayer = 1 - currentPlayer
+                return
+            }
             pile.cards.addAll(waste.cards.asReversed())
             pile.cards.forEach { it.faceUp = false }
             waste.cards.clear()
@@ -108,9 +367,18 @@ class Game {
         }
     }
 
-    private fun checkWinner() {
+    internal fun checkWinner() {
         val p = currentPlayer
-        if (hands[p].top == null && wastes[p].top == null && reserves[p].top == null) winner = p
+        if (hands[p].top == null && wastes[p].top == null && reserves[p].top == null) {
+            winner = p
+            isDraw = false
+        } else if (isBlocked()) {
+            // Wenn das Spiel blockiert ist, ist es unentschieden
+            winner = null
+            isDraw = true
+        } else {
+            isDraw = false
+        }
     }
 
     /** Prüft, ob das Spiel blockiert ist (kein Spieler kann einen gültigen Zug machen). */
@@ -122,6 +390,21 @@ class Game {
         try {
             for (p in 0..1) {
                 currentPlayer = p
+                
+                // Prüfe, ob der Spieler eine Hand-Aktion hat (tapHand)
+                val hand = hands[p]
+                val waste = wastes[p]
+                
+                // 1. Kann der Spieler die oberste Handkarte aufdecken?
+                if (hand.cards.isNotEmpty() && !hand.top!!.faceUp) {
+                    return false // Spieler kann Hand-Karte aufdecken
+                }
+                
+                // 2. Kann der Spieler die Waste auf die Hand zurücklegen?
+                if (hand.cards.isEmpty() && waste.cards.isNotEmpty()) {
+                    return false // Spieler kann Waste auf Hand zurücklegen
+                }
+                
                 // Prüfe alle möglichen Quellen für diesen Spieler
                 for (from in allPiles) {
                     if (from.top?.faceUp == true) {
@@ -161,6 +444,447 @@ class Game {
             return true // Kein Spieler kann einen Zug machen
         } finally {
             currentPlayer = originalPlayer
+        }
+    }
+
+    /**
+     * Prüft, ob der aktuelle Spieler einen Pflichtzug hat.
+     * Pflichtzüge sind in dieser Priorität:
+     * 1. Dreizehner (König) auf Ass-Stapel
+     * 2. Ass auf leeren Ass-Stapel
+     * 3. Andere gültige Züge
+     * 
+     * @return true, wenn der aktuelle Spieler einen Pflichtzug hat
+     */
+    fun hasMandatoryMove(): Boolean {
+        // Prüfe Priorität 1: Dreizehner auf Ass-Stapel
+        for (from in allPiles) {
+            if (isSource(from) && from.top?.rank == 13) {
+                val card = from.top!!
+                // Prüfe, ob es einen passenden Ass-Stapel gibt
+                for (foundation in foundations) {
+                    if (foundation.cards.isNotEmpty() && 
+                        foundation.top?.suit == card.suit &&
+                        foundation.top?.rank == 12) {
+                        // König kann auf Dame im Ass-Stapel
+                        return true
+                    }
+                }
+            }
+        }
+        
+        // Prüfe Priorität 2: Ass auf leeren Ass-Stapel
+        for (from in allPiles) {
+            if (isSource(from) && from.top?.rank == 1) {
+                // Prüfe, ob es einen leeren Ass-Stapel gibt
+                for (foundation in foundations) {
+                    if (foundation.cards.isEmpty()) {
+                        return true
+                    }
+                }
+            }
+        }
+        
+        // Prüfe Priorität 3: Andere gültige Züge
+        // Laut Regeln: Ass-Stapel hat Vorrang vor Tableau
+        // Also prüfe zuerst Ass-Stapel Züge, dann Tableau
+        
+        // Prüfe Ass-Stapel
+        for (from in allPiles) {
+            if (isSource(from)) {
+                if (from.top == null) continue
+                for (foundation in foundations) {
+                    if (canMove(from, foundation)) {
+                        return true
+                    }
+                }
+            }
+        }
+        
+        // Prüfe Tableau
+        for (from in allPiles) {
+            if (isSource(from)) {
+                if (from.top == null) continue
+                for (tableauPile in tableau) {
+                    if (canMove(from, tableauPile)) {
+                        return true
+                    }
+                }
+            }
+        }
+        
+        // Prüfe Waste/Reserve
+        for (from in allPiles) {
+            if (isSource(from)) {
+                for (to in allPiles) {
+                    if (canMove(from, to)) {
+                        return true
+                    }
+                }
+            }
+        }
+        
+        return false
+    }
+
+    /**
+     * Prüft, ob ein bestimmter Spieler einen Pflichtzug hat.
+     */
+    fun hasMandatoryMove(player: Int): Boolean {
+        val originalPlayer = currentPlayer
+        try {
+            currentPlayer = player
+            return hasMandatoryMove()
+        } finally {
+            currentPlayer = originalPlayer
+        }
+    }
+
+    /**
+     * Prüft, ob der Spieler [player] einen Pflichtzug hat: Eine seiner offenen
+     * Karten (Dreizehner, Hand, Tableau) könnte auf einen Ass-Stapel gelegt
+     * werden. Solche Züge sind Pflicht; wird bei Zugwechsel noch einer
+     * angeboten, darf der Gegner "Stopp!" rufen.
+     */
+    fun hasFoundationMove(player: Int): Boolean {
+        val originalPlayer = currentPlayer
+        return try {
+            currentPlayer = player
+            allPiles.any { from -> isSource(from) && foundations.any { to -> canMove(from, to) } }
+        } finally {
+            currentPlayer = originalPlayer
+        }
+    }
+
+    /**
+     * Der Gegner [byPlayer] ruft "Stopp!", weil der in [stoppClaimableFor]
+     * vermerkte Spieler einen Pflichtzug (Ass-Stapel) übersehen hat. Der Zug
+     * geht an den säumigen Spieler zurück, der den Pflichtzug nun ausführen
+     * muss.
+     *
+     * @return true, wenn der Stopp-Ruf zulässig war
+     */
+    fun claimStopp(byPlayer: Int): Boolean {
+        if (!rules.stoppRuleEnabled) return false
+        val offender = stoppClaimableFor ?: return false
+        if (winner != null || offender == byPlayer) return false
+        stoppClaimableFor = null
+        stoppHint = true
+        currentPlayer = offender
+        return true
+    }
+
+    /**
+     * Macht den letzten Zug rückgängig (auch den spielentscheidenden Zug).
+     * @return true, wenn der Zug erfolgreich rückgängig gemacht wurde
+     */
+    fun undo(): Boolean {
+        if (moveHistory.isEmpty()) return false
+
+        val lastMove = moveHistory.removeAt(moveHistory.lastIndex)
+
+        // Sicherheitsprüfung: Die Karte(n) muss/müssen noch auf dem Ziel-Stapel liegen
+        val stillOnTarget = if (lastMove.cardCount > 1) {
+            lastMove.to.cards.size >= lastMove.cardCount
+        } else {
+            lastMove.to.cards.lastOrNull() === lastMove.card
+        }
+        if (!stillOnTarget) {
+            // Zustand hat sich unerwartet geändert (z. B. Restore): Zug nicht zurücknehmen
+            moveHistory.add(lastMove)
+            return false
+        }
+
+        // Setze den Spielzustand auf den Stand vor dem Zug zurück.
+        // Vor einem aufgezeichneten Zug war das Spiel nie beendet, deshalb
+        // werden Gewinner/Unentschieden hier zurückgesetzt.
+        currentPlayer = lastMove.previousCurrentPlayer
+        winner = null
+        isDraw = false
+        stoppClaimableFor = null
+        stoppHint = false
+
+        if (lastMove.cardCount > 1 && lastMove.insertIndex >= 0) {
+            // Kartenfolgen-Zug: gesamte Folge zurückverschieben
+            val fromIndex = lastMove.to.cards.size - lastMove.cardCount
+            val moved = lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).toList()
+            lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).clear()
+            lastMove.from.cards.addAll(lastMove.insertIndex, moved)
+            return true
+        }
+
+        // Entferne die Karte aus dem Ziel-Stapel und lege sie zurück auf den Quell-Stapel
+        lastMove.from.cards.add(lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex))
+
+        // Stelle den Face-Up-Status der freigelegten Reserve-Karte wieder her
+        if (lastMove.from.type == PileType.RESERVE && lastMove.fromWasFaceUp != null) {
+            lastMove.from.cards.getOrNull(lastMove.from.cards.lastIndex - 1)
+                ?.faceUp = lastMove.fromWasFaceUp
+        }
+
+        return true
+    }
+
+    /**
+     * Gibt zurück, ob ein Rückgängig möglich ist.
+     */
+    fun canUndo(): Boolean = moveHistory.isNotEmpty()
+
+    /**
+     * Löscht die gesamte Zug-Historie (z. B. bei neuem Spiel).
+     */
+    fun clearMoveHistory() {
+        moveHistory.clear()
+    }
+
+    /**
+     * Gibt die Anzahl der gespeicherten Züge zurück.
+     */
+    fun getMoveCount(): Int = moveHistory.size
+
+    /**
+     * Gibt zurück, ob das Spiel vorbei ist (Gewinner oder Unentschieden).
+     */
+    fun isGameOver(): Boolean = winner != null || isDraw
+
+    /**
+     * Setzt das Spiel zurück (für neue Spiele).
+     */
+    fun resetGameState() {
+        winner = null
+        isDraw = false
+    }
+
+    /**
+     * Prüft, ob die aufgedeckte Handkarte des aktuellen Spielers sofort
+     * gespielt werden muss.
+     *
+     * Regel (Streitpatience/Crapette): Eine durch tapHand() aufgedeckte
+     * Handkarte muss sofort gespielt werden, wenn sie einen gültigen Zug
+     * auf ein echtes Ziel hat. Die Ablage auf den eigenen Waste zählt nicht
+     * als "spielen" – sie ist nur zulässig, wenn die Karte nirgendwo sonst
+     * spielbar ist (und beendet dann den Zug).
+     *
+     * @return true, wenn die offene Handkarte einen Pflichtzug (echten Zug) hat
+     */
+    fun mustPlayHandCard(): Boolean {
+        val hand = hands[currentPlayer]
+        if (hand.top?.faceUp != true) return false
+        // Eigener Waste zählt nicht als Ziel – sonst wäre das Ergebnis immer
+        // true, sobald eine Handkarte offen liegt.
+        return allPiles.any {
+            it !== hand && it !== wastes[currentPlayer] && baseCanMove(hand, it)
+        }
+    }
+
+    /**
+     * Spielt die aufgedeckte Handkarte automatisch: Hat sie einen gültigen
+     * Zug, wird der erste solche Zug ausgeführt (nie die Ablage auf den
+     * eigenen Waste). Nur wenn die Karte nirgendwo spielbar ist, wird sie
+     * auf den eigenen Waste gelegt (Zug endet).
+     *
+     * @return true, wenn eine Karte bewegt wurde
+     */
+    fun autoPlayHandCard(): Boolean {
+        val hand = hands[currentPlayer]
+        if (hand.top?.faceUp != true) return false
+
+        val ownWaste = wastes[currentPlayer]
+        // Zuerst echte Spielzüge suchen (eigener Waste ausgeschlossen)
+        for (to in allPiles) {
+            if (to !== hand && to !== ownWaste && canMove(hand, to)) {
+                return move(hand, to)
+            }
+        }
+        // Nirgendwo spielbar → Ablage auf den eigenen Waste
+        return canMove(hand, ownWaste) && move(hand, ownWaste)
+    }
+
+    // ========== Persistenz (JSON-Serialisierung) ==========
+
+    /**
+     * Serialisiert den kompletten Spielzustand als JSON-String.
+     * Die Zug-Historie wird nicht mitgespeichert.
+     */
+    fun serialize(): String {
+        val root = JSONObject()
+        root.put("currentPlayer", currentPlayer)
+        root.put("winner", winner ?: JSONObject.NULL)
+        root.put("isDraw", isDraw)
+        root.put("vsAi", vsAi)
+        root.put("stoppClaimableFor", stoppClaimableFor ?: JSONObject.NULL)
+        root.put("stoppHint", stoppHint)
+        root.put("hands", pilesToJson(hands))
+        root.put("wastes", pilesToJson(wastes))
+        root.put("reserves", pilesToJson(reserves))
+        root.put("tableau", pilesToJson(tableau))
+        root.put("foundations", pilesToJson(foundations))
+        return root.toString()
+    }
+
+    /**
+     * Stellt den Spielzustand aus einem serialize()-String wieder her.
+     * Ersetzt alle Karten; die Zug-Historie wird geleert
+     * (Rückgängig ist nach der Wiederherstellung nicht möglich).
+     */
+    fun deserialize(json: String) {
+        val root = JSONObject(json)
+        currentPlayer = root.getInt("currentPlayer")
+        winner = if (root.isNull("winner")) null else root.getInt("winner")
+        isDraw = root.getBoolean("isDraw")
+        vsAi = root.optBoolean("vsAi", false)
+        stoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor")
+        stoppHint = root.optBoolean("stoppHint", false)
+        restorePiles(hands, root.getJSONArray("hands"))
+        restorePiles(wastes, root.getJSONArray("wastes"))
+        restorePiles(reserves, root.getJSONArray("reserves"))
+        restorePiles(tableau, root.getJSONArray("tableau"))
+        restorePiles(foundations, root.getJSONArray("foundations"))
+        moveHistory.clear()
+    }
+
+    private fun pilesToJson(piles: List<Pile>): JSONArray {
+        val pilesArray = JSONArray()
+        for (pile in piles) {
+            val cards = JSONArray()
+            for (card in pile.cards) {
+                cards.put(JSONObject()
+                    .put("suit", card.suit.name)
+                    .put("rank", card.rank)
+                    .put("owner", card.owner)
+                    .put("faceUp", card.faceUp))
+            }
+            pilesArray.put(cards)
+        }
+        return pilesArray
+    }
+
+    private fun restorePiles(piles: List<Pile>, pilesArray: JSONArray) {
+        for (i in piles.indices) {
+            val cards = pilesArray.getJSONArray(i)
+            val pile = piles[i]
+            pile.cards.clear()
+            for (j in 0 until cards.length()) {
+                val c = cards.getJSONObject(j)
+                pile.cards.add(Card(
+                    suit = Suit.valueOf(c.getString("suit")),
+                    rank = c.getInt("rank"),
+                    owner = c.getInt("owner"),
+                    faceUp = c.getBoolean("faceUp")
+                ))
+            }
+        }
+    }
+
+    // ========== Parcelable (Instance-State, z. B. onSaveInstanceState) ==========
+
+    override fun writeToParcel(dest: Parcel, flags: Int) {
+        dest.writeInt(currentPlayer)
+        dest.writeInt(winner ?: -1)
+        dest.writeInt(if (isDraw) 1 else 0)
+        dest.writeInt(stoppClaimableFor ?: -1)
+        dest.writeInt(if (stoppHint) 1 else 0)
+        dest.writeInt(if (vsAi) 1 else 0)
+        // Stapel in fester Reihenfolge von allPiles (Hände, Wastes, Reserven, Tableau, Fundamente)
+        dest.writeTypedList(allPiles)
+        // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
+        dest.writeInt(moveHistory.size)
+        for (m in moveHistory) {
+            dest.writeInt(allPiles.indexOf(m.from))
+            dest.writeInt(allPiles.indexOf(m.to))
+            dest.writeTypedObject(m.card, flags)
+            dest.writeInt(m.previousFromSize)
+            dest.writeInt(m.previousToSize)
+            dest.writeInt(when (m.fromWasFaceUp) { null -> -1; false -> 0; true -> 1 })
+            dest.writeInt(m.previousCurrentPlayer)
+            dest.writeInt(if (m.wasEndsTurn) 1 else 0)
+            dest.writeInt(m.cardCount)
+            dest.writeInt(m.insertIndex)
+        }
+    }
+
+    override fun describeContents() = 0
+
+    /**
+     * Übernimmt den gespeicherten Zustand in dieses Spiel. Die Karten werden in
+     * die bestehenden Stapel-Objekte kopiert (Identität bleibt erhalten, z. B.
+     * für GameView.positions), die Zug-Historie wird über Stapel-Indizes
+     * wiederhergestellt, sodass Rückgängig auch nach dem Wiederherstellen funktioniert.
+     */
+    private fun readFromParcel(src: Parcel) {
+        currentPlayer = src.readInt()
+        winner = src.readInt().takeIf { it >= 0 }
+        isDraw = src.readInt() == 1
+        stoppClaimableFor = src.readInt().takeIf { it >= 0 }
+        stoppHint = src.readInt() == 1
+        vsAi = src.readInt() == 1
+        val saved = ArrayList<Pile>()
+        src.readTypedList(saved, Pile.CREATOR)
+        require(saved.size == allPiles.size) {
+            "Gespeicherter Zustand passt nicht zum Spielfeld (${saved.size} != ${allPiles.size} Stapel)"
+        }
+        allPiles.forEachIndexed { i, pile ->
+            pile.cards.clear()
+            pile.cards.addAll(saved[i].cards)
+        }
+        moveHistory.clear()
+        repeat(src.readInt()) {
+            val from = allPiles.getOrNull(src.readInt()) ?: return@repeat
+            val to = allPiles.getOrNull(src.readInt()) ?: return@repeat
+            val card = src.readTypedObject(Card.CREATOR) ?: return@repeat
+            moveHistory.add(MoveHistory(
+                from = from,
+                to = to,
+                card = card,
+                previousFromSize = src.readInt(),
+                previousToSize = src.readInt(),
+                fromWasFaceUp = src.readInt().let { v -> if (v < 0) null else v == 1 },
+                previousCurrentPlayer = src.readInt(),
+                wasEndsTurn = src.readInt() == 1,
+                cardCount = src.readInt(),
+                insertIndex = src.readInt()
+            ))
+        }
+    }
+
+    /**
+     * Übernimmt den vollständigen Zustand von [other] in dieses Spiel.
+     * Die Karten werden in die bestehenden Stapel-Objekte kopiert (Identität bleibt
+     * erhalten, z. B. für GameView.positions), die Zug-Historie wird auf die
+     * Stapel dieses Spiels umgebogen. Für onRestoreInstanceState.
+     */
+    fun restoreFrom(other: Game) {
+        require(other.allPiles.size == allPiles.size) {
+            "Spielzustand passt nicht zum Spielfeld (${other.allPiles.size} != ${allPiles.size} Stapel)"
+        }
+        currentPlayer = other.currentPlayer
+        winner = other.winner
+        isDraw = other.isDraw
+        stoppClaimableFor = other.stoppClaimableFor
+        stoppHint = other.stoppHint
+        vsAi = other.vsAi
+        allPiles.forEachIndexed { i, pile ->
+            pile.cards.clear()
+            pile.cards.addAll(other.allPiles[i].cards)
+        }
+        moveHistory.clear()
+        for (m in other.moveHistory) {
+            val from = allPiles.getOrNull(other.allPiles.indexOf(m.from)) ?: continue
+            val to = allPiles.getOrNull(other.allPiles.indexOf(m.to)) ?: continue
+            moveHistory.add(m.copy(from = from, to = to))
+        }
+    }
+
+    companion object {
+        @JvmField
+        val CREATOR: Parcelable.Creator<Game> = object : Parcelable.Creator<Game> {
+            override fun createFromParcel(src: Parcel): Game {
+                val game = Game()
+                game.readFromParcel(src)
+                return game
+            }
+
+            override fun newArray(size: Int): Array<Game?> = arrayOfNulls(size)
         }
     }
 }

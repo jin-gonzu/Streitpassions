@@ -7,11 +7,12 @@
 
 ## 🔴 KRITISCH – Fehlerbehebungen
 
-- [ ] **Unentschieden-Meldung erscheint zu oft:**
+- [x] **Unentschieden-Meldung erscheint zu oft:**
   - Aktuell wird `isDraw = true` in `checkWinner()` gesetzt, wenn `isBlocked()` true ist
   - Prüfen, ob die Blockade-Erkennung korrekt funktioniert oder zu früh auslöst
   - Nur bei echter Pattsituation (kein Spieler kann mehr ziehen) anzeigen
   > **Empfohlenes Modell:** GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien (Game.kt, GameView.kt) mit Debugging der Blockade-Logik
+  > **✅ Erledigt:** isBlocked() um Hand-Aktionen (tapHand) erweitert, 9 neue Tests hinzugefügt
 
 ---
 
@@ -35,17 +36,20 @@
 
 ## 🟢 NIEDRIG – UI-Verbesserungen
 
-- [ ] **Abstand zwischen Karten in der Mitte und Karten an der Seite etwas größer und visuell besser darstellen:**
+- [x] **Abstand zwischen Karten in der Mitte und Karten an der Seite etwas größer und visuell besser darstellen:**
   - z.B. mittels schwarzer Kanten für bessere visuelle Trennung
   > **Empfohlenes Modell:** GLM 5.3 Niedrig – Einfache Code-Änderungen in GameView.kt (Layout-Parameter)
+  > **✅ Erledigt:** Portrait/Abstände angepasst, schwarze 3px-Rahmen um Slots, Trennlinien zwischen Gruppen
 
-- [ ] **Karten in der Mitte sollen immer gleich liegen:**
+- [x] **Karten in der Mitte sollen immer gleich liegen:**
   - Auf dem Hintergrund soll das entsprechende Symbol (Herz, Karo, Kreuz, Pik) dargestellt werden
   > **Empfohlenes Modell:** GLM 5.3 Niedrig – UI-Layout-Anpassungen in GameView.kt (Positionierung + Hintergrund-Drawables)
+  > **✅ Erledigt:** drawSlot() mit Hintergrund-Symbolen (♥,♦,♣,♠) für Tableau/Foundation, farblich angepasst
 
-- [ ] **Animationen hinzufügen für das Bewegen von Karten:**
+- [x] **Animationen hinzufügen für das Bewegen von Karten:**
   - Glatte Übergänge beim Ziehen und Ablegen
   > **Empfohlenes Modell:** GLM 5.3 Niedrig – Animations-Logik in GameView.kt (ValueAnimator/ObjectAnimator)
+  > **✅ Erledigt:** Drop-Animation (150ms) und Drag-Animation (100ms) mit DecelerateInterpolator implementiert
 
 - [ ] **Bessere Karten, Grafiken runterladen:**
   - Professionelle Kartendesigns statt einfacher Text-Darstellung

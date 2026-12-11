@@ -1,61 +1,362 @@
 package com.example.streitpatience
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.*
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 
 class GameView(context: Context) : View(context) {
-    private val game = Game()
+    val game = Game()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Namen der beiden Spieler (0 = Rot/unten, 1 = Schwarz/oben). */
+    private val playerNames = arrayOf("Rot", "Schwarz")
+
+    /**
+     * Wird einmal pro beendeter Partie ausgelöst, bevor das neue Spiel startet.
+     * winner: 0/1 bei Sieg, null bei Unentschieden (Blockade).
+     */
+    var onGameEnd: ((winner: Int?) -> Unit)? = null
 
     private var cardW = 0f
     private var cardH = 0f
     private val positions = HashMap<Pile, PointF>()
+    private val stoppRect = RectF()
+
+    private val highlightColor = context.getColor(R.color.highlight_valid)
 
     private var dragFrom: Pile? = null
     private var touchStart = PointF()
     private var grabOffset = PointF()
     private var dragPos = PointF()
 
+    /**
+     * Kartenfolgen verschieben (Hausregel): Anzahl der Karten, die beim
+     * laufenden Drag gemeinsam gezogen werden (1 = einzelne Karte).
+     */
+    private var dragCount = 1
+
+    /** Animation für das Ablegen von Karten auf ein Ziel. */
+    private var dropAnimator: ValueAnimator? = null
+    private var dropTargetPile: Pile? = null
+    private var dropTargetRect: RectF? = null
+    private var dropFromPile: Pile? = null
+    private var dropStartCount = 0
+
+    /** Gegenübersitzen: obere Spielhälfte wird um 180° gedreht gezeichnet. */
+    private var faceToFace = false
+    private val flipBtn = RectF()
+    private var downOnButton = false
+
+    /** Einstellungen-Button (Hausregeln) in der oberen rechten Ecke. */
+    private val settingsBtn = RectF()
+    private var downOnSettings = false
+
+    /** Rückgängig-Button in der unteren rechten Ecke. */
+    private val undoBtn = RectF()
+    private var downOnUndo = false
+
+    /** Zeitpunkt (elapsedRealtime), an dem der zweite Finger aufgesetzt wurde. */
+    private var twoFingerTapTime = 0L
+
+    /** Animation, mit der eine ungültig abgelegte Karte zurückspringt. */
+    private var snapAnimator: ValueAnimator? = null
+    private var snapPile: Pile? = null
+    private var snapCard: Card? = null
+    private var snapHint: Pile? = null
+    private val snapPos = PointF()
+
+    /** Letzte bekannte Fingerposition für glatteres Drag-Verhalten. */
+    private val lastTouchPos = PointF()
+    /** Zielposition für die Drag-Animation (folgt dem Finger). */
+    private val targetDragPos = PointF()
+    /** Animation für glattes Ziehen von Karten. */
+    private var dragAnimator: ValueAnimator? = null
+    /** Letzter Zeitstempel für Touch-Events (für Drag-Optimierung). */
+    private var lastTouchTime = 0L
+
+    /** Angezapfte Reihe, die gerade im Detail-Overlay vergrößert gezeigt wird. */
+    private var inspectPile: Pile? = null
+    private var moved = false
+    private val touchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
+
+    /** Zeichnen-Helper: Zeitfenster, innerhalb dessen ein Zwei-Finger-Tap als Geste gilt. */
+    private companion object {
+        private const val TWO_FINGER_TAP_MS = 350L
+    }
+
+    /** Feuert nach jeder lokalen Aktion, die den Spielzustand geändert hat. */
+    var onLocalAction: (() -> Unit)? = null
+
+    /** Feuert, wenn der Gast nach Spielende per Tipp einen Neustart anfordert. */
+    var onRestartRequest: (() -> Unit)? = null
+
+    // ========== Computergegner (Einzelspieler-Modus) ==========
+
+    private val ai = AiPlayer(1)
+    private var aiSteps = 0
+    private val aiRunnable = Runnable { aiStep() }
+
+    /** Verzögerung zwischen zwei KI-Aktionen in Millisekunden. */
+    private val aiStepDelayMs = 500L
+
+    /** Sicherheitsnetz: maximale KI-Aktionen pro Zug. */
+    private val maxAiStepsPerTurn = 400
+
+    /**
+     * Multiplayer: 0 oder 1 = lokaler Spieler (sitzt unten), null = lokaler
+     * 2-Spieler-Modus am selben Gerät. Löst ein Neu-Layout aus.
+     */
+    var localPlayer: Int? = null
+        set(value) {
+            field = value
+            requestLayout()
+        }
+
+    /** Im Multiplayer und gegen die KI darf nur der Spieler am Zug Eingaben tätigen. */
+    private fun inputAllowed(): Boolean =
+        (localPlayer == null || game.currentPlayer == localPlayer) &&
+            !(game.vsAi && game.currentPlayer == 1)
+
+    /** True, solange der Computergegner (Spieler 1) gerade am Zug ist. */
+    private fun isAiTurn(): Boolean =
+        game.vsAi && game.currentPlayer == 1 && !game.isGameOver()
+
+    /** Startet die KI, wenn der Einzelspieler-Modus aktiv und die KI am Zug ist. */
+    fun kickAi() {
+        aiSteps = 0
+        scheduleAiIfTurn()
+        invalidate()
+    }
+
+    /** Stoppt eine laufende KI-Steuerung (z. B. beim Öffnen des Startmenüs). */
+    fun pauseAi() {
+        removeCallbacks(aiRunnable)
+    }
+
+    private fun scheduleAiIfTurn() {
+        removeCallbacks(aiRunnable)
+        if (game.currentPlayer == 0) aiSteps = 0
+        if (isAiTurn()) postDelayed(aiRunnable, aiStepDelayMs)
+    }
+
+    /** Führt eine Aktion der KI aus und plant die nächste. */
+    private fun aiStep() {
+        if (!isAiTurn()) return
+        if (aiSteps < maxAiStepsPerTurn) {
+            aiSteps++
+            // Hat der Mensch beim Zugwechsel einen Pflichtzug übersehen,
+            // ruft die KI ihrerseits "Stopp!" und gibt den Zug zurück.
+            if (!(game.stoppClaimableFor == 0 && game.claimStopp(1))) {
+                ai.executeNext(game)
+            }
+        } else {
+            // Sicherheitsnetz: Zug der KI notfalls erzwingen (ablegen oder abgeben)
+            val hand = game.hands[1]
+            hand.top?.faceUp = true
+            if (!game.move(hand, game.wastes[1])) game.tapHand(hand)
+        }
+        invalidate()
+        scheduleAiIfTurn()
+    }
+
+    /** "Stopp!" ruft im Multiplayer nur der lokale Spieler, wenn er am Zug ist. */
+    private fun stoppClaimAllowed(): Boolean = inputAllowed()
+
+    private fun mirrorLayout(): Boolean = localPlayer == 1
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // Layout neu berechnen; ein laufender Drag hat nach dem
+        // Größen-/Orientierungswechsel keine gültigen Positionen mehr.
+        dragFrom = null
+        dragCount = 1
+        positions.clear()
+        if (w > h) layoutLandscape(w, h) else layoutPortrait(w, h)
+        // "Stopp!"-Button für den Gegner, unten links neben der Statuszeile
+        stoppRect.set(cardW * 0.2f, h - cardW * 1.25f, cardW * 2.4f, h - cardW * 0.35f)
+
+        // Umschalt-Button "Gegenübersitzen" in der oberen linken Ecke;
+        // links daneben liegt nichts (Reserve-Stapel erst bei Spalte 1,5)
+        val flipMargin = cardW * 0.1f
+        flipBtn.set(flipMargin, flipMargin, flipMargin + cardW, flipMargin + cardW)
+        // Einstellungen-Button (Hausregeln) in der oberen rechten Ecke
+        settingsBtn.set(
+            w - flipMargin - cardW * 2.4f, flipMargin,
+            w - flipMargin, flipMargin + cardW * 0.7f
+        )
+        // Rückgängig-Button in der unteren rechten Ecke (Spiegel des Stopp-Buttons)
+        undoBtn.set(w - cardW * 2.4f, h - cardW * 1.25f, w - cardW * 0.2f, h - cardW * 0.35f)
+    }
+
+    /** Hochformat: Tableau in zwei senkrechten Reihen, lokaler Spieler unten. */
+    private fun layoutPortrait(w: Int, h: Int) {
         cardW = min(w / 8f, h / 11f)
         cardH = cardW * 1.45f
         val left = (w - 8 * cardW) / 2
         val rowH = cardH * 1.1f
         val top = (h - 4 * rowH) / 2
-        fun at(column: Float, y: Float) = PointF(left + column * cardW, y)
+        // Bluetooth-Modus: Spieler 1 sieht das Brett an der Mittelachse gespiegelt
+        val mirror = mirrorLayout()
+        fun at(column: Float, y: Float): PointF {
+            val c = if (mirror) 7f - column else column
+            return PointF(left + c * cardW, y)
+        }
 
         for (i in 0..3) {
             val y = top + i * rowH
-            positions[game.tableau[i]] = at(2f, y)
-            positions[game.tableau[i + 4]] = at(5f, y)
-            positions[game.foundations[i]] = at(3f, y)
-            positions[game.foundations[i + 4]] = at(4f, y)
+            // Vergrößerter Abstand zwischen mittleren und seitlichen Stapeln
+            positions[game.tableau[i]] = at(2.2f, y)
+            positions[game.tableau[i + 4]] = at(5.2f, y)
+            positions[game.foundations[i]] = at(3.2f, y)
+            positions[game.foundations[i + 4]] = at(4.2f, y)
         }
         for (p in 0..1) {
-            // Spieler Rot unten, Spieler Schwarz oben
-            val y = if (p == 0) top + 4 * rowH + cardH * 0.2f else top - cardH * 1.3f
-            positions[game.reserves[p]] = at(1.5f, y)
-            positions[game.wastes[p]] = at(3.5f, y)
-            positions[game.hands[p]] = at(5.5f, y)
+            // Lokaler Spieler unten, Gegner oben
+            val isBottom = p == (localPlayer ?: 0)
+            val y = if (isBottom) top + 4 * rowH + cardH * 0.2f else top - cardH * 1.3f
+            // Seitliche Stapel weiter nach außen für bessere Trennung
+            positions[game.reserves[p]] = at(1.0f, y)
+            positions[game.wastes[p]] = at(3.0f, y)
+            positions[game.hands[p]] = at(6.4f, y)
         }
     }
+
+    /**
+     * Querformat: Tableau in vier waagerechten Reihen in der Mitte,
+     * Ass-Stapel dazwischen; Spieler Schwarz links, Spieler Rot rechts.
+     */
+    private fun layoutLandscape(w: Int, h: Int) {
+        cardW = min(w / 11f, h / 7.5f)
+        cardH = cardW * 1.45f
+        val rowH = cardH * 1.1f
+        val top = (h - 4 * rowH) / 2
+        // Vergrößerter Abstand zwischen mittlerer Gruppe und seitlichen Stapeln
+        val gap = cardW * 0.6f
+        // Freiraum für die maximale seitliche Karten-Fächerung der Tableau-Reihen
+        val spread = cardW * 2f
+        val leftEdge = (w - (6 * cardW + 2 * gap + 2 * spread)) / 2
+        val gridX = leftEdge + cardW + gap + spread
+
+        for (i in 0..3) {
+            val y = top + i * rowH
+            positions[game.tableau[i]] = PointF(gridX, y)
+            positions[game.foundations[i]] = PointF(gridX + cardW, y)
+            positions[game.foundations[i + 4]] = PointF(gridX + 2 * cardW, y)
+            positions[game.tableau[i + 4]] = PointF(gridX + 3 * cardW, y)
+        }
+        for (p in 0..1) {
+            // Spieler Schwarz links, Spieler Rot rechts; je drei Stapel untereinander
+            // Seitliche Stapel weiter nach außen für bessere visuelle Trennung
+            val x = if (p == 1) leftEdge - cardW * 0.2f else gridX + 4 * cardW + spread + gap + cardW * 0.2f
+            for (j in 0..2) {
+                val pile = when (j) {
+                    0 -> game.reserves[p]
+                    1 -> game.wastes[p]
+                    else -> game.hands[p]
+                }
+                positions[pile] = PointF(x, top + (j + 0.5f) * rowH)
+            }
+        }
+    }
+
+    /**
+     * Wahr, wenn ein Stapel an dieser Position zur Schwarz-Seite gehört:
+     * Hochformat die obere Hälfte, Querformat die linke Hälfte.
+     */
+    private fun isTopHalf(pos: PointF): Boolean =
+        if (width > height) pos.x + cardW / 2f < width / 2f
+        else pos.y + cardH / 2f < height / 2f
 
     /** Horizontaler Versatz der Karten in den seitlichen Reihen. */
     private fun step(pile: Pile, count: Int): Float {
         if (pile.type != PileType.TABLEAU || count < 2) return 0f
-        val direction = if (game.tableau.indexOf(pile) < 4) -1 else 1
+        val leftColumn = game.tableau.indexOf(pile) < 4
+        val direction = if (leftColumn == mirrorLayout()) 1 else -1
         return direction * min(cardW * 0.45f, 2 * cardW / (count - 1))
     }
 
-    private fun topRect(pile: Pile): RectF {
+    private fun topRect(pile: Pile): RectF = cardRect(pile, pile.cards.lastIndex)
+
+    /** Rechteck der Karte [index] eines Stapels (Tableau: Karten liegen versetzt). */
+    private fun cardRect(pile: Pile, index: Int): RectF {
+        val pos = positions.getValue(pile)
+        val s = step(pile, pile.cards.size)
+        return RectF(pos.x + index * s, pos.y, pos.x + index * s + cardW, pos.y + cardH)
+    }
+
+    /**
+     * Index der obersten (zuletzt gezeichneten) Tableau-Karte unter (x, y)
+     * oder -1. Nur Tableau-Stapel lassen Kartenfolgen greifen.
+     */
+    private fun hitCardIndex(pile: Pile, x: Float, y: Float): Int {
+        if (pile.type != PileType.TABLEAU) return -1
+        var hit = -1
+        for (i in pile.cards.indices) {
+            if (cardRect(pile, i).contains(x, y)) hit = i
+        }
+        return hit
+    }
+
+    /** Rechteck über die komplette Tableau-Reihe (nicht nur die oberste Karte). */
+    private fun pileRect(pile: Pile): RectF {
         val pos = positions.getValue(pile)
         val n = pile.cards.size
-        val x = pos.x + step(pile, n) * maxOf(n - 1, 0)
-        return RectF(x, pos.y, x + cardW, pos.y + cardH)
+        if (pile.type != PileType.TABLEAU || n < 2) return topRect(pile)
+        val s = step(pile, n)
+        val lastX = pos.x + s * (n - 1)
+        val x0 = min(pos.x, lastX)
+        val x1 = max(pos.x, lastX) + cardW
+        return RectF(x0, pos.y, x1, pos.y + cardH)
+    }
+
+    /** Zeichnet visuelle Trennlinien zwischen mittlerer Gruppe und seitlichen Stapeln. */
+    private fun drawSeparationLines(canvas: Canvas) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = Color.BLACK
+        paint.alpha = 180
+        
+        if (width > height) {
+            // Querformat: vertikale Linien zwischen mittig und seitlich
+            val middleLeft = positions[game.tableau[0]]?.x ?: return
+            val middleRight = (positions[game.tableau[7]]?.x ?: return) + cardW
+            val leftSideRight = (positions[game.reserves[0]]?.x ?: return) + cardW
+            val rightSideLeft = positions[game.reserves[1]]?.x ?: return
+            
+            // Linie zwischen linker Seite und mittlerer Gruppe
+            val leftX = (leftSideRight + middleLeft) / 2f
+            canvas.drawLine(leftX, 0f, leftX, height.toFloat(), paint)
+            
+            // Linie zwischen mittlerer Gruppe und rechter Seite
+            val rightX = (middleRight + rightSideLeft) / 2f
+            canvas.drawLine(rightX, 0f, rightX, height.toFloat(), paint)
+        } else {
+            // Hochformat: horizontale Linien zwischen oben/mitte und unten
+            val topY = (positions[game.reserves[1]]?.y ?: return) + cardH
+            val bottomY = positions[game.reserves[0]]?.y ?: return
+            val middleTop = positions[game.tableau[0]]?.y ?: return
+            val middleBottom = (positions[game.tableau[3]]?.y ?: return) + cardH
+            
+            // Linie zwischen oberer Seite und mittlerer Gruppe
+            val topLineY = (topY + middleTop) / 2f
+            canvas.drawLine(0f, topLineY, width.toFloat(), topLineY, paint)
+            
+            // Linie zwischen mittlerer Gruppe und unterer Seite
+            val bottomLineY = (middleBottom + bottomY) / 2f
+            canvas.drawLine(0f, bottomLineY, width.toFloat(), bottomLineY, paint)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -63,41 +364,330 @@ class GameView(context: Context) : View(context) {
 
         for (pile in game.allPiles) {
             val pos = positions.getValue(pile)
-            drawSlot(canvas, pos)
-            val count = pile.cards.size - if (pile === dragFrom) 1 else 0
+            drawSlot(canvas, pile, pos)
+        }
+        
+        // Visuelle Trennung: schwarze Linien zwischen mittlerer Gruppe und seitlichen Stapeln
+        drawSeparationLines(canvas)
+
+        for (pile in game.allPiles) {
+            val pos = positions.getValue(pile)
+            val count = pile.cards.size -
+                (if (pile === dragFrom) dragCount else 0) -
+                (if (pile === snapPile) 1 else 0)
             if (count <= 0) continue
+            // Gegenübersitzen: obere Spielhälfte um 180° gedreht zeichnen
+            val flip = faceToFace && isTopHalf(pos)
             if (pile.type == PileType.TABLEAU) {
                 val s = step(pile, pile.cards.size)
                 for (i in 0 until count) {
-                    drawCard(canvas, pile.cards[i], pos.x + i * s, pos.y, s < 0)
+                    // alignRight invertieren: der sichtbare Kartenrand bleibt lesbar
+                    drawCard(canvas, pile.cards[i], pos.x + i * s, pos.y,
+                        alignRight = (s < 0) != flip, upsideDown = flip)
                 }
             } else {
-                drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
+                drawCard(canvas, pile.cards[count - 1], pos.x, pos.y, upsideDown = flip)
                 if (pile.type == PileType.HAND || pile.type == PileType.RESERVE) {
+                    if (flip) {
+                        canvas.save()
+                        canvas.rotate(180f, pos.x + cardW / 2f, pos.y + cardH / 2f)
+                    }
                     drawText(canvas, "${pile.cards.size}", pos.x + cardW / 2,
                         pos.y + cardH * 0.95f, cardW * 0.28f, Color.GRAY)
+                    if (flip) canvas.restore()
                 }
             }
         }
 
-        dragFrom?.top?.let { drawCard(canvas, it, dragPos.x, dragPos.y) }
+        // Gültige Ziel-Stapel während des Ziehens hervorheben
+        dragFrom?.let { from ->
+            val start = from.cards.size - dragCount
+            for (pile in game.allPiles) {
+                if (pile === from) continue
+                val valid = if (dragCount > 1) game.canMoveSequence(from, start, pile)
+                else game.canMove(from, pile)
+                if (valid) drawHighlight(canvas, positions.getValue(pile))
+            }
+        }
 
-        val status = game.winner?.let { "${name(it)} gewinnt! Tippen für neues Spiel" }
-            ?: "${name(game.currentPlayer)} ist am Zug"
+        // Gezogene Karte(n) behält die Ausrichtung ihres Ursprungsstapels
+        dragFrom?.let { from ->
+            val flip = faceToFace && isTopHalf(positions.getValue(from))
+            val n = from.cards.size
+            for (k in 0 until dragCount) {
+                drawCard(canvas, from.cards[n - dragCount + k],
+                    dragPos.x, dragPos.y + k * cardH * 0.3f, upsideDown = flip)
+            }
+        }
+
+        // Zurückspringende Karte mit rotem Rahmen als Hinweis auf den ungültigen Zug
+        if (dragFrom == null) {
+            snapCard?.let { card ->
+                val snapFlip = faceToFace && snapPile != null &&
+                    isTopHalf(positions.getValue(snapPile!!))
+                drawCard(canvas, card, snapPos.x, snapPos.y, invalid = true, upsideDown = snapFlip)
+            }
+        }
+
+        if (isStoppClaimable() && stoppClaimAllowed()) drawStoppButton(canvas)
+
+        val status = when {
+            game.winner != null -> "${name(game.winner!!)} gewinnt! Tippen für neues Spiel"
+            game.stoppHint -> "Stopp! ${name(game.currentPlayer)} muss den Pflichtzug ausführen"
+            game.isBlocked() -> context.getString(R.string.game_draw)
+            else -> "${name(game.currentPlayer)} ist am Zug"
+        }
         drawText(canvas, status, width / 2f, height - cardW * 0.3f, cardW * 0.4f, Color.WHITE)
+
+        // Statuszeile zusätzlich gespiegelt am oberen Rand, damit der Spieler
+        // gegenüber sie aufrecht liest
+        if (faceToFace) {
+            canvas.save()
+            canvas.rotate(180f, width / 2f, height / 2f)
+            drawText(canvas, status, width / 2f, height - cardW * 0.3f, cardW * 0.4f, Color.WHITE)
+            canvas.restore()
+        }
+
+        drawFlipButton(canvas)
+        drawSettingsButton(canvas)
+        drawUndoButton(canvas)
+        drawInspectOverlay(canvas)
     }
 
-    private fun name(player: Int) = if (player == 0) "Rot" else "Schwarz"
+    /** Rückgängig ist möglich, wenn Züge in der Historie liegen und Eingaben erlaubt sind. */
+    private fun undoAvailable(): Boolean =
+        game.canUndo() && inputAllowed() && !isAiTurn()
 
-    private fun drawSlot(canvas: Canvas, pos: PointF) {
+    /** Macht den letzten Zug rückgängig und meldet die Änderung (z. B. an den Multiplayer-Gast). */
+    private fun performUndo() {
+        if (undoAvailable() && game.undo()) onLocalAction?.invoke()
+    }
+
+    /** Rückgängig-Button (letzten Zug zurücknehmen) in der unteren rechten Ecke. */
+    private fun drawUndoButton(canvas: Canvas) {
+        val enabled = undoAvailable()
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(if (enabled) 60 else 25, 0, 0, 0)
+        canvas.drawRoundRect(undoBtn, 10f, 10f, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f
-        paint.color = Color.argb(90, 255, 255, 255)
+        paint.color = if (enabled) Color.argb(200, 255, 255, 255)
+        else Color.argb(80, 255, 255, 255)
+        canvas.drawRoundRect(undoBtn, 10f, 10f, paint)
+        drawText(canvas, context.getString(R.string.undo_label), undoBtn.centerX(),
+            undoBtn.centerY() + cardW * 0.11f, cardW * 0.26f,
+            if (enabled) Color.WHITE else Color.argb(100, 255, 255, 255))
+    }
+
+    /** Umschalt-Button "Gegenübersitzen" in der oberen linken Ecke. */
+    private fun drawFlipButton(canvas: Canvas) {
+        paint.style = Paint.Style.FILL
+        paint.color = if (faceToFace) Color.argb(80, 255, 255, 255) else Color.argb(40, 0, 0, 0)
+        canvas.drawRoundRect(flipBtn, 10f, 10f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(160, 255, 255, 255)
+        canvas.drawRoundRect(flipBtn, 10f, 10f, paint)
+        // Aktiviert: gedreht zeichnen, damit der Spieler oben ihn lesen und zurückstellen kann
+        if (faceToFace) {
+            canvas.save()
+            canvas.rotate(180f, flipBtn.centerX(), flipBtn.centerY())
+        }
+        drawText(canvas, "180°", flipBtn.centerX(), flipBtn.centerY() + cardW * 0.11f,
+            cardW * 0.32f, Color.WHITE)
+        if (faceToFace) canvas.restore()
+    }
+
+    /** Einstellungen-Button (Hausregeln) in der oberen rechten Ecke. */
+    private fun drawSettingsButton(canvas: Canvas) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(40, 0, 0, 0)
+        canvas.drawRoundRect(settingsBtn, 10f, 10f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(160, 255, 255, 255)
+        canvas.drawRoundRect(settingsBtn, 10f, 10f, paint)
+        drawText(canvas, context.getString(R.string.settings_open), settingsBtn.centerX(),
+            settingsBtn.centerY() + cardW * 0.11f, cardW * 0.26f, Color.WHITE)
+    }
+
+    /** Öffnet die Einstellungen (Hausregeln). */
+    private fun openSettings() {
+        context.startActivity(
+            Intent(context, SettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    /** Der Gegner darf "Stopp!" rufen, wenn der aktuelle Spieler einen Pflichtzug übersehen hat. */
+    private fun isStoppClaimable(): Boolean =
+        game.winner == null && game.stoppClaimableFor != null &&
+            game.stoppClaimableFor != game.currentPlayer
+
+    private fun drawStoppButton(canvas: Canvas) {
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(165, 32, 40)
+        canvas.drawRoundRect(stoppRect, 12f, 12f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = Color.WHITE
+        canvas.drawRoundRect(stoppRect, 12f, 12f, paint)
+        drawText(canvas, "STOPP!", stoppRect.centerX(),
+            stoppRect.centerY() + cardW * 0.13f, cardW * 0.34f, Color.WHITE)
+    }
+
+    /** Vergrößerte Ansicht einer angetippten Reihe; ein weiterer Tap schließt sie. */
+    private fun drawInspectOverlay(canvas: Canvas) {
+        val pile = inspectPile ?: return
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(170, 0, 0, 0)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+
+        val cards = pile.cards
+        val n = cards.size
+        if (n == 0) return
+        val cols = min(4, n)
+        val rows = ceil(n / cols.toFloat()).toInt()
+        val availW = width * 0.88f
+        val availH = height * 0.66f
+        val w = min(availW / cols, availH / (rows * 1.45f))
+        val h = w * 1.45f
+        val gap = w * 0.08f
+        val totalW = cols * w + (cols - 1) * gap
+        val totalH = rows * h + (rows - 1) * gap
+        val left = (width - totalW) / 2
+        val top = (height - totalH) / 2 - h * 0.1f
+
+        // Gegenübersitzen: Karten des Oberen aufrecht für ihn zeigen
+        val flip = faceToFace && isTopHalf(positions.getValue(pile))
+
+        cards.forEachIndexed { i, card ->
+            val col = i % cols
+            val row = i / cols
+            drawCardAt(canvas, card, left + col * (w + gap), top + row * (h + gap), w,
+                upsideDown = flip)
+        }
+
+        val hintX = width / 2f
+        val hintY = top + totalH + h * 0.25f
+        if (flip) {
+            canvas.save()
+            canvas.rotate(180f, hintX, hintY)
+        }
+        drawText(canvas, "${cards.size} Karten - Tippen zum Schließen",
+            hintX, hintY, cardW * 0.35f, Color.WHITE)
+        if (flip) canvas.restore()
+    }
+
+    /** Setzt die im Startmenü eingegebenen Spielernamen. */
+    fun setPlayerNames(nameRed: String, nameBlack: String) {
+        playerNames[0] = nameRed
+        playerNames[1] = nameBlack
+        invalidate()
+    }
+
+    private fun name(player: Int) = playerNames[player]
+
+    private fun drawSlot(canvas: Canvas, pile: Pile, pos: PointF) {
+        // Schwarze Kante für bessere visuelle Trennung
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = Color.BLACK
+        paint.alpha = 150
+        canvas.drawRoundRect(pos.x, pos.y, pos.x + cardW, pos.y + cardH, 10f, 10f, paint)
+        
+        // Hintergrund-Symbol für mittlere Stapel (Tableau und Foundation)
+        if (pile.type == PileType.TABLEAU || pile.type == PileType.FOUNDATION) {
+            // Bestimme den Symbol-Index basierend auf der Position im jeweiligen Array
+            val indexInType = when (pile.type) {
+                PileType.TABLEAU -> game.tableau.indexOf(pile)
+                PileType.FOUNDATION -> game.foundations.indexOf(pile)
+                else -> 0
+            }
+            val suit = Suit.values()[indexInType % 4]
+            val symbol = suit.symbol
+            val symbolColor = if (suit.isRed) context.getColor(R.color.card_text_red) 
+                            else context.getColor(R.color.card_text_black)
+            
+            // Zeichne das Symbol in der Mitte des Slots
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = cardW * 0.5f
+            paint.color = symbolColor
+            paint.alpha = 120
+            // Vertikal zentrieren: Text wird von der Baseline gezeichnet
+            val yOffset = (cardH - paint.textSize) / 2f + paint.textSize * 0.25f
+            canvas.drawText(symbol, pos.x + cardW / 2f, pos.y + yOffset, paint)
+        }
+        
+        // Ursprünglicher Rahmen (weiß/rot)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.alpha = 255
+        if (pile === snapHint) {
+            // Ungültiges Ziel kurz rot markieren
+            paint.strokeWidth = 5f
+            paint.color = Color.argb(220, 220, 40, 40)
+            paint.alpha = 220
+        } else {
+            paint.strokeWidth = 2f
+            paint.color = Color.argb(90, 255, 255, 255)
+        }
         canvas.drawRoundRect(pos.x, pos.y, pos.x + cardW, pos.y + cardH, 10f, 10f, paint)
     }
 
-    private fun drawCard(canvas: Canvas, card: Card, x: Float, y: Float, alignRight: Boolean = false) {
-        val rect = RectF(x + 2, y, x + cardW - 2, y + cardH)
+    private fun drawHighlight(canvas: Canvas, pos: PointF) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 6f
+        paint.color = highlightColor
+        canvas.drawRoundRect(
+            pos.x - 3, pos.y - 3, pos.x + cardW + 3, pos.y + cardH + 3, 10f, 10f, paint
+        )
+    }
+
+    private fun drawCard(
+        canvas: Canvas,
+        card: Card,
+        x: Float,
+        y: Float,
+        alignRight: Boolean = false,
+        invalid: Boolean = false,
+        upsideDown: Boolean = false
+    ) = drawCardAt(canvas, card, x, y, cardW, alignRight, invalid, upsideDown)
+
+    /** Zeichnet eine Karte mit expliziter Breite (z. B. vergrößert im Detail-Overlay). */
+    private fun drawCardAt(
+        canvas: Canvas,
+        card: Card,
+        x: Float,
+        y: Float,
+        w: Float,
+        alignRight: Boolean = false,
+        invalid: Boolean = false,
+        upsideDown: Boolean = false
+    ) {
+        if (upsideDown) {
+            canvas.save()
+            canvas.rotate(180f, x + w / 2f, y + w * 1.45f / 2f)
+            drawCardContents(canvas, card, x, y, w, alignRight, invalid)
+            canvas.restore()
+        } else {
+            drawCardContents(canvas, card, x, y, w, alignRight, invalid)
+        }
+    }
+
+    private fun drawCardContents(
+        canvas: Canvas,
+        card: Card,
+        x: Float,
+        y: Float,
+        w: Float,
+        alignRight: Boolean,
+        invalid: Boolean
+    ) {
+        val h = w * 1.45f
+        val rect = RectF(x + 2, y, x + w - 2, y + h)
         paint.style = Paint.Style.FILL
         paint.color = when {
             card.faceUp -> Color.WHITE
@@ -110,11 +700,22 @@ class GameView(context: Context) : View(context) {
         paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
         canvas.drawRoundRect(rect, 10f, 10f, paint)
 
+        if (invalid) {
+            // Roter Rahmen + hauchrote Fläche: Zug ist nicht erlaubt
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 6f
+            paint.color = Color.rgb(220, 30, 30)
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(60, 220, 30, 30)
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+        }
+
         if (!card.faceUp) return
         val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
-        val cx = if (alignRight) x + cardW * 0.72f else x + cardW * 0.28f
-        drawText(canvas, card.rankText, cx, y + cardH * 0.28f, cardW * 0.4f, color)
-        drawText(canvas, card.suit.symbol, cx, y + cardH * 0.58f, cardW * 0.42f, color)
+        val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
+        drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
+        drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
     }
 
     private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int) {
@@ -131,40 +732,361 @@ class GameView(context: Context) : View(context) {
         val y = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelSnapBack()
                 touchStart.set(x, y)
-                val pile = game.allPiles.firstOrNull { game.isSource(it) && topRect(it).contains(x, y) }
-                if (pile != null) {
-                    val rect = topRect(pile)
-                    grabOffset.set(x - rect.left, y - rect.top)
-                    dragPos.set(rect.left, rect.top)
-                    dragFrom = pile
+                moved = false
+                // Umschalt-Button "Gegenübersitzen". Die Rotation beim Zeichnen erfolgt
+                // pro Karte um deren Mittelpunkt, sodass alle Trefferrechtecke
+                // (topRect/pileRect) erhalten bleiben und die Touch-Koordinaten
+                // unverändert direkt gegen die Rechtecke geprüft werden können.
+                downOnSettings = inspectPile == null && settingsBtn.contains(x, y)
+                downOnButton = !downOnSettings && inspectPile == null && flipBtn.contains(x, y)
+                downOnUndo = !downOnSettings && !downOnButton &&
+                    inspectPile == null && undoBtn.contains(x, y)
+                twoFingerTapTime = 0L
+                if (downOnSettings) {
+                    // Aktion folgt bei ACTION_UP
+                } else if (downOnButton) {
+                    faceToFace = !faceToFace
+                } else if (downOnUndo) {
+                    // Aktion folgt bei ACTION_UP
+                } else {
+                    // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
+                    // wird die gültige Folge ab der gegriffenen Karte (Hausregel),
+                    // ansonsten nur die oberste Karte.
+                    val pile = game.allPiles
+                        .takeIf { inspectPile == null && !game.isBlocked() && inputAllowed() }
+                        ?.firstOrNull { p ->
+                            game.isSource(p) &&
+                                (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
+                                else topRect(p).contains(x, y))
+                        }
+                    if (pile != null) {
+                        val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
+                        else pile.cards.lastIndex
+                        val count = when {
+                            pile.type != PileType.TABLEAU -> 1
+                            !game.rules.sequenceMovesEnabled ->
+                                if (index == pile.cards.lastIndex) 1 else 0
+                            game.isRun(pile, index) -> pile.cards.size - index
+                            index == pile.cards.lastIndex -> 1
+                            else -> 0
+                        }
+                        if (count > 0) {
+                            val rect = cardRect(pile, index)
+                            grabOffset.set(x - rect.left, y - rect.top)
+                            dragPos.set(rect.left, rect.top)
+                            dragFrom = pile
+                            dragCount = count
+                        }
+                    }
                 }
             }
-            MotionEvent.ACTION_MOVE -> dragPos.set(x - grabOffset.x, y - grabOffset.y)
+            MotionEvent.ACTION_POINTER_DOWN ->
+                // Zwei-Finger-Tap ohne laufenden Drag: Rückgängig-Geste einleiten.
+                // Ein laufender Karten-Drag mit versehentlichem Zweittipp löst kein Undo aus.
+                if (event.pointerCount == 2 && dragFrom == null && !moved) {
+                    twoFingerTapTime = SystemClock.elapsedRealtime()
+                }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved &&
+                    (abs(x - touchStart.x) > touchSlop || abs(y - touchStart.y) > touchSlop)
+                ) moved = true
+                if (dragFrom != null) {
+                    // Zielposition für glatte Animation aktualisieren
+                    targetDragPos.set(x - grabOffset.x, y - grabOffset.y)
+                    lastTouchPos.set(x, y)
+                    lastTouchTime = SystemClock.elapsedRealtime()
+                    
+                    // Starte oder aktualisiere die Drag-Animation
+                    startOrUpdateDragAnimation()
+                }
+            }
             MotionEvent.ACTION_UP -> {
                 val from = dragFrom
-                if (game.winner != null) {
-                    game.newGame()
-                } else if (from != null) {
-                    // Ziel = Stapel unter der Mitte der gezogenen Karte
-                    val cx = dragPos.x + cardW / 2
-                    val cy = dragPos.y + cardH / 2
-                    game.allPiles
-                        .filter { it !== from && topRect(it).contains(cx, cy) }
-                        .firstOrNull { game.canMove(from, it) }
-                        ?.let { game.move(from, it) }
-                } else {
-                    val hand = game.hands[game.currentPlayer]
-                    val rect = topRect(hand)
-                    if (rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)) {
-                        game.tapHand(hand)
+                // Zwei-Finger-Tap, wenn beide Finger schnell wieder losgelassen wurden
+                val twoFingerTap = twoFingerTapTime > 0 &&
+                    SystemClock.elapsedRealtime() - twoFingerTapTime < TWO_FINGER_TAP_MS
+                twoFingerTapTime = 0L
+                when {
+                    // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
+                    twoFingerTap && undoAvailable() -> performUndo()
+                    // Tap auf den Einstellungen-Button: Hausregeln öffnen
+                    downOnSettings -> openSettings()
+                    // Tap auf den Umschalt-Button: nur Modus wechseln, kein Spielzug
+                    downOnButton -> {}
+                    // Tap auf den Rückgängig-Button: letzten Zug zurücknehmen
+                    downOnUndo && undoBtn.contains(x, y) &&
+                        undoBtn.contains(touchStart.x, touchStart.y) -> performUndo()
+                    // Detail-Overlay offen: beliebiger Tap schließt es
+                    inspectPile != null -> inspectPile = null
+                    game.winner != null || game.isBlocked() -> {
+                        // Ergebnis melden, dann neue Partie mit denselben Spielern.
+                        // Multiplayer: Der Host startet neu und sendet den Zustand,
+                        // der Gast fordert den Neustart beim Host an.
+                        onGameEnd?.invoke(game.winner)
+                        when (localPlayer) {
+                            null -> game.newGame()
+                            0 -> {
+                                game.newGame()
+                                onLocalAction?.invoke()
+                            }
+                            else -> onRestartRequest?.invoke()
+                        }
+                    }
+                    from == null && isStoppClaimable() && stoppClaimAllowed() &&
+                        stoppRect.contains(x, y) && stoppRect.contains(touchStart.x, touchStart.y)
+                    -> if (game.claimStopp(game.currentPlayer)) onLocalAction?.invoke()
+                    from != null -> {
+                        // Tap ohne Drag-Bewegung auf einer Reihe: Detailansicht öffnen
+                        if (!moved && from.type == PileType.TABLEAU && from.cards.size >= 2) {
+                            inspectPile = from
+                        } else {
+                            // Ziel = Stapel unter der Mitte der gezogenen Karte
+                            val cx = dragPos.x + cardW / 2
+                            val cy = dragPos.y + cardH / 2
+                            val start = from.cards.size - dragCount
+                            val target = game.allPiles
+                                .filter { it !== from && topRect(it).contains(cx, cy) }
+                                .firstOrNull {
+                                    if (dragCount > 1) game.canMoveSequence(from, start, it)
+                                    else game.canMove(from, it)
+                                }
+                            if (target != null) {
+                                // Starte glatte Animation zum Ziel
+                                startDropAnimation(from, target, dragCount)
+                            } else if (dragCount == 1) {
+                                // Ungültiger Zug: Karte springt animiert zurück
+                                val hint = game.allPiles.firstOrNull {
+                                    it !== from && topRect(it).contains(cx, cy)
+                                }
+                                startSnapBack(from, hint)
+                            } else {
+                                // Ungültige Kartenfolge: zurücksetzen
+                                dragFrom = null
+                                dragCount = 1
+                            }
+                        }
+                    }
+                    // Während des KI-Zugs sind keine Eingaben möglich
+                    else -> if (!isAiTurn()) {
+                        val hand = game.hands[game.currentPlayer]
+                        val rect = topRect(hand)
+                        if (rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)) {
+                            val before = game.currentPlayer to
+                                (hand.cards.size to hand.top?.faceUp)
+                            game.tapHand(hand)
+                            val after = game.currentPlayer to
+                                (hand.cards.size to hand.top?.faceUp)
+                            if (before != after) onLocalAction?.invoke()
+                        } else if (!moved) {
+                            // Tap auf eine lange Reihe (auch abseits der obersten Karte)
+                            val tapped = game.tableau.firstOrNull {
+                                it.cards.size >= 2 &&
+                                    pileRect(it).contains(x, y) &&
+                                    pileRect(it).contains(touchStart.x, touchStart.y)
+                            }
+                            if (tapped != null) inspectPile = tapped
+                        }
                     }
                 }
                 dragFrom = null
+                dragCount = 1
+                downOnButton = false
+                downOnSettings = false
+                downOnUndo = false
+                // Übergang an die KI, wenn der Mensch seinen Zug beendet hat
+                scheduleAiIfTurn()
             }
-            MotionEvent.ACTION_CANCEL -> dragFrom = null
+            MotionEvent.ACTION_CANCEL -> {
+                dragFrom = null
+                dragCount = 1
+                downOnButton = false
+                downOnSettings = false
+                downOnUndo = false
+                twoFingerTapTime = 0L
+                cancelSnapBack()
+                cancelDropAnimation()
+                cancelDragAnimation()
+            }
         }
         invalidate()
         return true
+    }
+
+    /** Lässt die oberste Karte von [from] animiert zu ihrer Ursprungsposition zurückspringen. */
+    private fun startSnapBack(from: Pile, hint: Pile?) {
+        cancelDragAnimation()
+        val card = from.top ?: return
+        snapPile = from
+        snapCard = card
+        snapHint = hint
+        val startX = dragPos.x
+        val startY = dragPos.y
+        snapPos.set(startX, startY)
+        val target = topRect(from)
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                snapPos.set(
+                    startX + (target.left - startX) * t,
+                    startY + (target.top - startY) * t
+                )
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    snapPile = null
+                    snapCard = null
+                    snapHint = null
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Startet oder aktualisiert die Drag-Animation für glatteres Ziehen.
+     * Verwendet eine kurze Animation (100ms), um die Karte glatt zur neuen Fingerposition zu bewegen.
+     */
+    private fun startOrUpdateDragAnimation() {
+        // Wenn bereits eine Animation läuft, aktualisiere nur die Zielposition
+        dragAnimator?.cancel()
+        
+        val startX = dragPos.x
+        val startY = dragPos.y
+        val targetX = targetDragPos.x
+        val targetY = targetDragPos.y
+        
+        // Wenn der Abstand sehr klein ist, direkt setzen (Optimierung)
+        val dx = targetX - startX
+        val dy = targetY - startY
+        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+        
+        if (distance < 5f) {
+            dragPos.set(targetDragPos)
+            invalidate()
+            return
+        }
+        
+        dragAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 100
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                dragPos.set(
+                    startX + (targetX - startX) * t,
+                    startY + (targetY - startY) * t
+                )
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    dragAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
+    /** Bricht eine laufende Drag-Animation ab. */
+    private fun cancelDragAnimation() {
+        dragAnimator?.cancel()
+        dragAnimator = null
+    }
+
+    /** Bricht eine laufende Rückkehr-Animation sofort ab. */
+    private fun cancelSnapBack() {
+        snapAnimator?.cancel()
+        snapAnimator = null
+        snapPile = null
+        snapCard = null
+        snapHint = null
+    }
+
+    /**
+     * Startet eine glatte Animation für das Ablegen der gezogene(n) Karte(n) auf das Ziel.
+     * Die Karte(n) bewegen sich animiert von der aktuellen dragPos zum Ziel-Stapel.
+     */
+    private fun startDropAnimation(from: Pile, target: Pile, startCount: Int) {
+        cancelDropAnimation()
+        
+        dropFromPile = from
+        dropTargetPile = target
+        dropTargetRect = topRect(target)
+        dropStartCount = startCount
+        
+        val startX = dragPos.x
+        val startY = dragPos.y
+        val targetX = dropTargetRect!!.left
+        val targetY = dropTargetRect!!.top
+        
+        dropAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 150
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                dragPos.set(
+                    startX + (targetX - startX) * t,
+                    startY + (targetY - startY) * t
+                )
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    completeDropAnimation()
+                }
+                
+                override fun onAnimationCancel(animation: Animator) {
+                    cleanupDropAnimation()
+                }
+            })
+            start()
+        }
+    }
+
+    /** Wird aufgerufen, wenn die Drop-Animation erfolgreich abgeschlossen wurde. */
+    private fun completeDropAnimation() {
+        val from = dropFromPile ?: return
+        val target = dropTargetPile ?: return
+        val start = from.cards.size - dropStartCount
+        
+        // Führe den eigentlichen Spielzug aus
+        val done = if (dropStartCount > 1) game.moveSequence(from, start, target)
+        else game.move(from, target)
+        
+        if (done) onLocalAction?.invoke()
+        
+        cleanupDropAnimation()
+    }
+
+    /** Räumt die Drop-Animation auf. */
+    private fun cleanupDropAnimation() {
+        dropAnimator = null
+        dropFromPile = null
+        dropTargetPile = null
+        dropTargetRect = null
+        dropStartCount = 0
+        cancelDragAnimation()
+        dragFrom = null
+        dragCount = 1
+    }
+
+    /** Bricht eine laufende Drop-Animation ab. */
+    private fun cancelDropAnimation() {
+        dropAnimator?.cancel()
+        cleanupDropAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelSnapBack()
+        cancelDropAnimation()
+        cancelDragAnimation()
+        removeCallbacks(aiRunnable)
+        super.onDetachedFromWindow()
     }
 }
