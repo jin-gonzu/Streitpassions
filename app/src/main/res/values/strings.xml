@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Streitpatience</string>
+    
+    <!-- Game -->
+    <string name="game_rot_turn">Rot ist am Zug</string>
+    <string name="game_schwarz_turn">Schwarz ist am Zug</string>
+    <string name="game_rot_wins">Rot gewinnt! Tippen für neues Spiel</string>
+    <string name="game_schwarz_wins">Schwarz gewinnt! Tippen für neues Spiel</string>
+    <string name="game_draw">Unentschieden! Tippen für neues Spiel</string>
+    
+    <!-- Update -->
+    <string name="update_checking">Prüfe auf Updates...</string>
+    <string name="update_available">Update verfügbar: %s</string>
+    <string name="update_download">Lade Update herunter: %d%%</string>
+    <string name="update_ready">Update bereit zur Installation</string>
+    <string name="update_install">Installieren</string>
+    <string name="update_later">Später</string>
+    <string name="update_close">Schließen</string>
+    
+    <!-- Errors -->
+    <string name="update_error_offline">Keine Internetverbindung</string>
+    <string name="update_error_host">Server nicht erreichbar</string>
+    <string name="update_error_timeout">Zeitüberschreitung beim Laden</string>
+    <string name="update_error_generic">Update-Prüfung fehlgeschlagen</string>
+    <string name="update_error_sha256">Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)</string>
+    <string name="update_error_download">Download fehlgeschlagen</string>
+</resources>

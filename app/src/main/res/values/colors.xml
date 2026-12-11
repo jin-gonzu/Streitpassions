@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spiel-Farben -->
+    <color name="table_color">#185C3C</color>  <!-- Dunkles Grün -->
+    <color name="card_background_red">#A52028</color>    <!-- Rot (für Spieler 0) -->
+    <color name="card_background_black">#1C1C22</color>  <!-- Schwarz (für Spieler 1) -->
+    <color name="card_face_up">#FFFFFF</color>  <!-- Weiß (für aufgedeckte Karten) -->
+    <color name="card_text_red">#C8141E</color>   <!-- Herz/Karo -->
+    <color name="card_text_black">#000000</color> <!-- Kreuz/Pik -->
+    
+    <!-- UI -->
+    <color name="slot_border">#FFFFFF99</color>  <!-- Slot-Umrandung -->
+    <color name="highlight_valid">#00FF0080</color>  <!-- Gültiges Ziel -->
+    <color name="text_white">#FFFFFF</color>
+    <color name="text_gray">#808080</color>
+</resources>

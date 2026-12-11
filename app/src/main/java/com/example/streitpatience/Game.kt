@@ -112,4 +112,55 @@ class Game {
         val p = currentPlayer
         if (hands[p].top == null && wastes[p].top == null && reserves[p].top == null) winner = p
     }
+
+    /** Prüft, ob das Spiel blockiert ist (kein Spieler kann einen gültigen Zug machen). */
+    fun isBlocked(): Boolean {
+        if (winner != null) return false
+        
+        // Temporär currentPlayer für jeden Spieler setzen und prüfen
+        val originalPlayer = currentPlayer
+        try {
+            for (p in 0..1) {
+                currentPlayer = p
+                // Prüfe alle möglichen Quellen für diesen Spieler
+                for (from in allPiles) {
+                    if (from.top?.faceUp == true) {
+                        val isSource = when (from.type) {
+                            PileType.TABLEAU -> true
+                            PileType.HAND, PileType.RESERVE -> from.owner == p
+                            else -> false
+                        }
+                        if (isSource) {
+                            // Prüfe alle möglichen Ziele
+                            for (to in allPiles) {
+                                if (from !== to) {
+                                    val card = from.top ?: continue
+                                    val target = to.top
+                                    val canMove = when (to.type) {
+                                        PileType.FOUNDATION ->
+                                            if (target == null) card.rank == 1
+                                            else card.suit == target.suit && card.rank == target.rank + 1
+                                        PileType.TABLEAU ->
+                                            target == null ||
+                                                (card.suit.isRed != target.suit.isRed && card.rank == target.rank - 1)
+                                        PileType.WASTE ->
+                                            if (to.owner == p) from.type == PileType.HAND
+                                            else fitsOpponent(card, target)
+                                        PileType.RESERVE -> to.owner != p && fitsOpponent(card, target)
+                                        PileType.HAND -> false
+                                    }
+                                    if (canMove) {
+                                        return false // Spieler p kann einen Zug machen
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return true // Kein Spieler kann einen Zug machen
+        } finally {
+            currentPlayer = originalPlayer
+        }
+    }
 }

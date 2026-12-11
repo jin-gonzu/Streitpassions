@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Streitpassions" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/table_color</item>
+        <item name="colorPrimaryDark">@color/table_color</item>
+        <item name="colorAccent">@color/card_text_red</item>
+    </style>
+</resources>
