@@ -1,0 +1,238 @@
+package com.example.streitpatience
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Tests für die Hausregeln (GameRules) und ihre Anwendung im Spiel:
+ * "Stopp!"-Regel, Zugpriorisierung und Handkarten-Regel.
+ */
+class GameRulesTest {
+
+    private lateinit var game: Game
+
+    /** Deterministisches Brett: Spieler 0 am Zug, Hand HERZ 5 offen,
+     *  Ass KARO auf Tableau 0 (Ass-Stapel-Zug möglich), Tableau 1 leer. */
+    private fun board(): Game {
+        val g = Game()
+        g.allPiles.forEach { it.cards.clear() }
+        g.winner = null
+        g.isDraw = false
+        g.currentPlayer = 0
+        g.hands[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        g.tableau[0].cards.add(Card(Suit.KARO, 1, 0, true))
+        return g
+    }
+
+    @Before
+    fun setUp() {
+        game = board()
+    }
+
+    // ========== Standardregeln verhalten sich wie bisher ==========
+
+    @Test
+    fun testDefaultRules_DoNotRestrictMoves() {
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
+    }
+
+    // ========== "Stopp!"-Regel ==========
+
+    @Test
+    fun testStoppRule_Enabled_SetsClaimableOnTurnEnd() {
+        game.rules = GameRules(stoppRuleEnabled = true)
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        // Spieler 0 hatte noch den Ass-Stapel-Zug auf Tableau 0
+        assertEquals(0, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1))
+        assertEquals(0, game.currentPlayer)
+        assertTrue(game.stoppHint)
+    }
+
+    @Test
+    fun testStoppRule_Disabled_NoClaimPossible() {
+        game.rules = GameRules(stoppRuleEnabled = false)
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1))
+        assertEquals(1, game.currentPlayer)
+    }
+
+    // ========== Zugpriorisierung ==========
+
+    @Test
+    fun testMovePriority_Enforced_BlocksLowerPriorityWhileFoundationAvailable() {
+        game.rules = GameRules(movePriorityEnforced = true)
+        // Ass-Stapel-Zug (Priorität 1) vorhanden → Tableau-Zug (2) gesperrt
+        assertFalse(game.canMove(game.hands[0], game.tableau[1]))
+        // Der Ass-Stapel-Zug selbst bleibt erlaubt
+        assertTrue(game.move(game.tableau[0], game.foundations[0]))
+        // Ohne höheren Zug ist der Tableau-Zug wieder frei
+        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
+        // Waste (niedrigste Priorität) bleibt gesperrt, solange der
+        // Tableau-Zug als höherer Zug existiert
+        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testMovePriority_Enforced_AllowsWasteWhenItIsTheOnlyMove() {
+        for (t in game.tableau) t.cards.add(Card(Suit.KARO, 9, 0, true))
+        game.rules = GameRules(movePriorityEnforced = true)
+        // Rote Handkarte passt auf keinen roten Tableau-Top und nicht auf
+        // den leeren Ass-Stapel → Waste ist der einzig mögliche Zug
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testMovePriority_Free_AllowsAllMoves() {
+        game.rules = GameRules(movePriorityEnforced = false)
+        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
+        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+    }
+
+    // ========== Handkarten-Regel ==========
+    // Geklärte Regel (Streitpatience/Crapette): Eine aufgedeckte Handkarte
+    // MUSS sofort gespielt werden, wenn sie einen gültigen Zug hat; nur wenn
+    // sie nirgendwo spielbar ist, darf sie auf den eigenen Waste gelegt werden.
+
+    @Test
+    fun testHandCardRule_MustPlay_BlocksOtherSources() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // Offene Handkarte (5♥) ist spielbar (Tableau 1 ist leer) → nur Züge
+        // mit der Handkarte erlaubt
+        assertFalse(game.canMove(game.tableau[0], game.foundations[0]))
+        // Die spielbare Karte darf NICHT auf den eigenen Waste gelegt werden
+        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+        // Stattdessen muss sie gespielt werden, z. B. auf das leere Tableau
+        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
+        assertTrue(game.move(game.hands[0], game.tableau[1]))
+        assertEquals(1, game.tableau[1].cards.size)
+        assertEquals(0, game.wastes[0].cards.size)
+    }
+
+    @Test
+    fun testHandCardRule_MustPlay_MoveToWasteRejectedWhilePlayable() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        assertFalse(game.move(game.hands[0], game.wastes[0]))
+        // Zustand unverändert: Karte liegt noch auf der Hand, kein Zugwechsel
+        assertEquals(1, game.hands[0].cards.size)
+        assertEquals(0, game.wastes[0].cards.size)
+        assertEquals(0, game.currentPlayer)
+    }
+
+    @Test
+    fun testHandCardRule_MustPlay_UnplayableCardMayBeDumpedToWaste() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // Brett so aufbauen, dass der offene König ♥ nirgendwo spielbar ist:
+        // alle Tableaus belegt mit roter Karte (König braucht schwarz + Rang 14),
+        // keine Ass-Stapel-Karte, gegnerische Stapel leer.
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.hands[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 2, 0, true)) }
+
+        assertFalse(game.mustPlayHandCard())
+        assertTrue("Unspielbare Handkarte darf auf den eigenen Waste", game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.wastes[0].cards.size)
+        assertEquals("Ablage beendet den Zug", 1, game.currentPlayer)
+    }
+
+    @Test
+    fun testHandCardRule_MustPlay_OtherSourcesFreeAgainAfterHandCardPlayed() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // Reserve nicht leer halten, damit das Leeren der Hand nicht als Sieg zählt
+        game.reserves[0].cards.add(Card(Suit.PIK, 7, 0, false))
+        assertTrue(game.move(game.hands[0], game.tableau[1]))
+        // Hand ist jetzt leer → keine offene Handkarte → Tableau-Zug wieder erlaubt
+        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testHandCardRule_MustPlay_IgnoresFaceDownHand() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.hands[0].cards.clear()
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, false))
+        // Verdeckte Handkarte erzwingt nichts → Tableau-Zug bleibt erlaubt
+        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testHandCardRule_Free_AllowsOtherSources() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.FREE)
+        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testHandCardRule_Free_AllowsDumpingPlayableHandCard() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.FREE)
+        // 5♥ ist spielbar (Tableau 1 leer), darf im FREE-Modus aber trotzdem
+        // auf den eigenen Waste gelegt werden
+        assertTrue(game.mustPlayHandCard())
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
+    // ========== mustPlayHandCard() / autoPlayHandCard() ==========
+
+    @Test
+    fun testMustPlayHandCard_TrueWhenPlayable() {
+        // board(): 5♥ offen, Tableau 1 leer → spielbar
+        assertTrue(game.mustPlayHandCard())
+    }
+
+    @Test
+    fun testMustPlayHandCard_FalseWhenFaceDown() {
+        game.hands[0].cards.clear()
+        game.hands[0].cards.add(Card(Suit.HERZ, 1, 0, false))
+        assertFalse(game.mustPlayHandCard())
+    }
+
+    @Test
+    fun testMustPlayHandCard_FalseWhenUnplayable() {
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.hands[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 2, 0, true)) }
+        assertFalse(game.mustPlayHandCard())
+    }
+
+    @Test
+    fun testAutoPlayHandCard_PlaysToRealTargetInsteadOfWaste() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        assertTrue(game.mustPlayHandCard())
+        assertTrue(game.autoPlayHandCard())
+        // 5♥ landet auf dem ersten echten Ziel (Tableau 1), nicht auf dem Waste
+        assertEquals(0, game.wastes[0].cards.size)
+        assertEquals(1, game.tableau[1].cards.size)
+        assertEquals(0, game.hands[0].cards.size)
+        assertEquals("Tableau-Zug beendet den Zug nicht", 0, game.currentPlayer)
+    }
+
+    @Test
+    fun testAutoPlayHandCard_DumpsUnplayableCardToWaste() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.hands[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 2, 0, true)) }
+        assertTrue(game.autoPlayHandCard())
+        assertEquals(1, game.wastes[0].cards.size)
+        assertEquals("Ablage beendet den Zug", 1, game.currentPlayer)
+    }
+
+    @Test
+    fun testAutoPlayHandCard_FaceDownHandDoesNothing() {
+        game.hands[0].cards.clear()
+        game.hands[0].cards.add(Card(Suit.HERZ, 1, 0, false))
+        assertFalse(game.autoPlayHandCard())
+        assertEquals(1, game.hands[0].cards.size)
+    }
+}

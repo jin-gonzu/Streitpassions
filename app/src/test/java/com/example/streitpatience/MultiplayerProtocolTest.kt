@@ -1,0 +1,136 @@
+package com.example.streitpatience
+
+import com.example.streitpatience.multiplayer.MultiplayerProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MultiplayerProtocolTest {
+
+    // ========== Stapel-IDs ==========
+
+    @Test
+    fun `pileId liefert für jeden Stapel eine ID und pileById loest sie auf`() {
+        val game = Game()
+        for (pile in game.allPiles) {
+            val id = MultiplayerProtocol.pileId(game, pile)
+            assertTrue("Keine ID für Stapel $pile", id != null)
+            assertSame(pile, MultiplayerProtocol.pileById(game, id!!))
+        }
+    }
+
+    @Test
+    fun `pileById liefert eindeutige Stapel fuer alle IDs`() {
+        val game = Game()
+        val ids = listOf("H0", "H1", "W0", "W1", "R0", "R1") +
+            (0..7).map { "T$it" } + (0..7).map { "F$it" }
+        val piles = ids.map { MultiplayerProtocol.pileById(game, it) }
+        assertEquals(22, piles.size)
+        piles.forEach { assertTrue("Unbekannte ID", it != null) }
+        assertEquals(piles.size, piles.toSet().size)
+    }
+
+    @Test
+    fun `pileById akzeptiert keine ungueltigen IDs`() {
+        val game = Game()
+        assertNull(MultiplayerProtocol.pileById(game, ""))
+        assertNull(MultiplayerProtocol.pileById(game, "X1"))
+        assertNull(MultiplayerProtocol.pileById(game, "H"))
+        assertNull(MultiplayerProtocol.pileById(game, "H9"))
+    }
+
+    // ========== Nachrichten ==========
+
+    @Test
+    fun `hello Nachricht ueberlebt encode und decode`() {
+        val msg = MultiplayerProtocol.hello("Pixel 8")
+        val decoded = MultiplayerProtocol.decode(msg.encode())
+        assertEquals(MultiplayerProtocol.TYPE_HELLO, decoded.type)
+        assertEquals(MultiplayerProtocol.VERSION, decoded.payload.getInt("version"))
+        assertEquals("Pixel 8", decoded.payload.getString("name"))
+    }
+
+    @Test
+    fun `state Nachricht traegt den serialisierten Spielzustand`() {
+        val game = Game()
+        val json = game.serialize()
+        val decoded = MultiplayerProtocol.decode(MultiplayerProtocol.state(json).encode())
+        assertEquals(MultiplayerProtocol.TYPE_STATE, decoded.type)
+        assertEquals(json, MultiplayerProtocol.gameOf(decoded))
+    }
+
+    @Test
+    fun `newGame Anfrage vom Gast hat keinen Zustand`() {
+        val decoded = MultiplayerProtocol.decode(MultiplayerProtocol.newGameRequest().encode())
+        assertEquals(MultiplayerProtocol.TYPE_NEW_GAME, decoded.type)
+        assertNull(MultiplayerProtocol.gameOf(decoded))
+    }
+
+    @Test
+    fun `bye Nachricht round trip`() {
+        val decoded = MultiplayerProtocol.decode(MultiplayerProtocol.bye().encode())
+        assertEquals(MultiplayerProtocol.TYPE_BYE, decoded.type)
+        assertEquals(0, decoded.payload.length())
+    }
+
+    // ========== Zustands-Synchronisation ==========
+
+    @Test
+    fun `Zustand des Hosts stellt sich beim Gast identisch wieder her`() {
+        val host = Game()
+        // Host spielt einen Zug, falls einer möglich ist
+        outer@ for (from in host.allPiles) {
+            for (to in host.allPiles) {
+                if (host.canMove(from, to) && host.move(from, to)) break@outer
+            }
+        }
+        val guest = Game()
+        val msg = MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        guest.deserialize(MultiplayerProtocol.gameOf(msg)!!)
+        assertEquals("Zustand weicht nach Synchronisation ab", host.serialize(), guest.serialize())
+        assertEquals(host.currentPlayer, guest.currentPlayer)
+        assertEquals(host.winner, guest.winner)
+    }
+
+    @Test
+    fun `Neustart durch Host synchronisiert beide Geraete`() {
+        val host = Game()
+        val guest = Game()
+        // Gast hat zuvor einen abweichenden Zustand
+        val before = guest.serialize()
+        assertTrue(before != host.serialize())
+        val msg = MultiplayerProtocol.decode(MultiplayerProtocol.newGame(host.serialize()).encode())
+        guest.deserialize(MultiplayerProtocol.gameOf(msg)!!)
+        assertEquals(host.serialize(), guest.serialize())
+    }
+
+    @Test
+    fun `Mehrere Zuege hintereinander bleiben synchron`() {
+        val host = Game()
+        val guest = Game()
+        guest.deserialize(MultiplayerProtocol.gameOf(
+            MultiplayerProtocol.decode(MultiplayerProtocol.newGame(host.serialize()).encode())
+        )!!)
+        var moves = 0
+        for (round in 0 until 20) {
+            var moved = false
+            outer@ for (from in host.allPiles) {
+                for (to in host.allPiles) {
+                    if (host.canMove(from, to) && host.move(from, to)) {
+                        moved = true
+                        break@outer
+                    }
+                }
+            }
+            if (!moved) break
+            moves++
+            guest.deserialize(MultiplayerProtocol.gameOf(
+                MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+            )!!)
+            assertEquals(host.serialize(), guest.serialize())
+        }
+        assertTrue("Kein Zug möglich – Szenario prüfen", moves > 0)
+    }
+}

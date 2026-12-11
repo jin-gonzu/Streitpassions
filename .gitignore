@@ -20,9 +20,10 @@ keystore.properties
 *.pem
 
 # Java/Kotlin
-*.class
-*.jar
-*.log
+*.class\r
+*.jar\r
+!gradle/wrapper/gradle-wrapper.jar\r
+*.log\r
 bin/
 
 # Android specific
@@ -57,3 +58,11 @@ Thumbs.db
 Thumbs.db:encryptable
 ehthumbs.db
 ehthumbs_vista.db
+
+# Lokale verschachtelte Repos und Tool-Installationen
+/Streitpassions/
+/kotlin-home/
+
+# Lose Testdateien im Projekt-Root
+/TestNewFeatures.kt
+/TestNewFeatures.jar

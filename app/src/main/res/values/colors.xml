@@ -10,7 +10,7 @@
     
     <!-- UI -->
     <color name="slot_border">#FFFFFF99</color>  <!-- Slot-Umrandung -->
-    <color name="highlight_valid">#00FF0080</color>  <!-- Gültiges Ziel -->
+    <color name="highlight_valid">#8000FF00</color>  <!-- Gültiges Ziel (grün, 50% Alpha) -->
     <color name="text_white">#FFFFFF</color>
     <color name="text_gray">#808080</color>
 </resources>

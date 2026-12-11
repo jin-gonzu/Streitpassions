@@ -1,0 +1,99 @@
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag/Ref des Releases (z. B. v1.0.0)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Release-Tag bestimmen
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "name=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Code auschecken
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.tag.outputs.name }}
+
+      - name: Java installieren
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradlew ausführbar machen
+        run: chmod +x gradlew
+
+      - name: Signierung vorbereiten
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > boulder-release.keystore
+          cat > keystore.properties <<EOF
+          storeFile=boulder-release.keystore
+          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.KEY_ALIAS }}
+          keyPassword=${{ secrets.KEY_PASSWORD }}
+          EOF
+
+      - name: Version aus Tag parsen
+        id: version
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          VERSION=$(echo "$TAG" | sed 's/^v//; s/-.*//')
+          VERSION_CODE=$(echo "$VERSION" | awk -F. '{ printf "%d%02d%02d", $1, $2, ($3 == "" ? 0 : $3) }')
+          VERSION_CODE=$((10#$VERSION_CODE))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Release-APK bauen
+        run: ./gradlew assembleRelease -PversionCode=${{ steps.version.outputs.version_code }} -PversionName=${{ steps.version.outputs.version }}
+
+      - name: version.json erzeugen und Release-Metadaten sammeln
+        id: meta
+        env:
+          TAG_NAME: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk)
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          APK_NAME=$(basename "$APK")
+          printf '{"tag":"%s","versionName":"%s","versionCode":%d,"sha256":"%s","apk":"%s"}\n' \
+            "$TAG_NAME" "$VERSION_NAME" "$VERSION_CODE" "$SHA" "$APK_NAME" > version.json
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$(date +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          body: |
+            **Streitpatience ${{ steps.version.outputs.version }}**
+
+            - Release Datum: ${{ steps.meta.outputs.date }}
+            - APK: [Download](${{ steps.version.outputs.tag }}/${{ steps.meta.outputs.apk_name }})
+            - SHA256: ${{ steps.meta.outputs.sha256 }}
+          files: |
+            app/build/outputs/apk/release/*.apk
+            version.json

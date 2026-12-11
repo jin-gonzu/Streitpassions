@@ -1,0 +1,134 @@
+package com.example.streitpatience
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.LinearLayout
+
+/**
+ * Einstellungen für Hausregeln: "Stopp!"-Regel, Zugpriorisierung und Handkarten-Regel.
+ * Die Auswahl wird über GameSettings in SharedPreferences gespeichert und in
+ * MainActivity.onResume() auf das laufende Spiel angewendet.
+ */
+class SettingsActivity : Activity() {
+
+    private lateinit var settings: GameSettings
+    private lateinit var stoppSwitch: Switch
+    private lateinit var priorityFree: RadioButton
+    private lateinit var priorityEnforced: RadioButton
+    private lateinit var handFree: RadioButton
+    private lateinit var handMustPlay: RadioButton
+    private lateinit var sequenceSwitch: Switch
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settings = GameSettings(this)
+        val rules = settings.load()
+
+        val density = resources.displayMetrics.density
+        fun padding(dp: Int) = (dp * density).toInt()
+
+        stoppSwitch = Switch(this).apply {
+            text = getString(R.string.settings_stopp_rule)
+            isChecked = rules.stoppRuleEnabled
+        }
+        priorityFree = RadioButton(this).apply {
+            text = getString(R.string.settings_priority_free)
+            isChecked = !rules.movePriorityEnforced
+        }
+        priorityEnforced = RadioButton(this).apply {
+            text = getString(R.string.settings_priority_enforced)
+            isChecked = rules.movePriorityEnforced
+        }
+        handFree = RadioButton(this).apply {
+            text = getString(R.string.settings_hand_free)
+            isChecked = rules.handCardRule == HandCardRuleOption.FREE
+        }
+        handMustPlay = RadioButton(this).apply {
+            text = getString(R.string.settings_hand_must_play)
+            isChecked = rules.handCardRule == HandCardRuleOption.MUST_PLAY
+        }
+        sequenceSwitch = Switch(this).apply {
+            text = getString(R.string.settings_sequence_moves)
+            isChecked = rules.sequenceMovesEnabled
+        }
+
+        fun heading(textRes: Int) = TextView(this).apply {
+            text = getString(textRes)
+            textSize = 16f
+            setPadding(0, padding(16), 0, padding(4))
+        }
+
+        fun description(textRes: Int) = TextView(this).apply {
+            text = getString(textRes)
+            textSize = 13f
+            setPadding(padding(4), 0, 0, padding(8))
+        }
+
+        val priorityGroup = RadioGroup(this).apply {
+            addView(priorityFree)
+            addView(priorityEnforced)
+        }
+        val handGroup = RadioGroup(this).apply {
+            addView(handFree)
+            addView(handMustPlay)
+        }
+
+        val saveButton = Button(this).apply {
+            text = getString(R.string.settings_save)
+            setOnClickListener { saveAndFinish() }
+        }
+        val cancelButton = Button(this).apply {
+            text = getString(R.string.settings_cancel)
+            setOnClickListener { finish() }
+        }
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, padding(16), 0, 0)
+            addView(saveButton)
+            addView(cancelButton)
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding(20), padding(20), padding(20), padding(20))
+            addView(TextView(this@SettingsActivity).apply {
+                text = getString(R.string.settings_title)
+                textSize = 22f
+                setPadding(0, 0, 0, padding(12))
+            })
+            addView(stoppSwitch)
+            addView(description(R.string.settings_stopp_desc))
+            addView(heading(R.string.settings_priority_title))
+            addView(priorityGroup)
+            addView(heading(R.string.settings_hand_title))
+            addView(handGroup)
+            addView(sequenceSwitch)
+            addView(description(R.string.settings_sequence_desc))
+            addView(buttonRow)
+        }
+
+        setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    private fun saveAndFinish() {
+        settings.save(
+            GameRules(
+                stoppRuleEnabled = stoppSwitch.isChecked,
+                movePriorityEnforced = priorityEnforced.isChecked,
+                handCardRule = if (handMustPlay.isChecked) HandCardRuleOption.MUST_PLAY
+                else HandCardRuleOption.FREE,
+                sequenceMovesEnabled = sequenceSwitch.isChecked
+            )
+        )
+        finish()
+    }
+}

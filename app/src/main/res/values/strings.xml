@@ -2,6 +2,7 @@
 <resources>
     <!-- App -->
     <string name="app_name">Streitpatience</string>
+    <string name="splash_tagline">Kartenspiel für zwei Spieler</string>
     
     <!-- Game -->
     <string name="game_rot_turn">Rot ist am Zug</string>
@@ -9,6 +10,7 @@
     <string name="game_rot_wins">Rot gewinnt! Tippen für neues Spiel</string>
     <string name="game_schwarz_wins">Schwarz gewinnt! Tippen für neues Spiel</string>
     <string name="game_draw">Unentschieden! Tippen für neues Spiel</string>
+    <string name="undo_label">Rückgängig</string>
     
     <!-- Update -->
     <string name="update_checking">Prüfe auf Updates...</string>
@@ -19,6 +21,35 @@
     <string name="update_later">Später</string>
     <string name="update_close">Schließen</string>
     
+    <!-- Startmenü -->
+    <string name="menu_title">Streitpatience</string>
+    <string name="menu_player_red_hint">Name Spieler Rot</string>
+    <string name="menu_player_black_hint">Name Spieler Schwarz</string>
+    <string name="menu_vs_ai">Gegen Computer spielen (Einzelspieler)</string>
+    <string name="menu_start_game">Spiel starten</string>
+    <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
+    <string name="menu_highscores">Highscores</string>
+    <string name="menu_highscore_format">%1$d. %2$s – %3$d Siege</string>
+    <string name="menu_no_highscores">Noch keine Partien gespielt</string>
+    <string name="menu_button">Menü</string>
+
+    <!-- Bluetooth-Multiplayer -->
+    <string name="mp_title">Bluetooth</string>
+    <string name="mp_menu_host">Per Bluetooth hosten</string>
+    <string name="mp_menu_join">Per Bluetooth beitreten</string>
+    <string name="mp_hosting">Warte auf Spieler…\nAuf dem zweiten Gerät „Per Bluetooth beitreten“ wählen.</string>
+    <string name="mp_connecting">Verbinde mit %s…</string>
+    <string name="mp_pick_device">Gegner wählen (gekoppelte Geräte)</string>
+    <string name="mp_connected_toast">Verbunden mit %s</string>
+    <string name="mp_disconnected_toast">Bluetooth-Spiel beendet</string>
+    <string name="mp_error_no_bluetooth">Dieses Gerät unterstützt kein Bluetooth</string>
+    <string name="mp_error_bt_off">Bluetooth ist ausgeschaltet</string>
+    <string name="mp_error_permission">Bluetooth-Berechtigung fehlt</string>
+    <string name="mp_error_server">Bluetooth-Server konnte nicht gestartet werden</string>
+    <string name="mp_error_no_devices">Keine gekoppelten Geräte gefunden. Bitte zuerst in den Bluetooth-Einstellungen koppeln.</string>
+    <string name="mp_error_version">Gegner nutzt eine inkompatible App-Version</string>
+    <string name="mp_error_lost">Verbindung zum Gegner verloren</string>
+
     <!-- Errors -->
     <string name="update_error_offline">Keine Internetverbindung</string>
     <string name="update_error_host">Server nicht erreichbar</string>
@@ -26,4 +57,20 @@
     <string name="update_error_generic">Update-Prüfung fehlgeschlagen</string>
     <string name="update_error_sha256">Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)</string>
     <string name="update_error_download">Download fehlgeschlagen</string>
+
+    <!-- Einstellungen (Hausregeln) -->
+    <string name="settings_title">Hausregeln</string>
+    <string name="settings_open">Einstellungen</string>
+    <string name="settings_stopp_rule">„Stopp!“-Regel</string>
+    <string name="settings_stopp_desc">Läuft ein Spieler am Ass-Stapel vorbei, darf der Gegner „Stopp!“ rufen und ihm den Zug zurückgeben.</string>
+    <string name="settings_priority_title">Zugpriorisierung</string>
+    <string name="settings_priority_free">Frei – Züge in beliebiger Reihenfolge</string>
+    <string name="settings_priority_enforced">Erzwingen – Dreizehner, Ass-Stapel, Tableau, Waste</string>
+    <string name="settings_hand_title">Handkarten-Regel</string>
+    <string name="settings_hand_free">Aufgedeckte Karte darf liegen bleiben</string>
+    <string name="settings_hand_must_play">Sofort spielen, wenn möglich – sonst auf die eigene Ablage</string>
+    <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
+    <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
+    <string name="settings_save">Speichern</string>
+    <string name="settings_cancel">Abbrechen</string>
 </resources>

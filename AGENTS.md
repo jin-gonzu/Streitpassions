@@ -835,6 +835,19 @@ class UpdateManager(
 
 ---
 
+## 📋 Checks für Worker
+
+| Art der Änderung | Befehl |
+|------------------|--------|
+| Kotlin-Logik | `./gradlew compileDebugKotlin` |
+| UI | `./gradlew compileDebugKotlin` |
+| Änderung mit Test | `./gradlew testDebugUnitTest --tests "<Klasse>"` |
+| große Umbauten | `./gradlew assembleDebug` |
+
+> **Regel:** kleinster Check, der die Änderung abdeckt, nie blind der Vollbuild für eine Zeilenänderung.
+
+---
+
 ## 🔨 Nützliche Befehle & Workflows
 
 ### Gradle-Befehle

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ausschlüsse für die alte Auto-Backup-Regel von Android 5.1 bis 11. -->
+<full-backup-content />
