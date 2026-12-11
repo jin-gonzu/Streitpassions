@@ -1,0 +1,59 @@
+# Android Studio
+*.iml
+.idea/
+
+# Gradle
+.gradle/
+build/
+
+# Local configuration
+local.properties
+
+# macOS
+.DS_Store
+
+# Keystore files (signing)
+keystore.properties
+*.keystore
+*.jks
+*.p12
+*.pem
+
+# Java/Kotlin
+*.class
+*.jar
+*.log
+bin/
+
+# Android specific
+captures/
+externalNativeBuild/
+.android/
+*.apk
+*.aab
+output.json
+
+# Kotlin compilation cache
+.cxx/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Test results
+*.html
+
+# Coverage reports
+coverage/
+
+# IDE specific
+*.ipr
+*.iws
+.out/
+
+# OS generated files
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
