@@ -117,6 +117,8 @@ Die App prüft beim Start `https://github.com/<REPO>/releases/latest/download/ve
 3. **ReadyToInstall** – SHA256 der heruntergeladenen APK wird gegen `version.json` verifiziert; bei Abweichung wird die Datei verworfen
 4. **Installation** – über den `FileProvider`; dafür muss die App einmalig "Unbekannte Apps installieren" dürfen (`REQUEST_INSTALL_PACKAGES`)
 
+> **Hinweis zu `REQUEST_INSTALL_PACKAGES`:** Diese Berechtigung wäre im Google Play Store ein Ablehnungsgrund, ist hier aber gewollt – die App wird ausschließlich über GitHub Releases verteilt (kein Play-Store-Vertrieb), und das Selbst-Update braucht sie für die APK-Installation.
+
 Dafür benötigte GitHub Secrets (im Remote-Repo konfigurieren): `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ### Release erstellen

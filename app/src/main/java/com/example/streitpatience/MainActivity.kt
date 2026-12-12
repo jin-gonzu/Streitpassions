@@ -64,6 +64,10 @@ class MainActivity : Activity() {
     private var playerRed = ScoreStore.DEFAULT_RED
     private var playerBlack = ScoreStore.DEFAULT_BLACK
 
+    // Issue #8: Explizites Flag für eine laufende Partie, statt sie aus der
+    // Menü-Sichtbarkeit oder einem evtl. vorhandenen alten Spielstand abzuleiten
+    private var gameStarted = false
+
     // Layout-Auswahl (klassisch / Zonen); das Zonen-Layout selbst folgt später
     private var layoutMode: LayoutMode = LayoutMode.CLASSIC
 
@@ -384,6 +388,7 @@ class MainActivity : Activity() {
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
+        gameStarted = true
         startMenu.visibility = View.GONE
         updateMenuButtonVisibility()
         // KI starten, falls sie den ersten Zug hat
@@ -413,6 +418,7 @@ class MainActivity : Activity() {
 
     /** Speichert das Ergebnis einer beendeten Partie dauerhaft. */
     private fun recordResult(winner: Int?) {
+        gameStarted = false // Partie beendet: laufenden Spielstand nicht mehr sichern
         scoreStore.recordGame(playerRed, playerBlack, winner)
         saveScores()
     }
@@ -504,6 +510,7 @@ class MainActivity : Activity() {
         gameView.invalidate()
         zonesGameView.invalidate()
         extraGameView.invalidate()
+        gameStarted = true
         return true
     }
 
@@ -515,8 +522,8 @@ class MainActivity : Activity() {
             g.winner != null || g.isDraw ->
                 // Beendete Partie wird nicht wiederhergestellt
                 editor.remove(KEY_SAVED_GAME)
-            startMenu.visibility != View.VISIBLE || prefs().contains(KEY_SAVED_GAME) ->
-                // Partie läuft (oder wurde nur ins Menü zurückgelegt): Stand sichern
+            gameStarted ->
+                // Partie läuft (auch wenn sie nur ins Menü zurückgelegt wurde): Stand sichern
                 editor.putString(KEY_SAVED_GAME, g.serialize())
             else -> return // frisches Startmenü, noch keine Partie begonnen
         }
@@ -536,6 +543,7 @@ class MainActivity : Activity() {
             gameView.localPlayer = localPlayer
             zonesGameView.localPlayer = localPlayer
             startMenu.visibility = View.GONE
+            gameStarted = true
             updateMenuButtonVisibility()
             if (localPlayer == 0) {
                 // Host erzeugt das Spiel und sendet es an den Gast
@@ -556,6 +564,7 @@ class MainActivity : Activity() {
         }
         multiplayerManager.onRestartRequested = {
             gameView.game.newGame()
+            gameStarted = true
             gameView.invalidate()
             zonesGameView.invalidate()
             multiplayerManager.sendNewGame(gameView.game.serialize())
@@ -740,6 +749,7 @@ class MainActivity : Activity() {
         outState.putString(KEY_NAME_RED, playerRed)
         outState.putString(KEY_NAME_BLACK, playerBlack)
         outState.putBoolean(KEY_IN_MENU, startMenu.visibility == View.VISIBLE)
+        outState.putBoolean(KEY_GAME_STARTED, gameStarted)
     }
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
@@ -752,6 +762,7 @@ class MainActivity : Activity() {
         nameRedInput.setText(playerRed)
         nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
+        gameStarted = savedInstanceState.getBoolean(KEY_GAME_STARTED, false)
         startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
         updateMenuButtonVisibility()
         @Suppress("DEPRECATION")
@@ -936,6 +947,7 @@ class MainActivity : Activity() {
         private const val KEY_NAME_RED = "nameRed"
         private const val KEY_NAME_BLACK = "nameBlack"
         private const val KEY_IN_MENU = "inMenu"
+        private const val KEY_GAME_STARTED = "gameStarted"
         private const val KEY_VS_AI = "vsAi"
 
         /** Anzeigename des Computergegners im Einzelspieler-Modus. */

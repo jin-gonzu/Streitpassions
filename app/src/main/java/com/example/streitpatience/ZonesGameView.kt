@@ -28,11 +28,23 @@ import kotlin.math.abs
  *    belegt = Karte, leer = gestrichelt
  * 4. Spieler-Zone (304..416, grün #3AA475, aktiv = Rahmen 2.5 statt 1.5):
  *    gespiegelt – 4 Auslagereihen oben, unten am Rand Reserve, Ablage, Talon (Badge)
- * 5. Aktionsleiste (416..464): FAB (↺) unten rechts (cx = w-28u, cy = top+22v, r = 15u)
+ * 5. Aktionsleiste (416..464): FAB (↺) unten rechts (cx = w-28u, cy = top+22v, r = 15u),
+ *    „Stopp!“-Ruf links (analog GameView)
  *
  * Alle Karten sind überall gleich groß (CARD_W x CARD_H).
+ *
+ * Perspektive: Unten liegt immer die Zone des lokalen Spielers (bottomPlayer) –
+ * im Multiplayer als Gast (localPlayer == 1) also die eigene Zone unten, die des
+ * Gegners oben, der HUD-Zugstatus aus eigener Sicht (analog GameView.mirrorLayout).
  */
 class ZonesGameView(context: Context) : View(context) {
+
+    init {
+        // Accessibility (Issue #13): View selbst beschreiben – Interaktionselemente
+        // (HUD-Symbole, FAB, „Stopp!“-Ruf) sind Teil der Zeichnung und werden
+        // ausschließlich über den Touch-Pfad in onTouchEvent() bedient.
+        contentDescription = "Streitpatience-Spielfeld im Zonen-Layout"
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -57,8 +69,14 @@ class ZonesGameView(context: Context) : View(context) {
     /** Berührungsfläche des Rückgängig-FAB in der Aktionsleiste. */
     private val undoFabRect = RectF()
 
+    /** Berührungsfläche des „Stopp!“-Rufs in der Aktionsleiste (links). */
+    private val stoppRect = RectF()
+
     /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste. */
     private var timerStartMs = 0L
+
+    /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war. */
+    private var lastGameStartMs = 0L
 
     // ========== Touch-/Drag-State ==========
 
@@ -98,6 +116,20 @@ class ZonesGameView(context: Context) : View(context) {
 
     /** Nur der lokale Spieler darf ziehen (Multiplayer/KI), wie in GameView. */
     var localPlayer: Int? = null
+
+    /** Spieler, dessen Zone unten (grün) liegt: im Multiplayer der lokale
+     *  Spieler, sonst Spieler 0 (Hotseat / gegen die KI). */
+    private val bottomPlayer: Int
+        get() = if (localPlayer == 1) 1 else 0
+
+    /** Spieler der oberen (blauen) Zone – im Multiplayer der Gegner. */
+    private val topPlayer: Int
+        get() = 1 - bottomPlayer
+
+    /** Erster Tableau-Index der vier Auslagereihen von Spieler [player]. */
+    private fun tableauBase(player: Int): Int =
+        if (player == 1) 0 else TABLEAU_COLUMNS
+
     /** Wird nach jedem lokalen Zug ausgeführt (Multiplayer-Sync) – von MainActivity gesetzt. */
     var onLocalAction: (() -> Unit)? = null
     /** Wird bei Partieende mit dem Gewinner gerufen – von MainActivity gesetzt. */
@@ -207,10 +239,10 @@ class ZonesGameView(context: Context) : View(context) {
 
         drawHud(canvas, hud, u, v)
 
-        // Aktive Zone = Zone des Spielers am Zug (0 = Spieler, 1 = Computer)
+        // Aktive Zone = Zone des Spielers am Zug (unten = lokaler Spieler)
         val g = game
-        val computerActive = g?.currentPlayer == 1
-        val playerActive = g?.currentPlayer == 0
+        val computerActive = g?.currentPlayer == topPlayer
+        val playerActive = g?.currentPlayer == bottomPlayer
 
         drawZoneFrame(canvas, computer, BLUE, computerActive, u)
         drawComputerZone(canvas, computer, u, v)
@@ -220,6 +252,10 @@ class ZonesGameView(context: Context) : View(context) {
         drawPlayerZone(canvas, player, u, v)
         drawActionsBar(canvas, actions, u, v)
 
+        // „Stopp!“-Ruf analog GameView: nur sichtbar, wenn der Gegner einen
+        // Pflichtzug übersehen hat und der lokale Spieler ihn rufen darf
+        if (isStoppClaimable() && stoppClaimAllowed()) drawStoppButton(canvas, u)
+
         // Vergrößerte Handkarte des Spielers am Zug (Issue #1): über den Zonen,
         // unter dem Drag-Geist; sie bleibt der Anker zum Greifen und Spielen.
         val overlayG = game
@@ -228,7 +264,7 @@ class ZonesGameView(context: Context) : View(context) {
             val overlayCard = overlayG.hands[overlayG.currentPlayer].top
             if (overlayRect != null && overlayCard != null) {
                 drawZoneCard(canvas, overlayCard, overlayRect, highlighted = true, u,
-                    upsideDown = overlayG.currentPlayer == 1)
+                    upsideDown = overlayG.currentPlayer == topPlayer)
             }
         }
 
@@ -243,7 +279,7 @@ class ZonesGameView(context: Context) : View(context) {
                     dragPos.x, dragPos.y + k * FAN_STEP * v,
                     dragPos.x + dragW, dragPos.y + k * FAN_STEP * v + dragH
                 )
-                drawZoneCard(canvas, from.cards[idx], r, highlighted = k == dragCount - 1, u, upsideDown = isComputerPile(from))
+                drawZoneCard(canvas, from.cards[idx], r, highlighted = k == dragCount - 1, u, upsideDown = isTopZonePile(from))
             }
         }
 
@@ -332,7 +368,15 @@ class ZonesGameView(context: Context) : View(context) {
             )
         }
 
-        // Mitte: Timer
+        // Mitte: Timer – bei neuer Partie neu starten (Issue #16): newGame()
+        // setzt game.startedAtMs zurück; die HUD-Uhr darf nicht über Partien
+        // hinweg weiterlaufen.
+        game?.let { g ->
+            if (g.startedAtMs != lastGameStartMs) {
+                lastGameStartMs = g.startedAtMs
+                timerStartMs = SystemClock.elapsedRealtime()
+            }
+        }
         val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
         val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
         paint.style = Paint.Style.FILL
@@ -341,19 +385,22 @@ class ZonesGameView(context: Context) : View(context) {
         paint.color = INK
         canvas.drawText(timerText, rect.centerX(), rect.top + 26f * v, paint)
 
-        // Rechts: Zugstatus
+        // Rechts: Zugstatus (aus Sicht des lokalen Spielers)
         val g = game
         if (g != null) {
-            val playerTurn = g.currentPlayer == 0
+            val playerTurn = g.currentPlayer == bottomPlayer
             val statusRes = when {
                 playerTurn -> R.string.zone_turn_player
                 g.vsAi -> R.string.zone_turn_computer
                 else -> R.string.zone_turn_opponent
             }
+            val statusText = if (g.stoppHint)
+                "Stopp! ${playerNames[g.currentPlayer]} muss den Pflichtzug ausführen"
+            else context.getString(statusRes)
             paint.textAlign = Paint.Align.RIGHT
             paint.textSize = 11f * u
-            paint.color = withAlpha(INK, 191) // 75 %
-            canvas.drawText(context.getString(statusRes), rect.right - 22f * u, rect.top + 25f * v, paint)
+            paint.color = if (g.stoppHint) Color.rgb(165, 32, 40) else withAlpha(INK, 191) // Stopp / 75 %
+            canvas.drawText(statusText, rect.right - 22f * u, rect.top + 25f * v, paint)
         }
 
         // Trennlinie nach unten
@@ -363,8 +410,10 @@ class ZonesGameView(context: Context) : View(context) {
         paint.color = withAlpha(INK, 77) // 30 %
         canvas.drawLine(2f * u, rect.bottom, rect.right - 2f * u, rect.bottom, paint)
 
-        // Nächste Timer-Aktualisierung anstoßen
-        postInvalidateDelayed(1000)
+        // Nächste Timer-Aktualisierung nur anstoßen, solange eine Partie läuft
+        // (Issue #16) – keine Dauerninvalidierung im End-Screen oder ohne Spiel;
+        // dort friert die Anzeige bzw. aktualisieren allein die Touch-Events.
+        if (g != null && !g.isGameOver() && !g.isBlocked()) postInvalidateDelayed(1000)
     }
 
     // ========== Zonen-Rahmen ==========
@@ -387,17 +436,18 @@ class ZonesGameView(context: Context) : View(context) {
     // ========== Computer-Zone (oben, blau) ==========
 
     /**
-     * Computer-Zone: 7 Kartenspalten (40u + 4u Lücke) von links nach rechts:
+     * Obere Zone (blau): 7 Kartenspalten (40u + 4u Lücke) von links nach rechts:
      * Talon (mit Badge), Ablage, Dreizehner-Stapel (Reserve, offene Karte + Badge),
-     * dann 4 Auslagereihen (Fächer nach unten).
+     * dann 4 Auslagereihen (Fächer nach unten) – im Multiplayer die des Gegners.
      */
     private fun drawComputerZone(canvas: Canvas, rect: RectF, u: Float, v: Float) {
         val g = game ?: return
-        drawTalon(canvas, g.hands[1], cardRect(rect, 0, ZONE_PAD, u, v), BLUE, u, v, upsideDown = true)
-        drawWaste(canvas, g.wastes[1], cardRect(rect, 1, ZONE_PAD, u, v), BLUE, u, v, upsideDown = true)
-        drawReserve(canvas, g.reserves[1], cardRect(rect, 2, ZONE_PAD, u, v), u, v, upsideDown = true)
+        val p = topPlayer
+        drawTalon(canvas, g.hands[p], cardRect(rect, 0, ZONE_PAD, u, v), BLUE, u, v, upsideDown = true)
+        drawWaste(canvas, g.wastes[p], cardRect(rect, 1, ZONE_PAD, u, v), BLUE, u, v, upsideDown = true)
+        drawReserve(canvas, g.reserves[p], cardRect(rect, 2, ZONE_PAD, u, v), u, v, upsideDown = true)
         for (i in 0 until TABLEAU_COLUMNS) {
-            drawTableauColumn(canvas, g.tableau[i], cardRect(rect, 3 + i, COMPUTER_TABLEAU_RELY, u, v), BLUE, u, v, fanUp = true, upsideDown = true)
+            drawTableauColumn(canvas, g.tableau[tableauBase(p) + i], cardRect(rect, 3 + i, COMPUTER_TABLEAU_RELY, u, v), BLUE, u, v, fanUp = true, upsideDown = true)
         }
     }
 
@@ -441,18 +491,20 @@ class ZonesGameView(context: Context) : View(context) {
     // ========== Spieler-Zone (unten, grün) ==========
 
     /**
-     * Spieler-Zone (gespiegelt zur Computer-Zone): links 4 Auslagereihen
+     * Untere Zone (grün, gespiegelt zur oberen): links 4 Auslagereihen
      * (Fächer nach unten, oberste Karte unten hervorgehoben), rechts am unteren
-     * Zonenrand Dreizehner-Stapel (Reserve), Ablage und Talon (mit Badge).
+     * Zonenrand Dreizehner-Stapel (Reserve), Ablage und Talon (mit Badge) –
+     * im Multiplayer die Stapel des lokalen Spielers.
      */
     private fun drawPlayerZone(canvas: Canvas, rect: RectF, u: Float, v: Float) {
         val g = game ?: return
+        val p = bottomPlayer
         for (i in 0 until TABLEAU_COLUMNS) {
-            drawTableauColumn(canvas, g.tableau[TABLEAU_COLUMNS + i], cardRect(rect, i, 8f, u, v), GREEN, u, v, fanUp = false)
+            drawTableauColumn(canvas, g.tableau[tableauBase(p) + i], cardRect(rect, i, 8f, u, v), GREEN, u, v, fanUp = false)
         }
-        drawReserve(canvas, g.reserves[0], cardRect(rect, 4, PLAYER_STACK_RELY, u, v), u, v, badgeAbove = true)
-        drawWaste(canvas, g.wastes[0], cardRect(rect, 5, PLAYER_STACK_RELY, u, v), GREEN, u, v)
-        drawTalon(canvas, g.hands[0], cardRect(rect, 6, PLAYER_STACK_RELY, u, v), GREEN, u, v, badgeAbove = true)
+        drawReserve(canvas, g.reserves[p], cardRect(rect, 4, PLAYER_STACK_RELY, u, v), u, v, badgeAbove = true)
+        drawWaste(canvas, g.wastes[p], cardRect(rect, 5, PLAYER_STACK_RELY, u, v), GREEN, u, v)
+        drawTalon(canvas, g.hands[p], cardRect(rect, 6, PLAYER_STACK_RELY, u, v), GREEN, u, v, badgeAbove = true)
     }
 
     /**
@@ -469,8 +521,9 @@ class ZonesGameView(context: Context) : View(context) {
 
     /**
      * Aktionsleiste unten: dezenter FAB (↺) unten rechts – Kreis r=15u im Abstand
-     * 28u vom rechten Rand, zentriert 22v innerhalb der Leiste. Links bleibt Platz
-     * frei für den späteren „Stopp!“-Ruf. Dezent entsättigt, solange kein Zug
+     * 28u vom rechten Rand, zentriert 22v innerhalb der Leiste. Links liegt der
+     * „Stopp!“-Ruf (stoppRect, analog GameView nur sichtbar, wenn der Gegner einen
+     * Pflichtzug übersehen hat). Der FAB ist dezent entsättigt, solange kein Zug
      * rückgängig gemacht werden kann (game.canUndo() == false).
      */
     private fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
@@ -478,6 +531,10 @@ class ZonesGameView(context: Context) : View(context) {
         val cx = width - 28f * u
         val cy = rect.top + 22f * v
         val r = 15f * u
+
+        // „Stopp!“-Ruf links (Spiegel des Rückgängig-FAB): Pille in gleicher Höhe,
+        // gezeichnet in onDraw, solange der Ruf zulässig ist
+        stoppRect.set(8f * u, cy - r, 8f * u + 64f * u, cy + r)
 
         undoFabRect.set(cx - r, cy - r, cx + r, cy + r)
         // Touchfläche mind. 48 dp
@@ -521,6 +578,36 @@ class ZonesGameView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.strokeCap = Paint.Cap.BUTT
         canvas.drawPath(head, paint)
+    }
+
+    // ========== „Stopp!“-Ruf (analog GameView) ==========
+
+    /** Der Gegner darf „Stopp!“ rufen, wenn der aktuelle Spieler einen Pflichtzug übersehen hat. */
+    private fun isStoppClaimable(): Boolean {
+        val g = game ?: return false
+        return g.winner == null && g.stoppClaimableFor != null &&
+            g.stoppClaimableFor != g.currentPlayer
+    }
+
+    /** „Stopp!“ ruft im Multiplayer nur der lokale Spieler, wenn er am Zug ist. */
+    private fun stoppClaimAllowed(): Boolean = inputAllowed()
+
+    /** „Stopp!“-Button wie in GameView: rote Fläche mit weißem „STOPP!“-Text. */
+    private fun drawStoppButton(canvas: Canvas, u: Float) {
+        val rr = stoppRect.height() / 2f
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(165, 32, 40)
+        canvas.drawRoundRect(stoppRect, rr, rr, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f * u
+        paint.color = Color.WHITE
+        canvas.drawRoundRect(stoppRect, rr, rr, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = CARD_W * 0.34f * u
+        paint.color = Color.WHITE
+        val baseline = stoppRect.centerY() - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText("STOPP!", stoppRect.centerX(), baseline, paint)
     }
 
     // ========== Stapel & Karten ==========
@@ -616,12 +703,17 @@ class ZonesGameView(context: Context) : View(context) {
         paint.alpha = 255
     }
 
-    /** True, wenn der Stapel zur Computer-Zone (oberer Spieler) gehört. */
-    private fun isComputerPile(pile: Pile?): Boolean {
+    /** True, wenn der Stapel zur oberen Zone gehört (im Multiplayer die des Gegners). */
+    private fun isTopZonePile(pile: Pile?): Boolean {
         val g = game ?: return false
         if (pile == null) return false
-        return pile === g.hands[1] || pile === g.wastes[1] || pile === g.reserves[1] ||
-            pile.type == PileType.TABLEAU && g.tableau.indexOf(pile) in 0 until TABLEAU_COLUMNS
+        val top = topPlayer
+        if (pile === g.hands[top] || pile === g.wastes[top] || pile === g.reserves[top]) return true
+        if (pile.type == PileType.TABLEAU) {
+            val ti = g.tableau.indexOf(pile)
+            if (ti >= 0) return (if (ti < TABLEAU_COLUMNS) 1 else 0) == top
+        }
+        return false
     }
 
     /** Dezenter Schatten hinter der hervorgehobenen (obersten) Karte. */
@@ -738,27 +830,31 @@ class ZonesGameView(context: Context) : View(context) {
         return g.vsAi && g.currentPlayer == 1 && !g.isGameOver()
     }
 
-    /** Basis-Rechteck (oberste Karte / Slot) eines Stapels im aktuellen Layout. */
+    /** Basis-Rechteck (oberste Karte / Slot) eines Stapels im aktuellen Layout
+     *  (oben = Zone des Gegners des lokalen Spielers, unten = eigene Zone). */
     private fun baseRectOf(pile: Pile): RectF? {
         val g = game ?: return null
         val u = scaleU
         val v = scaleV
+        val top = topPlayer
+        val bottom = bottomPlayer
         return when {
-            pile === g.hands[1] -> cardRect(computerRect, 0, ZONE_PAD, u, v)
-            pile === g.wastes[1] -> cardRect(computerRect, 1, ZONE_PAD, u, v)
-            pile === g.reserves[1] -> cardRect(computerRect, 2, ZONE_PAD, u, v)
-            pile === g.hands[0] -> cardRect(playerRect, 6, PLAYER_STACK_RELY, u, v)
-            pile === g.wastes[0] -> cardRect(playerRect, 5, PLAYER_STACK_RELY, u, v)
-            pile === g.reserves[0] -> cardRect(playerRect, 4, PLAYER_STACK_RELY, u, v)
+            pile === g.hands[top] -> cardRect(computerRect, 0, ZONE_PAD, u, v)
+            pile === g.wastes[top] -> cardRect(computerRect, 1, ZONE_PAD, u, v)
+            pile === g.reserves[top] -> cardRect(computerRect, 2, ZONE_PAD, u, v)
+            pile === g.hands[bottom] -> cardRect(playerRect, 6, PLAYER_STACK_RELY, u, v)
+            pile === g.wastes[bottom] -> cardRect(playerRect, 5, PLAYER_STACK_RELY, u, v)
+            pile === g.reserves[bottom] -> cardRect(playerRect, 4, PLAYER_STACK_RELY, u, v)
             else -> {
                 val ti = g.tableau.indexOf(pile)
-                when {
-                    ti in 0..3 -> cardRect(computerRect, 3 + ti, COMPUTER_TABLEAU_RELY, u, v)
-                    ti in 4..7 -> cardRect(playerRect, ti - 4, 8f, u, v)
-                    else -> {
-                        val fi = g.foundations.indexOf(pile)
-                        if (fi >= 0) acesSlotRect(fi) else null
-                    }
+                if (ti >= 0) {
+                    val owner = if (ti < TABLEAU_COLUMNS) 1 else 0
+                    val pos = ti - tableauBase(owner)
+                    if (owner == top) cardRect(computerRect, TABLEAU_COLUMNS + pos, COMPUTER_TABLEAU_RELY, u, v)
+                    else cardRect(playerRect, pos, 8f, u, v)
+                } else {
+                    val fi = g.foundations.indexOf(pile)
+                    if (fi >= 0) acesSlotRect(fi) else null
                 }
             }
         }
@@ -767,8 +863,8 @@ class ZonesGameView(context: Context) : View(context) {
     /**
      * Rechteck der vergrößerten Handkarte (Talon) des Spielers am Zug (Issue #1),
      * oder null, wenn sie gerade nicht angezeigt wird. Die Karte wächst vom
-     * Talon-Slot in Richtung Bildschirmmitte (Computer: nach unten, Spieler: nach
-     * oben) und bleibt dort greif- und spielbar.
+     * Talon-Slot in Richtung Bildschirmmitte (obere Zone: nach unten, untere:
+     * nach oben) und bleibt dort greif- und spielbar.
      */
     private fun enlargedHandRect(): RectF? {
         val g = game ?: return null
@@ -783,7 +879,7 @@ class ZonesGameView(context: Context) : View(context) {
         val w = CARD_W * scaleU * HandCardZoom.SCALE
         val h = CARD_H * scaleV * HandCardZoom.SCALE
         val left = minOf(base.left, width - w)
-        return if (g.currentPlayer == 1) {
+        return if (g.currentPlayer == topPlayer) {
             RectF(left, base.top, left + w, base.top + h)
         } else {
             RectF(left, base.bottom - h, left + w, base.bottom)
@@ -811,11 +907,12 @@ class ZonesGameView(context: Context) : View(context) {
     }
 
     /** Rechteck der Karte [index] in einer Auslagereihe (mit Fächer-Offset).
-     *  Computer-Reihen (Tableau 0-3) fächern nach oben, Spieler-Reihen nach unten. */
+     *  Reihen der oberen Zone fächern nach oben, Reihen der unteren nach unten. */
     private fun tableauCardRect(pile: Pile, index: Int): RectF? {
         val base = baseRectOf(pile) ?: return null
         val ti = game?.tableau?.indexOf(pile) ?: return null
-        val fanUp = ti < TABLEAU_COLUMNS
+        val owner = if (ti < TABLEAU_COLUMNS) 1 else 0
+        val fanUp = owner == topPlayer
         val cardH = base.height()
         val step = FAN_STEP * scaleV
         val y = if (fanUp) base.bottom - cardH - index * step else base.top + index * step
@@ -916,6 +1013,14 @@ class ZonesGameView(context: Context) : View(context) {
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     downOnUndo && undoFabRect.contains(x, y) &&
                         undoFabRect.contains(touchStart.x, touchStart.y) -> onUndoClick?.invoke()
+                    // „Stopp!“ rufen: nur der Spieler am Zug, wenn der Gegner einen
+                    // Pflichtzug übersehen hat (analog GameView)
+                    dragFrom == null && isStoppClaimable() && stoppClaimAllowed() &&
+                        stoppRect.contains(x, y) && stoppRect.contains(touchStart.x, touchStart.y)
+                    -> {
+                        val g = game
+                        if (g != null && g.claimStopp(g.currentPlayer)) onLocalAction?.invoke()
+                    }
                     // Tap auf die vergrößerte Handkarte: im Tipp-Modus verkleinern
                     downOnOverlay && dragFrom != null && !moved ->
                         if (settings.loadHandCardZoomMode() == HandCardZoomMode.TAP) {
@@ -998,7 +1103,10 @@ class ZonesGameView(context: Context) : View(context) {
     }
 
     override fun performClick(): Boolean {
-        onSettingsClick?.invoke()
+        // Accessibility-Klick (z. B. TalkBack-Fokus-Aktivierung): bewusst ohne
+        // Seiteneffekt (Issue #13). Alle Aktionen laufen über den Touch-Pfad
+        // in onTouchEvent(); das Settings-Symbol wird dort über settingsRect
+        // getroffen und ruft onSettingsClick.
         return super.performClick()
     }
 }

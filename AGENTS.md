@@ -97,7 +97,6 @@ kotlin.version=1.9.22
 
 # Android
 android.useAndroidX=true
-android.enableJetifier=true
 
 # Build
 org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
@@ -132,8 +131,6 @@ android {
         // Version wird per CI oder lokal überschrieben
         versionCode = (findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 10000
         versionName = (findProperty("VERSION_NAME") as String?) ?: "1.0.0"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -190,12 +187,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     
-    // Kotlin
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.22")
-    
-    // JSON Parsing (für version.json)
-    implementation("org.json:json:20240303")
-    
     // Coroutines (für UpdateManager)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     
@@ -204,6 +195,7 @@ dependencies {
     
     // Unit Tests
     testImplementation("junit:junit:4.13.2")
+    // org.json: Android liefert es im Framework mit; nur für lokale Unit-Tests nötig
     testImplementation("org.json:json:20240303")
 }
 ```
@@ -235,8 +227,7 @@ dependencies {
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="com.example.streitpatience">
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- App-Name -->
     <application

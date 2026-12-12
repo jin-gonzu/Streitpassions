@@ -18,8 +18,6 @@ android {
         // Version wird per CI oder lokal überschrieben
         versionCode = (findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 10000
         versionName = (findProperty("VERSION_NAME") as String?) ?: "1.0.0"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -75,20 +73,16 @@ dependencies {
     // AndroidX Core
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
-    
-    // Kotlin
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.22")
-    
-    // JSON Parsing (für version.json)
-    implementation("org.json:json:20240303")
-    
+
     // Coroutines (für UpdateManager)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    
+
     // Lifecycle (optional, für zukünftige ViewModel-Nutzung)
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    
+
     // Unit Tests
     testImplementation("junit:junit:4.13.2")
+    // org.json: Android liefert es im Framework mit; für lokale Unit-Tests
+    // (JVM) muss es explizit auf dem Test-Classpath liegen.
     testImplementation("org.json:json:20240303")
 }

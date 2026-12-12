@@ -11,8 +11,8 @@ import android.util.Log
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
-import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -21,6 +21,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Server: `startServer()` öffnet einen Service-Socket und wartet auf den Gast.
  * - Client: `connect(device)` verbindet sich mit einem gekoppelten Gerät.
  * - Nachrichten werden zeilenweise (getrennt durch '\n') als JSON ausgetauscht.
+ * - send() blockiert nicht: Die Nachricht wird nur in eine Warteschlange gelegt;
+ *   der eigentliche, potenziell blockierende Socket-Write läuft im Sender-Thread
+ *   ("bt-send"). Dadurch sind Aufrufe vom UI-Thread (Zustand senden, Hello, BYE)
+ *   ohne ANR-Risiko, und die Sendereihenfolge bleibt als FIFO garantiert.
  *
  * Alle Callbacks werden auf dem Main-Thread ausgeliefert. Die Berechtigungen
  * (BLUETOOTH_CONNECT ab API 31) muss der Aufrufer prüfen/anfordern.
@@ -36,13 +40,31 @@ class BluetoothGameConnection(
         private const val SERVICE_NAME = "Streitpatience"
         /** Feste UUID für den RFCOMM-Dienst; muss auf beiden Geräten identisch sein. */
         val SERVICE_UUID: UUID = UUID.fromString("8f7a3c1e-6b2d-4e5a-9c40-3d2f1a0b5c7e")
+        /**
+         * Maximale Wartezeit beim Schließen: So lange bekommt der Sender-Thread
+         * nach close() noch Gelegenheit, anstehende Nachrichten (z. B. BYE) zu
+         * schreiben, bevor der Socket erzwungen geschlossen wird. Verhindert,
+         * dass ein festhängender Write den Sender-Thread oder die Verbindung
+         * ewig offen hält.
+         */
+        private const val CLOSE_GRACE_MS = 1000L
     }
 
     private val main = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean(false)
     private var socket: BluetoothSocket? = null
     private var serverSocket: BluetoothServerSocket? = null
-    private val writeLock = Any()
+    /**
+     * Warteschlange der ausgehenden Nachrichten (FIFO). `null` dient als
+     * Close-Marker: Der Sender-Thread beendet sich, sobald er ihn erreicht.
+     */
+    private val sendQueue = LinkedBlockingQueue<MultiplayerProtocol.Message?>()
+    private var senderThread: Thread? = null
+    /**
+     * Schützt die Warteschlange gegen die Einfüge-Race zwischen send() und
+     * close(), damit der Close-Marker immer hinter allen offenen Nachrichten liegt.
+     */
+    private val sendLock = Any()
 
     val isConnected: Boolean get() = socket?.isConnected == true
 
@@ -98,6 +120,7 @@ class BluetoothGameConnection(
         }
         socket = s
         onConnected()
+        senderThread = Thread({ senderLoop(s) }, "bt-send").apply { start() }
         Thread({
             try {
                 val reader = BufferedReader(InputStreamReader(s.inputStream, Charsets.UTF_8))
@@ -119,27 +142,70 @@ class BluetoothGameConnection(
         }, "bt-read").start()
     }
 
-    /** Sendet eine Nachricht; false, wenn die Verbindung nicht (mehr) steht. */
+    /**
+     * Legt eine Nachricht in die Sende-Warteschlange; blockiert nicht.
+     * Der eigentliche Socket-Write passiert im Sender-Thread ("bt-send"),
+     * damit der aufrufende Thread (i. d. R. der UI-Thread) nie auf RFCOMM wartet.
+     *
+     * @return false, wenn die Verbindung nicht (mehr) steht oder bereits
+     *         geschlossen ist. Ein Fehler beim eigentlichen Write wird
+     *         asynchron wie ein Verbindungsabbruch über [onDisconnected]
+     *         gemeldet, da der Write nicht mehr auf dem aufrufenden Thread läuft.
+     */
     fun send(message: MultiplayerProtocol.Message): Boolean {
-        val s = socket ?: return false
-        return try {
-            synchronized(writeLock) {
-                val out: OutputStream = s.outputStream
+        if (closed.get() || socket == null) return false
+        synchronized(sendLock) {
+            if (closed.get()) return false
+            sendQueue.add(message)
+        }
+        return true
+    }
+
+    /**
+     * Sender-Thread: schreibt die Nachrichten der Warteschlange in
+     * FIFO-Reihenfolge auf den Socket. `null` in der Warteschlange
+     * (Close-Marker von close()) beendet die Schleife. Ein Write-Fehler
+     * wird wie ein Verbindungsabbruch behandelt (gleicher Pfad wie beim Lesen).
+     */
+    private fun senderLoop(s: BluetoothSocket) {
+        try {
+            while (true) {
+                val message = sendQueue.take() ?: break
+                val out = s.outputStream
                 out.write((message.encode() + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
             }
-            true
+        } catch (e: InterruptedException) {
+            // close(): Thread darf jederzeit beendet werden
         } catch (e: IOException) {
             Log.e(TAG, "Senden fehlgeschlagen", e)
-            false
+            if (!closed.getAndSet(true)) main.post { onDisconnected(e.message) }
         }
     }
 
+    /**
+     * Trennt die Verbindung. Vor dem Close eingereihte Nachrichten (z. B. BYE)
+     * schreibt der Sender-Thread noch raus. Blockiert den Aufrufer nicht:
+     * Das endgültige Schließen des Sockets übernimmt ein Hilfs-Thread, damit
+     * ein festhängender Write den Sender-Thread nicht ewig am Leben hält.
+     */
     fun close() {
         closed.set(true)
         runCatching { serverSocket?.close() }
-        runCatching { socket?.close() }
         serverSocket = null
+        val s = socket
         socket = null
+        val sender = senderThread
+        if (s == null) return
+        if (sender == null || !sender.isAlive) {
+            runCatching { s.close() }
+            return
+        }
+        // Close-Marker hinter alle noch offenen Nachrichten einreihen
+        synchronized(sendLock) { sendQueue.add(null) }
+        Thread({
+            runCatching { sender.join(CLOSE_GRACE_MS) }
+            runCatching { s.close() }
+        }, "bt-close").start()
     }
 }

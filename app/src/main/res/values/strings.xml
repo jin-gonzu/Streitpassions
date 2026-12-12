@@ -5,11 +5,6 @@
     <string name="splash_tagline">Kartenspiel für zwei Spieler</string>
     
     <!-- Game -->
-    <string name="game_rot_turn">Rot ist am Zug</string>
-    <string name="game_schwarz_turn">Schwarz ist am Zug</string>
-    <string name="game_rot_wins">Rot gewinnt!</string>
-    <string name="game_schwarz_wins">Schwarz gewinnt!</string>
-    <string name="game_draw">Unentschieden!</string>
     <string name="undo_label">Rückgängig</string>
 
     <!-- End-Screen (Issue #4) -->
@@ -50,7 +45,6 @@
     <string name="mp_connecting">Verbinde mit %s…</string>
     <string name="mp_pick_device">Gegner wählen (gekoppelte Geräte)</string>
     <string name="mp_connected_toast">Verbunden mit %s</string>
-    <string name="mp_disconnected_toast">Bluetooth-Spiel beendet</string>
     <string name="mp_error_no_bluetooth">Dieses Gerät unterstützt kein Bluetooth</string>
     <string name="mp_error_bt_off">Bluetooth ist ausgeschaltet</string>
     <string name="mp_error_permission">Bluetooth-Berechtigung fehlt</string>
@@ -60,12 +54,10 @@
     <string name="mp_error_lost">Verbindung zum Gegner verloren</string>
 
     <!-- Errors -->
-    <string name="update_error_offline">Keine Internetverbindung</string>
     <string name="update_error_host">Server nicht erreichbar</string>
     <string name="update_error_timeout">Zeitüberschreitung beim Laden</string>
     <string name="update_error_generic">Update-Prüfung fehlgeschlagen</string>
     <string name="update_error_sha256">Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)</string>
-    <string name="update_error_download">Download fehlgeschlagen</string>
 
     <!-- Einstellungen (Hausregeln) -->
     <string name="settings_title">Hausregeln</string>
@@ -92,18 +84,9 @@
     <string name="settings_layout_zones">Zonen</string>
     <string name="settings_layout_extra">Extra</string>
 
-    <!-- Zonen-Layout (Platzhalter-Beschriftungen) -->
-    <string name="zone_computer">Computer</string>
-    <string name="zone_aces">Ass-Stapel</string>
-    <string name="zone_player">Spieler</string>
-    <string name="zone_actions">Aktionen</string>
-
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>
     <string name="zone_turn_player">Du bist am Zug</string>
     <string name="zone_turn_computer">Computer ist am Zug</string>
     <string name="zone_turn_opponent">Gegner ist am Zug</string>
-    <string name="zone_menu_new_game">Neues Spiel</string>
-    <string name="zone_menu_reset">Zum Menü</string>
-    <string name="zone_undo_desc">Zug rückgängig machen</string>
 </resources>

@@ -20,8 +20,10 @@ import android.widget.TextView
 class SplashActivity : Activity() {
 
     companion object {
-        private const val SPLASH_DURATION_MS = 1500L
-        private const val FADE_DURATION_MS = 600L
+        // Kurze, rein visuelle Begrüßung ohne Ladevorgang (Issue #16): Der
+        // Splash wartet auf nichts, daher darf er den Nutzer nicht aufhalten.
+        private const val SPLASH_DURATION_MS = 500L
+        private const val FADE_DURATION_MS = 300L
         private val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
     }
 

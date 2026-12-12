@@ -567,7 +567,7 @@ class GameTest {
     }
 
     @Test
-    fun testTapHand_FlipWaste_IsNotUndoable() {
+    fun testTapHand_FlipWaste_IsUndoable() {
         game.newGame()
         game.currentPlayer = 0
         game.hands[0].cards.clear()
@@ -575,8 +575,13 @@ class GameTest {
 
         game.tapHand(game.hands[0])
 
-        // Das Wenden ist eine freie Aktion und landet nicht in der Zug-Historie
+        // Das Wenden ist eine freie Aktion (kein eigener Zug), seit Issue #14
+        // aber rückgängig machbar: kein stilles Fehlschlagen von undo()
         assertEquals(0, game.getMoveCount())
+        assertTrue(game.canUndo())
+        assertTrue(game.undo())
+        assertEquals(0, game.hands[0].cards.size)
+        assertEquals(1, game.wastes[0].cards.size)
         assertFalse(game.canUndo())
     }
 
@@ -1004,6 +1009,47 @@ class GameTest {
         assertTrue(game.isBlocked())
     }
 
+    @Test
+    fun testIsBlocked_SequenceMoveAvailable_NotBlocked() {
+        // Issue #9: Mit aktiver Hausregel "Kartenfolgen verschieben" darf eine
+        // Blockade nicht gewertet werden, solange ein legaler Folgenzug existiert.
+        game.rules = GameRules(sequenceMovesEnabled = true)
+        game.allPiles.forEach { it.cards.clear() }
+
+        // Gueltige Folge (Kreuz 7, Herz 6, Pik 5) in Tableau 0:
+        // Keine einzelne Karte davon hat ein Ziel (Pik 5 braucht rote 6,
+        // Kreuz 7 ist nicht oberste Karte).
+        game.tableau[0].cards.add(createCard(Suit.KREUZ, 7))
+        game.tableau[0].cards.add(createCard(Suit.HERZ, 6))
+        game.tableau[0].cards.add(createCard(Suit.PIK, 5))
+        // Karo 8 in Tableau 1 nimmt die Folge als Ganzes auf (schwarz 7 auf rot 8),
+        // aber keine einzelne Karte (Pik 5 passt nicht, Karo 8 hat kein Ziel).
+        game.tableau[1].cards.add(createCard(Suit.KARO, 8))
+        // Uebrige Tableaus blockieren: gleiche Farbe und Rang, keine Ziele.
+        for (i in 2..7) {
+            game.tableau[i].cards.add(createCard(Suit.HERZ, 12))
+        }
+
+        assertTrue(game.canMoveSequence(game.tableau[0], 0, game.tableau[1]))
+        assertFalse(game.isBlocked()) // Folgenzug existiert -> keine Blockade
+    }
+
+    @Test
+    fun testIsBlocked_SameBoardBlockedWithoutSequenceRule() {
+        // Dieselbe Situation, Hausregel deaktiviert: nur dann ist es eine Blockade.
+        game.rules = GameRules(sequenceMovesEnabled = false)
+        game.allPiles.forEach { it.cards.clear() }
+        game.tableau[0].cards.add(createCard(Suit.KREUZ, 7))
+        game.tableau[0].cards.add(createCard(Suit.HERZ, 6))
+        game.tableau[0].cards.add(createCard(Suit.PIK, 5))
+        game.tableau[1].cards.add(createCard(Suit.KARO, 8))
+        for (i in 2..7) {
+            game.tableau[i].cards.add(createCard(Suit.HERZ, 12))
+        }
+
+        assertTrue(game.isBlocked())
+    }
+
     // ========== TESTS FÃœR ZUGPRIORISIERUNG (Dreizehner â†’ Ass-Stapel â†’ Tableau â†’ Waste) ==========
 
     /** Leert das Brett nach newGame() und setzt deterministische Karten fÃ¼r Spieler 0. */
@@ -1181,6 +1227,27 @@ class GameTest {
         assertTrue(game.canMove(game.hands[0], game.wastes[0]))
         assertTrue(game.move(game.hands[0], game.wastes[0]))
         assertEquals(1, game.wastes[0].cards.size)
+    }
+
+    // ========== TESTS FÜR hasMandatoryMove() (Issue #16) ==========
+
+    @Test
+    fun testHasMandatoryMove_KingOnQueenFoundation_ReturnsTrue() {
+        setupPriorityBoard()
+        val queen = Card(Suit.KREUZ, 12, 0, true)
+        val king = Card(Suit.KREUZ, 13, 0, true)
+        game.foundations[0].cards.add(queen)
+        game.tableau[0].cards.add(king)
+        // König auf Dame im Ass-Stapel bleibt ein Pflichtzug, auch nachdem die
+        // hartkodierte Duplikat-Prüfung entfernt wurde (jetzt über canMove)
+        assertTrue(game.hasMandatoryMove())
+    }
+
+    @Test
+    fun testHasMandatoryMove_NoMovesAvailable_ReturnsFalse() {
+        setupPriorityBoard()
+        // Leeres Brett: keine Quelle, kein Ziel – kein Pflichtzug
+        assertFalse(game.hasMandatoryMove())
     }
 
     // ========== TESTS FÜR SERIALISIERUNG (onSaveInstanceState) ==========
@@ -1408,5 +1475,146 @@ class GameTest {
         assertTrue(target.canUndo())
         assertTrue(target.undo())
         assertEquals(before, snapshot(target))
+    }
+
+    // ========== TESTS FÜR undo() NACH tapHand() (Issue #14) ==========
+
+    @Test
+    fun testUndo_AfterWasteFlip_RevertsFlip() {
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        val bottom = Card(Suit.HERZ, 5, 0, true)
+        val top = Card(Suit.KREUZ, 7, 0, true)
+        game.wastes[0].cards.add(bottom)
+        game.wastes[0].cards.add(top)
+
+        game.tapHand(game.hands[0])
+        assertEquals(2, game.hands[0].cards.size)
+        assertEquals(0, game.wastes[0].cards.size)
+        assertTrue(game.canUndo())
+
+        assertTrue(game.undo())
+        // Urzustand wiederhergestellt: Karten in ursprünglicher Reihenfolge,
+        // wieder offen auf dem Waste, Spieler unverändert am Zug
+        assertEquals(0, game.hands[0].cards.size)
+        assertEquals(2, game.wastes[0].cards.size)
+        assertEquals(bottom, game.wastes[0].cards[0])
+        assertEquals(top, game.wastes[0].cards[1])
+        assertTrue(bottom.faceUp)
+        assertTrue(top.faceUp)
+        assertEquals(0, game.currentPlayer)
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testUndo_AfterWasteFlip_ThenRevertsEarlierMove() {
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+        val wasteCard = Card(Suit.KREUZ, 7, 0, true)
+        game.wastes[0].cards.add(wasteCard)
+
+        // Waste-Umdrehen: frueher schlug undo() hier stumm fehl, weil die
+        // Karte des letzten Zugs nicht mehr auf dem Waste lag
+        game.tapHand(game.hands[0])
+        assertTrue(game.canUndo())
+
+        // Erst das Umdrehen zuruecknehmen ...
+        assertTrue(game.undo())
+        assertEquals(wasteCard, game.wastes[0].top)
+        assertTrue(wasteCard.faceUp)
+        assertEquals(0, game.hands[0].cards.size)
+        // ... dann den aelteren Zug
+        assertTrue(game.undo())
+        assertEquals(ace, game.hands[0].top)
+        assertEquals(0, game.foundations[0].cards.size)
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testUndo_AfterPass_ReturnsTurnToPlayer() {
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        game.wastes[0].cards.clear()
+
+        game.tapHand(game.hands[0])
+        // Passen: Zug abgegeben
+        assertEquals(1, game.currentPlayer)
+        assertTrue(game.canUndo())
+
+        assertTrue(game.undo())
+        assertEquals(0, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertFalse(game.stoppHint)
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testUndo_AfterPass_KeepsStoppClaim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        // Spieler 0 beendet den Zug, obwohl ein Pflichtzug (Ass auf leeren
+        // Ass-Stapel) moeglich waere: Stopp-Anspruch gegen Spieler 0
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        val king = Card(Suit.HERZ, 13, 0, true)
+        game.hands[0].cards.add(king)
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(0, game.stoppClaimableFor)
+
+        // Spieler 1 passt (leere Hand, leerer Waste)
+        assertEquals(1, game.currentPlayer)
+        game.tapHand(game.hands[1])
+        assertEquals(0, game.currentPlayer)
+
+        // undo() des Passens muss den Stopp-Anspruch wiederherstellen
+        assertTrue(game.undo())
+        assertEquals(1, game.currentPlayer)
+        assertEquals(0, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testUndo_AfterReveal_CoversHandCardAgain() {
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        val hidden = Card(Suit.HERZ, 9, 0, false)
+        game.hands[0].cards.add(hidden)
+
+        game.tapHand(game.hands[0])
+        assertTrue(game.hands[0].top!!.faceUp)
+        assertTrue(game.canUndo())
+
+        assertTrue(game.undo())
+        // Aufgedeckte Karte ist wieder verdeckt, kein halber Zustand
+        assertFalse(hidden.faceUp)
+        assertEquals(hidden, game.hands[0].top)
+        assertEquals(0, game.currentPlayer)
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testUndo_AfterReveal_ThenRevertsEarlierMove() {
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        val hidden = Card(Suit.KARO, 3, 0, false)
+        game.hands[0].cards.add(hidden)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+
+        // Handkarte aufdecken und zuruecknehmen: frueher blieb die Karte
+        // offen, obwohl der aeltere Zug rueckgaengig gemacht wurde
+        game.tapHand(game.hands[0])
+        assertTrue(hidden.faceUp)
+
+        assertTrue(game.undo())
+        assertFalse(hidden.faceUp)
+        // Der aeltere Zug ist noch in der Historie
+        assertTrue(game.canUndo())
+        assertTrue(game.undo())
+        assertEquals(ace, game.hands[0].top)
+        assertEquals(0, game.foundations[0].cards.size)
+        assertFalse(game.canUndo())
     }
 }

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="com.example.streitpatience">
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- App-Name -->
     <application
@@ -28,10 +27,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Main Activity - Hoch- und Querformat -->
+        <!-- Main Activity - HOCHFORMAT (AGENTS.md-Vorgabe, Issue #16) -->
         <activity
             android:name=".MainActivity"
             android:exported="false"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden">
         </activity>
 

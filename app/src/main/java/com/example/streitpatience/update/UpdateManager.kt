@@ -83,7 +83,10 @@ class UpdateManager(
             _state.value = UiState.Checking
             try {
                 if (!isOnline()) {
-                    _state.value = UiState.Error(context.getString(R.string.update_error_offline))
+                    // Offline ist beim App-Start kein Fehler: still loggen und ohne
+                    // zwingenden Fehlerdialog zum Idle-Zustand zurückkehren (Issue #15)
+                    Log.i(TAG, "Keine Internetverbindung - Update-Prüfung übersprungen")
+                    _state.value = UiState.Idle
                     return@launch
                 }
                 val json = fetchVersionJson()
@@ -272,28 +275,33 @@ class UpdateManager(
                 val current = _state.value
                 if (current !is UiState.Downloading) break
                 val query = DownloadManager.Query().setFilterById(downloadId)
-                dm.query(query).use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val status = cursor.getInt(
-                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                        )
-                        if (status == DownloadManager.STATUS_PENDING ||
-                            status == DownloadManager.STATUS_RUNNING ||
-                            status == DownloadManager.STATUS_PAUSED
-                        ) {
-                            val total = cursor.getLong(
-                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                // ContentResolver-Query gehört nicht auf den Main-Thread (Issue #15)
+                val progress = withContext(Dispatchers.IO) {
+                    dm.query(query).use { cursor ->
+                        var result: Int? = null
+                        if (cursor.moveToFirst()) {
+                            val status = cursor.getInt(
+                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
                             )
-                            val done = cursor.getLong(
-                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                            )
-                            val progress = if (total > 0) {
-                                (done * 100 / total).toInt().coerceIn(0, 100)
-                            } else 0
-                            _state.value = UiState.Downloading(current.info, progress)
+                            if (status == DownloadManager.STATUS_PENDING ||
+                                status == DownloadManager.STATUS_RUNNING ||
+                                status == DownloadManager.STATUS_PAUSED
+                            ) {
+                                val total = cursor.getLong(
+                                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                                )
+                                val done = cursor.getLong(
+                                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                                )
+                                result = if (total > 0) {
+                                    (done * 100 / total).toInt().coerceIn(0, 100)
+                                } else 0
+                            }
                         }
+                        result
                     }
                 }
+                progress?.let { _state.value = UiState.Downloading(current.info, it) }
                 delay(500)
             }
         }
@@ -345,7 +353,7 @@ class UpdateManager(
         } else {
             Log.e(TAG, "SHA256 stimmt nicht: erwartet ${info.sha256}, erhalten $actual")
             file.delete()
-            _state.value = UiState.Error("Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)")
+            _state.value = UiState.Error(context.getString(R.string.update_error_sha256))
         }
     }
 
