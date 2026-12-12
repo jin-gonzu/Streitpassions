@@ -102,21 +102,29 @@ class MainActivity : Activity() {
         }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
+        // End-Screen (Issue #4): Punktestand-Zeilen und Menü-Rückkehr in beiden Layouts
+        gameView.endScreenScores = ::endScreenScoreSummary
+        gameView.onEndToMenu = { showStartMenu() }
+        zonesGameView.endScreenScores = ::endScreenScoreSummary
+        zonesGameView.onEndToMenu = { showStartMenu() }
 
         // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
         loadScores()
         loadPlayerNames()
         layoutMode = LayoutSettings(this).load()
-        // Gespeicherten Spielstand wiederherstellen (falls eine Partie läuft)
-        val gameRestored = loadSavedGame()
 
-        // Button, um während einer Partie ins Startmenü zurückzukehren
+        // MenuButton und Startmenü vorab initialisieren, da loadSavedGame() diese (via updateMenuButtonVisibility, vsAiToggle etc.) benötigt
         menuButton = Button(this).apply {
             text = getString(R.string.menu_button)
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.argb(140, 0, 0, 0))
             setOnClickListener { showStartMenu() }
         }
+
+        val startMenuView = buildStartMenu()
+
+        // Gespeicherten Spielstand wiederherstellen (falls eine Partie läuft)
+        val gameRestored = loadSavedGame()
 
         val root = FrameLayout(this).apply {
             fitsSystemWindows = true
@@ -144,7 +152,7 @@ class MainActivity : Activity() {
                 ).apply { setMargins(0, 16, 16, 0) }
             )
             addView(
-                buildStartMenu(),
+                startMenuView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -339,6 +347,7 @@ class MainActivity : Activity() {
         savePlayerNames(vsAi)
         gameView.game.vsAi = vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
+        zonesGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         startMenu.visibility = View.GONE
         updateMenuButtonVisibility()
@@ -371,6 +380,34 @@ class MainActivity : Activity() {
     private fun recordResult(winner: Int?) {
         scoreStore.recordGame(playerRed, playerBlack, winner)
         saveScores()
+    }
+
+    /**
+     * Punktestand beider Spieler als Zeilen für den End-Screen (Issue #4).
+     * Ist die Partie auf dem Bildschirm gerade beendet (Ergebnis noch nicht
+     * gespeichert), wird es vorbeugend mitgezählt. Null, wenn noch keine
+     * Partie gespielt wurde.
+     */
+    private fun endScreenScoreSummary(): String? {
+        val g = gameView.game
+        val pending = g.isGameOver()
+        val winner = g.winner
+        fun statsFor(name: String, index: Int): ScoreStore.PlayerStats {
+            val stats = scoreStore.statsFor(name)
+            if (!pending) return stats
+            return when {
+                winner == index -> stats.copy(wins = stats.wins + 1)
+                winner == null -> stats.copy(draws = stats.draws + 1)
+                else -> stats.copy(losses = stats.losses + 1)
+            }
+        }
+        val red = statsFor(playerRed, 0)
+        val black = statsFor(playerBlack, 1)
+        if (red.games == 0 && black.games == 0) return null
+        return listOf(
+            getString(R.string.menu_score_format, red.name, red.wins, red.losses, red.draws),
+            getString(R.string.menu_score_format, black.name, black.wins, black.losses, black.draws)
+        ).joinToString("\n")
     }
 
     private fun prefs() = getPreferences(Context.MODE_PRIVATE)
@@ -427,6 +464,7 @@ class MainActivity : Activity() {
         updateMenuButtonVisibility()
         if (vsAiToggle.isChecked != g.vsAi) vsAiToggle.isChecked = g.vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
+        zonesGameView.setPlayerNames(playerRed, playerBlack)
         gameView.invalidate()
         zonesGameView.invalidate()
         return true
@@ -672,6 +710,7 @@ class MainActivity : Activity() {
         playerRed = savedInstanceState.getString(KEY_NAME_RED) ?: ScoreStore.DEFAULT_RED
         playerBlack = savedInstanceState.getString(KEY_NAME_BLACK) ?: ScoreStore.DEFAULT_BLACK
         gameView.setPlayerNames(playerRed, playerBlack)
+        zonesGameView.setPlayerNames(playerRed, playerBlack)
         nameRedInput.setText(playerRed)
         nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)

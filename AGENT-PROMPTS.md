@@ -207,11 +207,62 @@ Modell-Empfehlung: GLM 5.3 Hoch
 
 ---
 
+## 🐛 GITHUB ISSUES – Startprompts
+
+**Prompt: Issue #1 – Handkarte größer anzeigen**
+```
+Bearbeite GitHub Issue #1: "wenn der user eine Karte in der Hand hat, muss sie größer werden".
+Implementiere in GameView.kt und ZonesGameView.kt:
+- Die oberste aufgedeckte Handkarte des aktuellen Spielers soll vergrößert dargestellt werden
+- Entweder als festes Detail-Overlay am unteren Bildschirmrand oder per Tipp auf die Handkarte
+- Optional: Einstellung in SettingsActivity, ob die Vergrößerung per Tipp oder automatisch erfolgen soll
+- Stelle sicher, dass beide Layouts (Klassisch + Zonen) das Feature unterstützen
+Modell-Empfehlung: GLM 5.3 Hoch
+```
+
+**Prompt: Issue #2 – Settings-Checkboxen umschaltbar machen**
+```
+Bearbeite GitHub Issue #2: "Man kann die checkboxen nicht beliebig umschalten".
+In SettingsActivity.kt:
+- Prüfe, warum Switches/RadioButtons nicht frei umgeschaltet werden können
+- RadioButtons in einer RadioGroup können standardmäßig nicht abgewählt werden – falls das gewünscht ist, prüfe ob das Verhalten korrigiert werden muss oder ob es an fehlenden Listenern liegt
+- Stelle sicher, dass alle Einstellungen (Stopp, Priorität, Handkarte, Sequenz, Layout) beim Speichern korrekt übernommen werden
+Modell-Empfehlung: GLM 5.3 Niedrig
+```
+
+**Prompt: Issue #3 – 35er-Stapel umdrehen ohne Zugwechsel**
+```
+Bearbeite GitHub Issue #3: "Das umdrehen [des 35er-Stapels] ist kein eigener Zug, wird aktuell als Zug betrachtet".
+In Game.kt, Methode tapHand():
+- Wenn die Hand leer ist und die Waste nicht, wird aktuell die Waste zurück auf die Hand gelegt UND der Zug beendet (currentPlayer wechselt)
+- Das Umdrehen soll KEIN eigener Zug sein: currentPlayer darf sich NICHT ändern, kein stoppClaimableFor setzen
+- Prüfe auch isBlocked() und checkWinner(), ob sie das Umdrehen korrekt behandeln
+- Füge Unit-Tests hinzu, die prüfen, dass tapHand() beim Umdrehen den currentPlayer nicht wechselt
+Modell-Empfehlung: GLM 5.3 Hoch
+```
+
+**Prompt: Issue #4 – End-Screen nach Spielende**
+```
+Bearbeite GitHub Issue #4: "Am Ende des spiels [muss noch was passieren]".
+Implementiere einen End-Screen, der bei Spielende (winner != null oder isDraw) angezeigt wird:
+- In GameView.kt und ZonesGameView.kt: Statt nur Text-Overlay einen richtigen Dialog/Screen mit Ergebnis (Gewinner/Verlierer/Unentschieden), Spielstatistik (Züge, Dauer) und Buttons (Neues Spiel, Zum Menü)
+- MainActivity.kt: onGameEnd-Callback erweitern um Statistik-Anzeige
+- strings.xml: Neue Strings für End-Screen
+- Stelle sicher, dass der End-Screen in beiden Layouts (Klassisch + Zonen) konsistent ist
+Modell-Empfehlung: GLM 5.3 Hoch
+```
+
+---
+
 ## 📊 Zusammenfassung offener Code-Aufgaben
 
 | Priorität | Aufgabe | Modell | Grund |
 |-----------|---------|--------|-------|
 | 🟡 MITTEL | Zweites Layout – alle 13 Punkte | GLM 5.3 Hoch | Feature-Arbeit über mehrere Dateien (neue Layout-View, GameView/MainActivity, SharedPreferences, Ressourcen) mit Architektur-Entscheidungen (Umschaltmechanismus) |
+| 🐛 Issue #1 | Handkarte größer anzeigen | GLM 5.3 Hoch | UI-Feature über GameView.kt + ZonesGameView.kt mit neuem Overlay-Verhalten |
+| 🐛 Issue #2 | Settings-Checkboxen umschaltbar | GLM 5.3 Niedrig | Ein-Datei-Änderung in SettingsActivity.kt, klar umrissen |
+| 🐛 Issue #3 | 35er-Stapel umdrehen ohne Zug | GLM 5.3 Hoch | Game-Logik in Game.kt mit Zugfluss-/Blockade-Auswirkungen |
+| 🐛 Issue #4 | End-Screen nach Spielende | GLM 5.3 Hoch | Feature über beide Views + MainActivity + Ressourcen |
 
 > Manuelle Aufgaben ohne Code-Agent: GitHub Secrets, Keystore generieren, App-Icon ersetzen, Eigene Kartengrafiken & Sounds
 

@@ -1,0 +1,156 @@
+package com.example.streitpatience
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import java.util.Locale
+import kotlin.math.max
+
+/**
+ * End-Screen-Overlay (Issue #4): Ergebnis, Statistik (Züge, Spieldauer,
+ * Punktestand) und die Buttons "Neues Spiel" und "Zum Menü" über dem
+ * Spielfeld. Wird von GameView und ZonesGameView identisch verwendet,
+ * damit der End-Screen in beiden Layouts konsistent aussieht.
+ *
+ * Die Button-Rechtecke ([newGameRect], [menuRect]) werden beim Zeichnen
+ * aktualisiert und stehen den Views für Touch-Tests bereit.
+ */
+class EndScreen(private val context: Context) {
+
+    /** Touch-Fläche des Buttons "Neues Spiel" (nach dem letzten draw gültig). */
+    val newGameRect = RectF()
+
+    /** Touch-Fläche des Buttons "Zum Menü" (nach dem letzten draw gültig). */
+    val menuRect = RectF()
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Zeichnet das Overlay über die ganze View-Fläche.
+     * [winner] 0/1 bei Sieg (null = Unentschieden), [winnerName] Anzeigename
+     * des Gewinners, [moves] Zugzahl, [durationSec] Spieldauer in Sekunden,
+     * [scores] optionale Punktestand-Zeilen (durch Zeilenumbrüche getrennt).
+     */
+    fun draw(
+        canvas: Canvas,
+        winner: Int?,
+        winnerName: String,
+        moves: Int,
+        durationSec: Long,
+        scores: String?
+    ) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val density = context.resources.displayMetrics.density
+
+        // Abdunkelung über dem Spielfeld
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(170, 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, paint)
+
+        val title = context.getString(R.string.end_title)
+        val result = if (winner == null) context.getString(R.string.end_draw)
+        else context.getString(R.string.end_wins, winnerName)
+        // Lesbare Gewinner-Farben auf dem dunklen Panel
+        val resultColor = if (winner == 0) Color.rgb(255, 120, 110)
+        else Color.rgb(210, 210, 210)
+        val movesText = context.getString(R.string.end_moves, moves)
+        val durationText =
+            context.getString(R.string.end_duration, formatDuration(durationSec))
+        val scoreLines = scores?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }
+            ?: emptyList()
+
+        // Panel-Höhe aus dem Inhalt ableiten, damit nichts abgeschnitten wird
+        val titleSize = h * 0.032f
+        val resultSize = h * 0.042f
+        val lineSize = h * 0.026f
+        val btnTextSize = h * 0.028f
+        val btnH = max(48f * density, btnTextSize * 2.2f)
+        val gap = h * 0.014f
+        val pad = h * 0.030f
+
+        val panelW = minOf(w * 0.88f, 460f * density)
+        val panelH = pad + titleSize * 1.4f + gap + resultSize * 1.5f + gap +
+            lineSize * 1.4f * (2 + scoreLines.size) + gap + btnH + pad
+        val left = (w - panelW) / 2f
+        val top = (h - panelH) / 2f
+        val panel = RectF(left, top, left + panelW, top + panelH)
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(245, 24, 92, 60)
+        canvas.drawRoundRect(panel, 16f, 16f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(200, 255, 255, 255)
+        canvas.drawRoundRect(panel, 16f, 16f, paint)
+
+        val cx = w / 2f
+        var y = top + pad
+        y = drawTextLine(canvas, title, cx, y, titleSize, Color.WHITE, bold = true)
+        y += gap
+        y = drawTextLine(canvas, result, cx, y, resultSize, resultColor, bold = true)
+        y += gap
+        y = drawTextLine(canvas, movesText, cx, y, lineSize, Color.WHITE)
+        y = drawTextLine(canvas, durationText, cx, y, lineSize, Color.WHITE)
+        for (line in scoreLines) {
+            y = drawTextLine(canvas, line, cx, y, lineSize, Color.WHITE)
+        }
+
+        // Buttons unten im Panel: "Neues Spiel" (hervorgehoben), "Zum Menü"
+        val btnGap = 12f * density
+        val btnW = (panelW - pad * 2 - btnGap) / 2f
+        val btnTop = panel.bottom - pad - btnH
+        newGameRect.set(left + pad, btnTop, left + pad + btnW, btnTop + btnH)
+        menuRect.set(newGameRect.right + btnGap, btnTop, newGameRect.right + btnGap + btnW, btnTop + btnH)
+        drawButton(canvas, newGameRect, context.getString(R.string.end_new_game), accent = true)
+        drawButton(canvas, menuRect, context.getString(R.string.end_to_menu), accent = false)
+    }
+
+    /** Zeichnet eine Textzeile ab [topY] und gibt die nächste Zeilen-Oberkante zurück. */
+    private fun drawTextLine(
+        canvas: Canvas,
+        text: String,
+        cx: Float,
+        topY: Float,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ): Float {
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size
+        paint.isFakeBoldText = bold
+        paint.color = color
+        canvas.drawText(text, cx, topY + size, paint)
+        paint.isFakeBoldText = false
+        return topY + size * 1.4f
+    }
+
+    /** Zeichnet einen Button; hervorgehobene Variante mit heller Füllung. */
+    private fun drawButton(canvas: Canvas, rect: RectF, label: String, accent: Boolean) {
+        paint.style = Paint.Style.FILL
+        paint.color = if (accent) Color.argb(235, 245, 245, 245) else Color.argb(60, 255, 255, 255)
+        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(200, 255, 255, 255)
+        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = rect.height() * 0.42f
+        paint.color = if (accent) Color.rgb(24, 92, 60) else Color.WHITE
+        val baseline = rect.centerY() - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(label, rect.centerX(), baseline, paint)
+    }
+
+    companion object {
+        /** Spieldauer als m:ss – reine Funktion, damit sie in Unit-Tests prüfbar ist. */
+        fun formatDuration(totalSec: Long): String {
+            val s = totalSec.coerceAtLeast(0L)
+            return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+        }
+    }
+}

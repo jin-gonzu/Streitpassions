@@ -7,10 +7,19 @@
     <!-- Game -->
     <string name="game_rot_turn">Rot ist am Zug</string>
     <string name="game_schwarz_turn">Schwarz ist am Zug</string>
-    <string name="game_rot_wins">Rot gewinnt! Tippen für neues Spiel</string>
-    <string name="game_schwarz_wins">Schwarz gewinnt! Tippen für neues Spiel</string>
-    <string name="game_draw">Unentschieden! Tippen für neues Spiel</string>
+    <string name="game_rot_wins">Rot gewinnt!</string>
+    <string name="game_schwarz_wins">Schwarz gewinnt!</string>
+    <string name="game_draw">Unentschieden!</string>
     <string name="undo_label">Rückgängig</string>
+
+    <!-- End-Screen (Issue #4) -->
+    <string name="end_title">Spiel beendet</string>
+    <string name="end_new_game">Neues Spiel</string>
+    <string name="end_to_menu">Zum Menü</string>
+    <string name="end_draw">Unentschieden!</string>
+    <string name="end_wins">%s gewinnt!</string>
+    <string name="end_moves">Züge: %d</string>
+    <string name="end_duration">Dauer: %s</string>
     
     <!-- Update -->
     <string name="update_checking">Prüfe auf Updates...</string>
@@ -69,6 +78,9 @@
     <string name="settings_hand_title">Handkarten-Regel</string>
     <string name="settings_hand_free">Aufgedeckte Karte darf liegen bleiben</string>
     <string name="settings_hand_must_play">Sofort spielen, wenn möglich – sonst auf die eigene Ablage</string>
+    <string name="settings_zoom_title">Handkarte vergrößern</string>
+    <string name="settings_zoom_auto">Automatisch – aufgedeckte Handkarte wird groß angezeigt</string>
+    <string name="settings_zoom_tap">Per Tipp – Tippen auf die aufgedeckte Handkarte vergrößert sie</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
     <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
     <string name="settings_save">Speichern</string>

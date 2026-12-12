@@ -100,6 +100,14 @@ class Game : Parcelable {
     var isDraw: Boolean = false
         internal set
 
+    /** Startzeitpunkt der Partie (System.currentTimeMillis) – Statistik im End-Screen (Issue #4). */
+    var startedAtMs: Long = System.currentTimeMillis()
+        internal set
+
+    /** Zeitpunkt des Spielendes (0, solange die Partie läuft) – friert die Dauer-Anzeige ein. */
+    var endedAtMs: Long = 0L
+        internal set
+
     /**
      * Spieler, der beim Beenden seines Zuges einen Pflichtzug (Karte auf den
      * Ass-Stapel) übersehen hat. Dessen Gegner darf solange "Stopp!" rufen,
@@ -127,6 +135,7 @@ class Game : Parcelable {
         allPiles.forEach { it.cards.clear() }
         moveHistory.clear()
         resetGameState()
+        startedAtMs = System.currentTimeMillis()
         stoppClaimableFor = null
         stoppHint = false
         for (p in 0..1) {
@@ -346,7 +355,12 @@ class Game : Parcelable {
         return true
     }
 
-    /** Antippen des eigenen Handstapels: Karte aufdecken oder Ablage wenden. */
+    /**
+     * Antippen des eigenen Handstapels: Karte aufdecken oder Ablage wenden.
+     * Das Wenden der Ablage (Hand leer, Waste nicht leer) ist eine freie
+     * Aktion ohne Zugwechsel; nur bei leerer Hand UND leerer Ablage wird der
+     * Zug abgegeben.
+     */
     fun tapHand(pile: Pile) {
         if (winner != null || pile !== hands[currentPlayer]) return
         val waste = wastes[currentPlayer]
@@ -362,11 +376,12 @@ class Game : Parcelable {
             pile.cards.addAll(waste.cards.asReversed())
             pile.cards.forEach { it.faceUp = false }
             waste.cards.clear()
-            // Ablage wenden beendet den Zug (sonst Endlosschleife, s. isBlocked)
-            stoppHint = false
-            stoppClaimableFor =
-                if (rules.stoppRuleEnabled && hasFoundationMove(currentPlayer)) currentPlayer else null
-            currentPlayer = 1 - currentPlayer
+            // Das Wenden der Ablage ist eine freie Aktion und kein eigener Zug
+            // (Issue #3): Der Spieler bleibt am Zug, es entsteht kein
+            // Stopp-Anspruch und kein Eintrag in der Zug-Historie (ebenso
+            // wenig wie beim Aufdecken einer Handkarte). Keine Endlosschleife:
+            // Nach dem Wenden kann der Spieler Karten aufdecken bzw. ablegen
+            // (isBlocked berücksichtigt das Wenden als mögliche Aktion).
         } else {
             pile.top?.faceUp = true
         }
@@ -377,10 +392,12 @@ class Game : Parcelable {
         if (hands[p].top == null && wastes[p].top == null && reserves[p].top == null) {
             winner = p
             isDraw = false
+            endedAtMs = System.currentTimeMillis()
         } else if (isBlocked()) {
             // Wenn das Spiel blockiert ist, ist es unentschieden
             winner = null
             isDraw = true
+            endedAtMs = System.currentTimeMillis()
         } else {
             isDraw = false
         }
@@ -606,6 +623,7 @@ class Game : Parcelable {
         currentPlayer = lastMove.previousCurrentPlayer
         winner = null
         isDraw = false
+        endedAtMs = 0L
         stoppClaimableFor = null
         stoppHint = false
 
@@ -653,11 +671,21 @@ class Game : Parcelable {
     fun isGameOver(): Boolean = winner != null || isDraw
 
     /**
+     * Vergangene Spielzeit in Sekunden; nach Partieende eingefroren
+     * (End-Screen-Statistik, Issue #4).
+     */
+    fun elapsedSeconds(nowMs: Long = System.currentTimeMillis()): Long {
+        val end = if (endedAtMs > 0L) endedAtMs else nowMs
+        return ((end - startedAtMs) / 1000L).coerceAtLeast(0L)
+    }
+
+    /**
      * Setzt das Spiel zurück (für neue Spiele).
      */
     fun resetGameState() {
         winner = null
         isDraw = false
+        endedAtMs = 0L
     }
 
     /**
@@ -719,6 +747,8 @@ class Game : Parcelable {
         root.put("vsAi", vsAi)
         root.put("stoppClaimableFor", stoppClaimableFor ?: JSONObject.NULL)
         root.put("stoppHint", stoppHint)
+        root.put("startedAtMs", startedAtMs)
+        root.put("endedAtMs", endedAtMs)
         root.put("hands", pilesToJson(hands))
         root.put("wastes", pilesToJson(wastes))
         root.put("reserves", pilesToJson(reserves))
@@ -740,6 +770,8 @@ class Game : Parcelable {
         vsAi = root.optBoolean("vsAi", false)
         stoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor")
         stoppHint = root.optBoolean("stoppHint", false)
+        startedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
+        endedAtMs = root.optLong("endedAtMs", 0L)
         restorePiles(hands, root.getJSONArray("hands"))
         restorePiles(wastes, root.getJSONArray("wastes"))
         restorePiles(reserves, root.getJSONArray("reserves"))
@@ -790,6 +822,8 @@ class Game : Parcelable {
         dest.writeInt(stoppClaimableFor ?: -1)
         dest.writeInt(if (stoppHint) 1 else 0)
         dest.writeInt(if (vsAi) 1 else 0)
+        dest.writeLong(startedAtMs)
+        dest.writeLong(endedAtMs)
         // Stapel in fester Reihenfolge von allPiles (Hände, Wastes, Reserven, Tableau, Fundamente)
         dest.writeTypedList(allPiles)
         // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
@@ -823,6 +857,8 @@ class Game : Parcelable {
         stoppClaimableFor = src.readInt().takeIf { it >= 0 }
         stoppHint = src.readInt() == 1
         vsAi = src.readInt() == 1
+        startedAtMs = src.readLong()
+        endedAtMs = src.readLong()
         val saved = ArrayList<Pile>()
         src.readTypedList(saved, Pile.CREATOR)
         require(saved.size == allPiles.size) {
@@ -868,6 +904,8 @@ class Game : Parcelable {
         stoppClaimableFor = other.stoppClaimableFor
         stoppHint = other.stoppHint
         vsAi = other.vsAi
+        startedAtMs = other.startedAtMs
+        endedAtMs = other.endedAtMs
         allPiles.forEachIndexed { i, pile ->
             pile.cards.clear()
             pile.cards.addAll(other.allPiles[i].cards)

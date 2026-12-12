@@ -81,6 +81,21 @@ class ZonesGameView(context: Context) : View(context) {
     private var downOnUndo = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
+    // ========== Vergrößerte Handkarte (Issue #1) ==========
+
+    /** Einstellungen (Anzeige-Modus der vergrößerten Handkarte). */
+    private val settings = GameSettings(context)
+
+    /** Im Modus TAP: Der Spieler hat die Vergrößerung per Tipp eingeschaltet. */
+    private var handZoomedByTap = false
+
+    /** Der laufende Drag startete auf der vergrößerten Handkarte. */
+    private var downOnOverlay = false
+
+    /** Größe der gezogenen Karte: normal oder vergrößert (Griff auf der Handkarte). */
+    private var dragW = 0f
+    private var dragH = 0f
+
     /** Nur der lokale Spieler darf ziehen (Multiplayer/KI), wie in GameView. */
     var localPlayer: Int? = null
     /** Wird nach jedem lokalen Zug ausgeführt (Multiplayer-Sync) – von MainActivity gesetzt. */
@@ -91,6 +106,25 @@ class ZonesGameView(context: Context) : View(context) {
     var onRestartRequest: (() -> Unit)? = null
     /** Wird nach jedem lokalen Zug/Zugwechsel ausgeführt (z. B. KI starten) – von MainActivity gesetzt. */
     var onAfterAction: (() -> Unit)? = null
+
+    /** Anzeigenamen der Spieler (0 = Rot, 1 = Schwarz) für den End-Screen. */
+    private val playerNames = arrayOf("Rot", "Schwarz")
+
+    /** Liefert optionale Punktestand-Zeilen für den End-Screen – von MainActivity gesetzt. */
+    var endScreenScores: (() -> String?)? = null
+
+    /** Feuert, wenn im End-Screen "Zum Menü" gewählt wird – von MainActivity gesetzt. */
+    var onEndToMenu: (() -> Unit)? = null
+
+    /** End-Screen-Overlay bei Partieende (Issue #4). */
+    private val endScreen = EndScreen(context)
+
+    /** Setzt die Spielernamen für den End-Screen (wie GameView.setPlayerNames). */
+    fun setPlayerNames(nameRed: String, nameBlack: String) {
+        playerNames[0] = nameRed
+        playerNames[1] = nameBlack
+        invalidate()
+    }
 
     companion object {
         // Farben aus dem Design-Mockup
@@ -186,6 +220,18 @@ class ZonesGameView(context: Context) : View(context) {
         drawPlayerZone(canvas, player, u, v)
         drawActionsBar(canvas, actions, u, v)
 
+        // Vergrößerte Handkarte des Spielers am Zug (Issue #1): über den Zonen,
+        // unter dem Drag-Geist; sie bleibt der Anker zum Greifen und Spielen.
+        val overlayG = game
+        if (overlayG != null) {
+            val overlayRect = enlargedHandRect()
+            val overlayCard = overlayG.hands[overlayG.currentPlayer].top
+            if (overlayRect != null && overlayCard != null) {
+                drawZoneCard(canvas, overlayCard, overlayRect, highlighted = true, u,
+                    upsideDown = overlayG.currentPlayer == 1)
+            }
+        }
+
         // Gezogene Karte(n) als Geist oben aufzeichnen
         val from = dragFrom
         if (from != null && from.cards.isNotEmpty()) {
@@ -195,9 +241,52 @@ class ZonesGameView(context: Context) : View(context) {
                 if (idx >= from.cards.size) break
                 val r = RectF(
                     dragPos.x, dragPos.y + k * FAN_STEP * v,
-                    dragPos.x + CARD_W * u, dragPos.y + k * FAN_STEP * v + CARD_H * v
+                    dragPos.x + dragW, dragPos.y + k * FAN_STEP * v + dragH
                 )
                 drawZoneCard(canvas, from.cards[idx], r, highlighted = k == dragCount - 1, u, upsideDown = isComputerPile(from))
+            }
+        }
+
+        // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem
+        val endG = game
+        if (endG != null && (endG.isGameOver() || endG.isBlocked())) {
+            endScreen.draw(
+                canvas,
+                endG.winner,
+                endG.winner?.let { playerNames[it] } ?: "",
+                endG.getMoveCount(),
+                endG.elapsedSeconds(),
+                endScreenScores?.invoke()
+            )
+        }
+    }
+
+    /**
+     * Tap im End-Screen (Issue #4): "Neues Spiel" meldet das Ergebnis und startet
+     * die nächste Partie (Multiplayer: Der Host startet neu und sendet den Zustand,
+     * der Gast fordert den Neustart beim Host an). "Zum Menü" meldet das Ergebnis
+     * ebenfalls und öffnet das Startmenü.
+     */
+    private fun handleEndScreenTap(x: Float, y: Float) {
+        val g = game ?: return
+        fun inside(rect: RectF) =
+            rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)
+        when {
+            inside(endScreen.newGameRect) -> {
+                onGameEnd?.invoke(g.winner)
+                when (localPlayer) {
+                    null -> g.newGame()
+                    0 -> {
+                        g.newGame()
+                        onLocalAction?.invoke()
+                    }
+                    else -> onRestartRequest?.invoke()
+                }
+                onAfterAction?.invoke()
+            }
+            inside(endScreen.menuRect) -> {
+                onGameEnd?.invoke(g.winner)
+                onEndToMenu?.invoke()
             }
         }
     }
@@ -450,7 +539,13 @@ class ZonesGameView(context: Context) : View(context) {
             RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
             highlighted = false, u, upsideDown
         )
-        drawCardBack(canvas, rect, highlighted = true, u, upsideDown)
+        // Aufgedeckte oberste Karte sichtbar zeigen (Issue #1), sonst Rückseite
+        val topCard = visible.lastOrNull()
+        if (topCard != null && topCard.faceUp) {
+            drawZoneCard(canvas, topCard, rect, highlighted = true, u, upsideDown)
+        } else {
+            drawCardBack(canvas, rect, highlighted = true, u, upsideDown)
+        }
         drawCountBadge(canvas, pile.cards.size, rect, zoneColor, u, v, badgeAbove)
     }
 
@@ -670,6 +765,32 @@ class ZonesGameView(context: Context) : View(context) {
     }
 
     /**
+     * Rechteck der vergrößerten Handkarte (Talon) des Spielers am Zug (Issue #1),
+     * oder null, wenn sie gerade nicht angezeigt wird. Die Karte wächst vom
+     * Talon-Slot in Richtung Bildschirmmitte (Computer: nach unten, Spieler: nach
+     * oben) und bleibt dort greif- und spielbar.
+     */
+    private fun enlargedHandRect(): RectF? {
+        val g = game ?: return null
+        if (g.isGameOver() || g.isBlocked()) return null
+        val hand = g.hands[g.currentPlayer]
+        val top = hand.top ?: return null
+        if (dragFrom === hand) return null
+        if (!HandCardZoom.showEnlarged(
+                settings.loadHandCardZoomMode(), handZoomedByTap, top.faceUp)
+        ) return null
+        val base = baseRectOf(hand) ?: return null
+        val w = CARD_W * scaleU * HandCardZoom.SCALE
+        val h = CARD_H * scaleV * HandCardZoom.SCALE
+        val left = minOf(base.left, width - w)
+        return if (g.currentPlayer == 1) {
+            RectF(left, base.top, left + w, base.top + h)
+        } else {
+            RectF(left, base.bottom - h, left + w, base.bottom)
+        }
+    }
+
+    /**
      * Gesamtes belegtes Gebiet eines Stapels (inkl. Fächer-Überhang), für das
      * Drop-Hit-Testing: Bei gefächerten Reihen liegt die Mitte der abgelegten
      * Karte oft auf einer unteren Karte, nicht auf dem Basis-Rechteck.
@@ -725,36 +846,55 @@ class ZonesGameView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 touchStart.set(x, y)
                 moved = false
-                downOnBack = backRect.contains(x, y)
-                downOnSettings = !downOnBack && settingsRect.contains(x, y)
-                downOnUndo = !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
+                // End-Screen offen (Issue #4): HUD-Buttons und Zonen reagieren nicht
+                val gOver = game?.let { it.isGameOver() || it.isBlocked() } == true
+                downOnBack = !gOver && backRect.contains(x, y)
+                downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
+                downOnUndo = !gOver && !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
+                downOnOverlay = false
                 if (!downOnBack && !downOnSettings && !downOnUndo) {
                     val g = game
-                    if (g != null && inputAllowed() && !g.isBlocked() && g.winner == null) {
-                        // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
-                        val pile = g.allPiles.firstOrNull { p ->
-                            g.isSource(p) &&
-                                (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
-                                else baseRectOf(p)?.contains(x, y) == true)
-                        }
-                        if (pile != null) {
-                            val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
-                            else pile.cards.lastIndex
-                            val count = when {
-                                pile.type != PileType.TABLEAU -> 1
-                                !g.rules.sequenceMovesEnabled ->
-                                    if (index == pile.cards.lastIndex) 1 else 0
-                                g.isRun(pile, index) -> pile.cards.size - index
-                                index == pile.cards.lastIndex -> 1
-                                else -> 0
+                    if (g != null && !gOver && inputAllowed() && !g.isBlocked() && g.winner == null) {
+                        // Vergrößerte Handkarte zuerst prüfen: Sie liegt über der Zone
+                        // und bleibt direkt greif- und spielbar (Issue #1).
+                        val overlay = enlargedHandRect()
+                        val handPile = g.hands[g.currentPlayer]
+                        if (overlay != null && overlay.contains(x, y) && g.isSource(handPile)) {
+                            downOnOverlay = true
+                            grabOffset.set(x - overlay.left, y - overlay.top)
+                            dragPos.set(overlay.left, overlay.top)
+                            dragFrom = handPile
+                            dragCount = 1
+                            dragW = overlay.width()
+                            dragH = overlay.height()
+                        } else {
+                            // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
+                            val pile = g.allPiles.firstOrNull { p ->
+                                g.isSource(p) &&
+                                    (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
+                                    else baseRectOf(p)?.contains(x, y) == true)
                             }
-                            if (count > 0) {
-                                val rect = if (pile.type == PileType.TABLEAU) tableauCardRect(pile, index)!!
-                                else baseRectOf(pile)!!
-                                grabOffset.set(x - rect.left, y - rect.top)
-                                dragPos.set(rect.left, rect.top)
-                                dragFrom = pile
-                                dragCount = count
+                            if (pile != null) {
+                                val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
+                                else pile.cards.lastIndex
+                                val count = when {
+                                    pile.type != PileType.TABLEAU -> 1
+                                    !g.rules.sequenceMovesEnabled ->
+                                        if (index == pile.cards.lastIndex) 1 else 0
+                                    g.isRun(pile, index) -> pile.cards.size - index
+                                    index == pile.cards.lastIndex -> 1
+                                    else -> 0
+                                }
+                                if (count > 0) {
+                                    val rect = if (pile.type == PileType.TABLEAU) tableauCardRect(pile, index)!!
+                                    else baseRectOf(pile)!!
+                                    grabOffset.set(x - rect.left, y - rect.top)
+                                    dragPos.set(rect.left, rect.top)
+                                    dragFrom = pile
+                                    dragCount = count
+                                    dragW = CARD_W * scaleU
+                                    dragH = CARD_H * scaleV
+                                }
                             }
                         }
                     }
@@ -770,58 +910,67 @@ class ZonesGameView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 when {
+                    // End-Screen offen (Issue #4): nur seine beiden Buttons reagieren
+                    game?.let { it.isGameOver() || it.isBlocked() } == true -> handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     downOnUndo && undoFabRect.contains(x, y) &&
                         undoFabRect.contains(touchStart.x, touchStart.y) -> onUndoClick?.invoke()
+                    // Tap auf die vergrößerte Handkarte: im Tipp-Modus verkleinern
+                    downOnOverlay && dragFrom != null && !moved ->
+                        if (settings.loadHandCardZoomMode() == HandCardZoomMode.TAP) {
+                            handZoomedByTap = false
+                        }
                     else -> {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null) {
-                            // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
-                            val cx = dragPos.x + CARD_W * scaleU / 2f
-                            val cy = dragPos.y + CARD_H * scaleV / 2f
-                            val start = from.cards.size - dragCount
-                            val target = g.allPiles
-                                .filter { it !== from && pileAreaRect(it)?.contains(cx, cy) == true }
-                                .firstOrNull {
-                                    if (dragCount > 1) g.canMoveSequence(from, start, it)
-                                    else g.canMove(from, it)
-                                }
-                            if (target != null) {
-                                val ok = if (dragCount > 1) g.moveSequence(from, start, target)
-                                else g.move(from, target)
-                                if (ok) {
-                                    onLocalAction?.invoke()
-                                    onAfterAction?.invoke()
+                            if (!moved && from.type == PileType.HAND &&
+                                settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
+                            ) {
+                                // Tipp auf die aufgedeckte Handkarte: vergrößern (Issue #1)
+                                handZoomedByTap = !handZoomedByTap
+                            } else {
+                                // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
+                                val cx = dragPos.x + dragW / 2f
+                                val cy = dragPos.y + dragH / 2f
+                                val start = from.cards.size - dragCount
+                                val target = g.allPiles
+                                    .filter { it !== from && pileAreaRect(it)?.contains(cx, cy) == true }
+                                    .firstOrNull {
+                                        if (dragCount > 1) g.canMoveSequence(from, start, it)
+                                        else g.canMove(from, it)
+                                    }
+                                if (target != null) {
+                                    val ok = if (dragCount > 1) g.moveSequence(from, start, target)
+                                    else g.move(from, target)
+                                    if (ok) {
+                                        onLocalAction?.invoke()
+                                        onAfterAction?.invoke()
+                                    }
                                 }
                             }
                         } else if (g != null) {
-                            if (g.winner != null || g.isBlocked()) {
-                                // Partie beendet: Tap startet neue Partie (wie im klassischen Layout)
-                                onGameEnd?.invoke(g.winner)
-                                when (localPlayer) {
-                                    null -> g.newGame()
-                                    0 -> {
-                                        g.newGame()
-                                        onLocalAction?.invoke()
-                                    }
-                                    else -> onRestartRequest?.invoke()
-                                }
-                                onAfterAction?.invoke()
-                            } else if (inputAllowed() && !isAiTurn()) {
+                            if (inputAllowed() && !isAiTurn()) {
                                 // Tap auf den Talon: oberste Karte aufdecken / Ablage auffüllen
                                 val hand = g.hands[g.currentPlayer]
                                 val rect = baseRectOf(hand)
                                 if (rect != null && rect.contains(x, y) &&
                                     rect.contains(touchStart.x, touchStart.y)
                                 ) {
-                                    val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                    g.tapHand(hand)
-                                    val after = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                    if (before != after) {
-                                        onLocalAction?.invoke()
-                                        onAfterAction?.invoke()
+                                    if (hand.top?.faceUp == true &&
+                                        settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
+                                    ) {
+                                        // Tipp auf die aufgedeckte Handkarte: vergrößern (Issue #1)
+                                        handZoomedByTap = !handZoomedByTap
+                                    } else {
+                                        val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
+                                        g.tapHand(hand)
+                                        val after = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
+                                        if (before != after) {
+                                            onLocalAction?.invoke()
+                                            onAfterAction?.invoke()
+                                        }
                                     }
                                 }
                             }
@@ -833,6 +982,7 @@ class ZonesGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
+                downOnOverlay = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
@@ -840,6 +990,7 @@ class ZonesGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
+                downOnOverlay = false
             }
         }
         invalidate()

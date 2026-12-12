@@ -26,6 +26,14 @@ class GameSettings(context: Context) {
             .apply()
     }
 
+    /** Anzeige-Modus der vergrößerten Handkarte (Issue #1), Standard: automatisch. */
+    fun loadHandCardZoomMode(): HandCardZoomMode =
+        enumOrDefault(prefs.getString(KEY_HAND_ZOOM, null), HandCardZoomMode.AUTO)
+
+    fun saveHandCardZoomMode(mode: HandCardZoomMode) {
+        prefs.edit().putString(KEY_HAND_ZOOM, mode.name).apply()
+    }
+
     private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
         if (name == null) default
         else runCatching { enumValueOf<T>(name) }.getOrDefault(default)
@@ -36,5 +44,6 @@ class GameSettings(context: Context) {
         private const val KEY_PRIORITY = "move_priority_enforced"
         private const val KEY_HAND = "hand_card_rule"
         private const val KEY_SEQUENCE = "sequence_moves_enabled"
+        private const val KEY_HAND_ZOOM = "hand_card_zoom_mode"
     }
 }

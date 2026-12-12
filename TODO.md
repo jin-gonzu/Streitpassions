@@ -140,11 +140,47 @@
 
 ---
 
+## 🐛 GITHUB ISSUES – Offene Meldungen
+
+- [x] **Issue #1 – Handkarte größer anzeigen, wenn der Spieler eine Karte in der Hand hat:**
+  - Die oberste Handkarte soll vergrößert dargestellt werden (z. B. als Detail-Overlay am unteren Bildschirmrand oder per Tipp-Einstellung)
+  - Betrifft primär GameView.kt und ZonesGameView.kt (Handkarten-Darstellung)
+  - [GitHub Issue #1](https://github.com/jin-gonzu/Streitpassions/issues/1)
+  > **Empfohlenes Modell:** GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien (GameView.kt, ZonesGameView.kt, ggf. strings.xml) mit neuem UI-Verhalten (Vergrößerung/Overlay) und Interaktionslogik
+  > **✅ Erledigt:** HandCardZoom.kt (neu, AUTO/TAP-Modus), vergrößerte interaktive Handkarte in GameView.kt + ZonesGameView.kt, Einstellung in SettingsActivity/GameSettings/strings.xml, 3 neue Unit-Tests; compileDebugKotlin + testDebugUnitTest fehlerfrei (194 Tests)
+
+- [x] **Issue #2 – Settings-Checkboxen lassen sich nicht beliebig umschalten:**
+  - In SettingsActivity.kt sind Switches und RadioButtons gesetzt, aber das freie Umschalten (z. B. RadioButton abwählen) funktioniert nicht wie erwartet
+  - Betrifft SettingsActivity.kt (ggf. GameSettings.kt)
+  - [GitHub Issue #2](https://github.com/jin-gonzu/Streitpassions/issues/2)
+  > **Empfohlenes Modell:** GLM 5.3 Niedrig – Einfache Code-Änderung in einer Datei (SettingsActivity.kt), klar umrissenes UI-Verhalten
+  > **✅ Erledigt:** Ursache: RadioButtons ohne ID (NO_ID=-1) → RadioGroup.check() brach ab. Fix: View.generateViewId() für alle 8 RadioButtons; compileDebugKotlin + testDebugUnitTest fehlerfrei
+
+- [x] **Issue #3 – Umdrehen des 35er-Stapels wird als eigener Zug gewertet:**
+  - In Game.kt tapHand(): Wenn die Hand leer ist und die Waste nicht, wird die Waste zurück auf die Hand gelegt – aktuell endet das den Zug (currentPlayer wechselt). Das Umdrehen soll KEIN eigener Zug sein, sondern ohne Zugwechsel erfolgen
+  - Betrifft Game.kt (tapHand-Logik), ggf. isBlocked() und MoveHistory
+  - [GitHub Issue #3](https://github.com/jin-gonzu/Streitpassions/issues/3)
+  > **Empfohlenes Modell:** GLM 5.3 Hoch – Game-Logik-Änderung mit Auswirkung auf Zugfluss, Blockade-Erkennung, Pflichtzug-Check und Multiplayer-Sync; mehrere Stellen in Game.kt betroffen
+  > **✅ Erledigt:** tapHand() Umdrehen = freie Aktion (kein currentPlayer-Wechsel, kein stoppClaimableFor); isBlocked()/checkWinner()/undo() geprüft; 4 Tests in GameTest.kt; compileDebugKotlin + testDebugUnitTest fehlerfrei (101 GameTest-Tests grün)
+
+- [x] **Issue #4 – Am Ende des Spiels passiert nichts (kein End-Screen/Animation):**
+  - Aktuell wird nur ein Text-Overlay („gewinnt! Tippen für neues Spiel“) angezeigt. Es soll ein richtiger End-Screen (z. B. Dialog mit Ergebnis, Statistik, Neustart-Button) erscheinen
+  - Betrifft GameView.kt, ZonesGameView.kt, MainActivity.kt, strings.xml
+  - [GitHub Issue #4](https://github.com/jin-gonzu/Streitpassions/issues/4)
+  > **Empfohlenes Modell:** GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien (beide Views, MainActivity für Ergebnis-Anzeige, Ressourcen) mit neuem End-Screen-Konzept
+  > **✅ Erledigt:** EndScreen.kt (neu) als gemeinsames Overlay in beiden Layouts mit Ergebnis, Statistik (Züge/Dauer/Punktestand) und Buttons; Game.kt um startedAtMs/endedAtMs/elapsedSeconds() erweitert; MainActivity onEndToMenu + endScreenScores; 6 neue EndScreenTest-Tests; compileDebugKotlin + testDebugUnitTest fehlerfrei (203 Tests)
+
+---
+
 ## 📋 Modell-Zusammenfassung
 
 | Priorität | Aufgabe | Modell | Begründung |
 |-----------|---------|--------|------------|
 | 🟡 MITTEL | Zweites Layout (alle 13 Punkte) | GLM 5.3 Hoch | Feature-Arbeit über mehrere Dateien (neue Layout-View, MainActivity, SharedPreferences, Ressourcen) + Architektur-Entscheidungen (Layout-Umschaltung) |
+| 🐛 #1 | Handkarte größer anzeigen | GLM 5.3 Hoch | UI-Feature über GameView.kt + ZonesGameView.kt mit neuem Overlay-Verhalten |
+| 🐛 #2 | Settings-Checkboxen umschaltbar | GLM 5.3 Niedrig | Ein-Datei-Änderung in SettingsActivity.kt, klar umrissen |
+| 🐛 #3 | 35er-Stapel umdrehen ohne Zug | GLM 5.3 Hoch | Game-Logik in Game.kt mit Zugfluss-/Blockade-Auswirkungen |
+| 🐛 #4 | End-Screen nach Spielende | GLM 5.3 Hoch | Feature über beide Views + MainActivity + Ressourcen |
 
 > **Hinweis:** Manuelle Aufgaben (GitHub Secrets, Keystore, Grafiken, App-Icon) benötigen keinen Code-Agent.
 

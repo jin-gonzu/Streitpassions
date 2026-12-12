@@ -541,7 +541,7 @@ class GameTest {
     }
 
     @Test
-    fun testTapHand_EmptyHand_WendsWaste() {
+    fun testTapHand_EmptyHand_FlipsWasteAsFreeAction() {
         game.newGame()
         // Leere die Hand und fülle den Waste
         game.currentPlayer = 0
@@ -560,8 +560,42 @@ class GameTest {
         assertEquals(0, game.wastes[0].cards.size)
         // Die Karte sollte face-down sein
         assertFalse(game.hands[0].top?.faceUp == true)
-        // Der Spieler sollte gewechselt haben
-        assertEquals(1 - initialPlayer, game.currentPlayer)
+        // Issue #3: Das Wenden ist KEIN eigener Zug – Spieler bleibt am Zug
+        assertEquals(initialPlayer, game.currentPlayer)
+        // Kein Stopp-Anspruch durch das Wenden
+        assertNull(game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testTapHand_FlipWaste_IsNotUndoable() {
+        game.newGame()
+        game.currentPlayer = 0
+        game.hands[0].cards.clear()
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+
+        game.tapHand(game.hands[0])
+
+        // Das Wenden ist eine freie Aktion und landet nicht in der Zug-Historie
+        assertEquals(0, game.getMoveCount())
+        assertFalse(game.canUndo())
+    }
+
+    @Test
+    fun testTapHand_RevealCard_KeepsPlayerAndStoppState() {
+        game.newGame()
+        game.currentPlayer = 0
+        val initialPlayer = game.currentPlayer
+        val initialHandSize = game.hands[0].cards.size
+        assertFalse(game.hands[0].top!!.faceUp)
+
+        game.tapHand(game.hands[0])
+
+        // Karte aufdecken: unverändertes Verhalten (kein Zugwechsel, kein Stopp)
+        assertTrue(game.hands[0].top!!.faceUp)
+        assertEquals(initialHandSize, game.hands[0].cards.size)
+        assertEquals(initialPlayer, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertEquals(0, game.getMoveCount())
     }
 
     @Test

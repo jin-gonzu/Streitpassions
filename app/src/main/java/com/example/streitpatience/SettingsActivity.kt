@@ -26,6 +26,8 @@ class SettingsActivity : Activity() {
     private lateinit var priorityEnforced: RadioButton
     private lateinit var handFree: RadioButton
     private lateinit var handMustPlay: RadioButton
+    private lateinit var zoomAuto: RadioButton
+    private lateinit var zoomTap: RadioButton
     private lateinit var sequenceSwitch: Switch
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
@@ -45,30 +47,47 @@ class SettingsActivity : Activity() {
             isChecked = rules.stoppRuleEnabled
         }
         priorityFree = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_priority_free)
             isChecked = !rules.movePriorityEnforced
         }
         priorityEnforced = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_priority_enforced)
             isChecked = rules.movePriorityEnforced
         }
         handFree = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_hand_free)
             isChecked = rules.handCardRule == HandCardRuleOption.FREE
         }
         handMustPlay = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_hand_must_play)
             isChecked = rules.handCardRule == HandCardRuleOption.MUST_PLAY
+        }
+        val zoomMode = settings.loadHandCardZoomMode()
+        zoomAuto = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.settings_zoom_auto)
+            isChecked = zoomMode == HandCardZoomMode.AUTO
+        }
+        zoomTap = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.settings_zoom_tap)
+            isChecked = zoomMode == HandCardZoomMode.TAP
         }
         sequenceSwitch = Switch(this).apply {
             text = getString(R.string.settings_sequence_moves)
             isChecked = rules.sequenceMovesEnabled
         }
         layoutClassic = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_layout_classic)
             isChecked = layoutMode == LayoutMode.CLASSIC
         }
         layoutZones = RadioButton(this).apply {
+            id = View.generateViewId()
             text = getString(R.string.settings_layout_zones)
             isChecked = layoutMode == LayoutMode.ZONES
         }
@@ -92,6 +111,10 @@ class SettingsActivity : Activity() {
         val handGroup = RadioGroup(this).apply {
             addView(handFree)
             addView(handMustPlay)
+        }
+        val zoomGroup = RadioGroup(this).apply {
+            addView(zoomAuto)
+            addView(zoomTap)
         }
         val layoutGroup = RadioGroup(this).apply {
             addView(layoutClassic)
@@ -130,6 +153,8 @@ class SettingsActivity : Activity() {
             addView(priorityGroup)
             addView(heading(R.string.settings_hand_title))
             addView(handGroup)
+            addView(heading(R.string.settings_zoom_title))
+            addView(zoomGroup)
             addView(sequenceSwitch)
             addView(description(R.string.settings_sequence_desc))
             addView(buttonRow)
@@ -150,6 +175,9 @@ class SettingsActivity : Activity() {
         )
         layoutSettings.save(
             if (layoutZones.isChecked) LayoutMode.ZONES else LayoutMode.CLASSIC
+        )
+        settings.saveHandCardZoomMode(
+            if (zoomTap.isChecked) HandCardZoomMode.TAP else HandCardZoomMode.AUTO
         )
         finish()
     }
