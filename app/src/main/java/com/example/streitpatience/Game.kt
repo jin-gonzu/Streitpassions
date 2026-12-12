@@ -134,6 +134,7 @@ class Game : Parcelable {
     fun newGame() {
         allPiles.forEach { it.cards.clear() }
         moveHistory.clear()
+        if (BuildConfig.DEBUG) GameLog.clear()
         resetGameState()
         startedAtMs = System.currentTimeMillis()
         stoppClaimableFor = null
@@ -323,6 +324,10 @@ class Game : Parcelable {
         if (!canMove(from, to)) return false
         val endsTurn = to.type == PileType.WASTE && to.owner == currentPlayer
         val card = from.cards[from.cards.lastIndex]
+        if (BuildConfig.DEBUG) {
+            GameLog.add("Spieler $currentPlayer: ${GameLog.pile(from)} -> ${GameLog.pile(to)} " +
+                "Karte=${GameLog.card(card)}${if (endsTurn) " (Zugende)" else ""}")
+        }
         val previousFromSize = from.cards.size
         val previousToSize = to.cards.size
         val fromWasFaceUp = if (from.type == PileType.RESERVE && from.cards.size > 1) from.cards[from.cards.lastIndex - 1].faceUp else null
@@ -345,12 +350,13 @@ class Game : Parcelable {
         stoppHint = false
         checkWinner()
         if (endsTurn) {
-            // Pflichtzug-Check: Hat der Spieler beim Zugwechsel noch einen
+            // Pflichtzug-Check: Hat der ziehende Spieler beim Zugwechsel noch einen
             // möglichen Ass-Stapel-Zug übersehen? (Nur bei aktivierter Stopp-Regel)
             stoppClaimableFor =
                 if (rules.stoppRuleEnabled && winner == null &&
                     hasFoundationMove(currentPlayer)) currentPlayer else null
             currentPlayer = 1 - currentPlayer
+            if (BuildConfig.DEBUG) GameLog.add("Spielerwechsel: Spieler $currentPlayer ist am Zug")
         }
         return true
     }
@@ -368,6 +374,9 @@ class Game : Parcelable {
         if (winner != null || pile !== hands[currentPlayer]) return
         val hand = hands[currentPlayer]
         val waste = wastes[currentPlayer]
+        if (BuildConfig.DEBUG) {
+            GameLog.add("Spieler $currentPlayer tapHand: Hand=${GameLog.pile(hand)} Waste=${GameLog.pile(waste)}")
+        }
         if (hand.cards.isEmpty()) {
             if (waste.cards.isEmpty()) {
                 // Zugwechsel ohne Kartenplay: Historien-Eintrag (Issue #14),
@@ -606,9 +615,10 @@ class Game : Parcelable {
 
     /**
      * Der Gegner [byPlayer] ruft "Stopp!", weil der in [stoppClaimableFor]
-     * vermerkte Spieler einen Pflichtzug (Ass-Stapel) übersehen hat. Der Zug
-     * geht an den säumigen Spieler zurück, der den Pflichtzug nun ausführen
-     * muss.
+     * vermerkte Spieler einen Pflichtzug (Ass-Stapel) übersehen hat.
+     * Bei erfolgreichem Ruf ist der rufende Spieler direkt am Zug; der säumige
+     * Spieler muss die Karte, die er in der Hand hatte, zurücklegen (sein
+     * letzter Zug wird rückgängig gemacht).
      *
      * @return true, wenn der Stopp-Ruf zulässig war
      */
@@ -616,9 +626,29 @@ class Game : Parcelable {
         if (!rules.stoppRuleEnabled) return false
         val offender = stoppClaimableFor ?: return false
         if (winner != null || offender == byPlayer) return false
+        // Letzten Zug des säumigen Spielers rückgängig machen (Karte zurück auf die Hand)
+        val lastMove = moveHistory.lastOrNull {
+            it.previousCurrentPlayer == offender && it.wasEndsTurn && it.kind == MoveKind.MOVE
+        }
+        if (lastMove != null) {
+            repeat(lastMove.cardCount) {
+                if (lastMove.to.cards.isNotEmpty()) {
+                    val c = lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex)
+                    if (lastMove.insertIndex in lastMove.from.cards.indices) {
+                        lastMove.from.cards.add(lastMove.insertIndex, c)
+                    } else {
+                        lastMove.from.cards.add(c)
+                    }
+                }
+            }
+            lastMove.card?.let { if (lastMove.fromWasFaceUp != null) it.faceUp = lastMove.fromWasFaceUp }
+            moveHistory.remove(lastMove)
+            if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
+        }
         stoppClaimableFor = null
         stoppHint = true
-        currentPlayer = offender
+        currentPlayer = byPlayer
+        if (BuildConfig.DEBUG) GameLog.add("Stopp gerufen von Spieler $byPlayer – Spieler $byPlayer ist am Zug")
         return true
     }
 

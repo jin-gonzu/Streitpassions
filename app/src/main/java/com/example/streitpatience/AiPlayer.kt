@@ -5,10 +5,13 @@ package com.example.streitpatience
  * Spielt standardmäßig als Spieler 1 (Schwarz).
  *
  * Die KI bewertet alle möglichen Züge und wählt den besten:
- * 1. Eigene Karte (Hand/Dreizehner) auf den Ass-Stapel (100 Punkte)
- * 2. Eigene Karte auf einen gegnerischen Stapel – "Streit" (90 Punkte)
- * 3. Eigene Karte ins Tableau (70 Punkte)
- * 4. Beliebige Tableau-Karte auf den Ass-Stapel (50 Punkte)
+ * 1. Tableau-Karte auf den Ass-Stapel (100 Punkte)
+ * 2. Eigene Karte (Hand/Dreizehner) auf den Ass-Stapel (99 Punkte)
+ * 3. Eigene Karte auf einen gegnerischen Stapel – "Streit" (90 Punkte)
+ * 4. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte)
+ * 5. Freistelle auf dem Tableau erschaffen durch Umsortierung (80 Punkte)
+ * 6. Eigene Karte ins belegte Tableau (70 Punkte)
+ * 7. Eigene Karte auf eine leere Tableau-Freistelle (69 Punkte)
  *
  * Gibt es keinen bewerteten Zug mehr, deckt die KI ihre Handkarte auf
  * (und spielt sie bei einer Gelegenheit) oder legt sie auf die eigene
@@ -34,27 +37,67 @@ class AiPlayer(private val player: Int = 1) {
     fun chooseAction(game: Game): AiAction {
         if (game.isGameOver() || game.currentPlayer != player) return AiAction.None
 
-        bestMove(game)?.let { return it }
+        if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
+        val move = bestMove(game)
+        if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove fertig")
+        if (BuildConfig.DEBUG) {
+            if (move != null) {
+                GameLog.add("KI wählt: ${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)} " +
+                    "(Score ${scoreMove(game, move.from, move.to)})")
+            } else {
+                GameLog.add("KI: kein bestMove, Fallback. Hand=${GameLog.pile(game.hands[player])} " +
+                    "Waste=${GameLog.pile(game.wastes[player])}")
+            }
+        }
+        move?.let { return it }
 
         val hand = game.hands[player]
         val top = hand.top
-        if (top != null && !top.faceUp) return AiAction.TapHand          // Karte aufdecken
-        if (top != null) return AiAction.Play(hand, game.wastes[player]) // Zug beenden
-        if (game.wastes[player].cards.isNotEmpty()) return AiAction.TapHand // Ablage zurücknehmen
-        return AiAction.TapHand                                          // Zug abgeben
+        if (top != null && !top.faceUp) {
+            if (BuildConfig.DEBUG) GameLog.add("KI deckt Handkarte auf: ${GameLog.card(top)}")
+            return AiAction.TapHand
+        }
+        if (top != null) {
+            if (BuildConfig.DEBUG) GameLog.add("KI legt Handkarte ab (Zugende): ${GameLog.card(top)}")
+            return AiAction.Play(hand, game.wastes[player])
+        }
+        if (game.wastes[player].cards.isNotEmpty()) {
+            if (BuildConfig.DEBUG) GameLog.add("KI nimmt Ablage zurück")
+            return AiAction.TapHand
+        }
+        if (BuildConfig.DEBUG) GameLog.add("KI gibt Zug ab")
+        return AiAction.TapHand
     }
 
     /**
      * Führt genau eine Aktion der KI aus.
      * @return false, wenn keine Aktion möglich war
      */
-    fun executeNext(game: Game): Boolean = when (val action = chooseAction(game)) {
-        is AiAction.Play -> game.move(action.from, action.to)
-        is AiAction.TapHand -> {
-            game.tapHand(game.hands[player])
-            true
+    fun executeNext(game: Game): Boolean {
+        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: chooseAction aufrufen (currentPlayer=${game.currentPlayer})")
+        val action = chooseAction(game)
+        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.None -> "None" }}")
+        return when (action) {
+            is AiAction.Play -> {
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
+                val ok = game.move(action.from, action.to)
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move Ergebnis=$ok")
+                if (!ok && BuildConfig.DEBUG) {
+                    GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt")
+                }
+                ok
+            }
+            is AiAction.TapHand -> {
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand starten")
+                game.tapHand(game.hands[player])
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand fertig")
+                true
+            }
+            AiAction.None -> {
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: None -> false")
+                false
+            }
         }
-        AiAction.None -> false
     }
 
     /**
@@ -63,29 +106,55 @@ class AiPlayer(private val player: Int = 1) {
      * @return Anzahl der ausgeführten Aktionen
      */
     fun takeTurn(game: Game, maxActions: Int = 128): Int {
+        if (BuildConfig.DEBUG) GameLog.add("KI takeTurn: Start (player=$player, currentPlayer=${game.currentPlayer})")
         var actions = 0
-        while (actions < maxActions && game.currentPlayer == player && !game.isGameOver()) {
-            if (!executeNext(game)) break
-            actions++
+        try {
+            while (actions < maxActions && game.currentPlayer == player && !game.isGameOver()) {
+                if (BuildConfig.DEBUG) GameLog.add("KI takeTurn: Schleife actions=$actions")
+                if (!executeNext(game)) {
+                    if (BuildConfig.DEBUG) GameLog.add("KI takeTurn: executeNext=false -> break")
+                    break
+                }
+                actions++
+            }
+            if (BuildConfig.DEBUG) GameLog.add("KI takeTurn: Ende actions=$actions gameOver=${game.isGameOver()} currentPlayer=${game.currentPlayer}")
+        } catch (e: Exception) {
+            if (BuildConfig.DEBUG) {
+                GameLog.add("KI-Fehler nach Zugbeginn (actions=$actions): ${e.message ?: e.javaClass.simpleName}")
+            }
+            throw e
         }
         return actions
     }
 
     /** Bester vorhandener Zug über der Mindestpunktzahl, sonst null. */
     private fun bestMove(game: Game): AiAction.Play? {
+        if (BuildConfig.DEBUG) GameLog.add("KI bestMove: allPiles=${game.allPiles.size} scanne...")
         var best: AiAction.Play? = null
         var bestScore = MIN_MOVE_SCORE
+        var geprueft = 0
+        var gueltig = 0
         for (from in game.allPiles) {
-            if (!game.isSource(from)) continue
+            if (!game.isSource(from)) {
+                if (BuildConfig.DEBUG) GameLog.add("KI bestMove: ${GameLog.pile(from)} keine Quelle, übersprungen")
+                continue
+            }
             for (to in game.allPiles) {
                 if (from === to) continue
+                geprueft++
                 val score = scoreMove(game, from, to)
+                if (score > 0) gueltig++
+                if (BuildConfig.DEBUG && score > 0) {
+                    GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
+                }
                 if (score > bestScore) {
                     bestScore = score
                     best = AiAction.Play(from, to)
+                    if (BuildConfig.DEBUG) GameLog.add("KI bestMove: neuer Bestwert Score=$score (${GameLog.pile(from)} -> ${GameLog.pile(to)})")
                 }
             }
         }
+        if (BuildConfig.DEBUG) GameLog.add("KI bestMove: fertig geprueft=$geprueft gueltig=$gueltig best=${best?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)} Score=$bestScore" } ?: "null"}")
         return best
     }
 
@@ -93,12 +162,20 @@ class AiPlayer(private val player: Int = 1) {
         if (!game.canMove(from, to)) return 0
         val ownSource = (from.type == PileType.HAND || from.type == PileType.RESERVE) &&
             from.owner == player
+        val fromTableau = from.type == PileType.TABLEAU
+        // "Gegnerischer Stapel" = gegnerische Ablage oder gegnerischer Dreizehner
+        // (owner 0 bei player=1). Tableau hat owner=-1 und zählt nicht als Angriff.
+        val toOpponent = to.owner >= 0 && to.owner != player
         return when {
-            ownSource && to.type == PileType.FOUNDATION -> 100
-            // Angriff: Karte auf gegnerische Ablage oder Dreizehner
-            ownSource && to.owner != player -> 90
-            ownSource && to.type == PileType.TABLEAU -> 70
-            to.type == PileType.FOUNDATION -> 50
+            fromTableau && to.type == PileType.FOUNDATION -> 100
+            ownSource && to.type == PileType.FOUNDATION -> 99
+            ownSource && toOpponent -> 90
+            fromTableau && toOpponent -> 89
+            // Zusätzliche Freistelle auf dem Tableau erschaffen: Ziel ist leer,
+            // Quelle hat nur die eine Karte und ist danach ebenfalls leer
+            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 -> 80
+            ownSource && to.type == PileType.TABLEAU && to.top != null -> 70
+            ownSource && to.type == PileType.TABLEAU && to.top == null -> 69
             else -> 0
         }
     }

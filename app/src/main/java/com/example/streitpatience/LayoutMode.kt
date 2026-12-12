@@ -11,7 +11,8 @@ import android.content.Context
 enum class LayoutMode(val value: String) {
     CLASSIC("classic"),
     ZONES("zones"),
-    EXTRA("extra");
+    EXTRA("extra"),
+    EXTRA_VERTICAL("extra_vertical");
 
     companion object {
         /** Parst den gespeicherten Wert; unbekannte/fehlende Werte ergeben CLASSIC. */

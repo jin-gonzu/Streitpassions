@@ -80,6 +80,26 @@ class AiPlayerTest {
     }
 
     @Test
+    fun testChooseAction_TableauToTableauWithSingleCardCreatesSpace() {
+        // Tableau→Tableau mit einzelner Karte ist legitim (Score 80, Freistelle
+        // erschaffen) und darf ausgeführt werden – aber nicht als Angriff (89).
+        game.tableau[0].cards.add(card(Suit.PIK, 9, 0))   // ♠9
+        game.tableau[1].cards.add(card(Suit.HERZ, 8, 0))  // ♥8 passt auf ♠9
+        // Alle übrigen Tableau-Felder blockieren, damit nur ♥8→♠9 infrage kommt
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.reserves[1].cards.add(card(Suit.KARO, 13))    // unspielbar, verhindert Spielende
+        game.reserves[1].cards.add(card(Suit.HERZ, 13))
+        keepAlive()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.tableau[1], action.from)
+        assertSame(game.tableau[0], action.to)
+    }
+
+    @Test
     fun testChooseAction_PlaysOwnCardOntoEmptyTableau() {
         // Leeres Tableau nimmt jede Karte auf; eigene Reserve wird geleert
         game.reserves[1].cards.add(card(Suit.HERZ, 7))
@@ -148,11 +168,11 @@ class AiPlayerTest {
         game.reserves[1].cards.add(card(Suit.KARO, 2))
         keepAlive()
         ai.takeTurn(game)
-        assertEquals("Zug muss beendet sein", 0, game.currentPlayer)
-        assertEquals(
-            "Pflichtzug-Kandidat muss weg sein",
-            null,
-            game.stoppClaimableFor
+        // Der König ♠ muss auf die Dame ♠ (Ass-Stapel) gespielt worden sein,
+        // bevor die KI ihren Zug beendet hat.
+        assertTrue(
+            "König ♠ muss auf einem Ass-Stapel liegen",
+            game.foundations.any { it.top?.suit == Suit.PIK && it.top?.rank == 13 }
         )
     }
 

@@ -90,7 +90,7 @@ class GameStoppTest {
     }
 
     @Test
-    fun testStopp_ClaimReturnsTurnToOffender() {
+    fun testStopp_ClaimReturnsTurnToCaller() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
@@ -98,10 +98,28 @@ class GameStoppTest {
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
 
-        assertTrue("Gegner muss rufen dürfen", game.claimStopp(1 - p))
-        assertEquals("Zug geht an den säumigen Spieler zurück", p, game.currentPlayer)
+        val caller = 1 - p
+        assertTrue("Gegner muss rufen dürfen", game.claimStopp(caller))
+        assertEquals("Stopp-Rufer ist direkt am Zug", caller, game.currentPlayer)
         assertTrue("Hinweis muss aktiv sein", game.stoppHint)
         assertNull("Anspruch ist nach dem Ruf verbraucht", game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testStopp_ClaimUndoesOffendersLastMove() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        val handBefore = game.hands[p].cards.size
+        val wasteBefore = game.wastes[p].cards.size
+
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Handkarte wird zurückgelegt", handBefore + 1, game.hands[p].cards.size)
+        assertEquals("Ablage gibt die Karte ab", wasteBefore - 1, game.wastes[p].cards.size)
+        assertEquals("Stopp-Rufer ist am Zug", 1 - p, game.currentPlayer)
     }
 
     @Test
@@ -117,7 +135,7 @@ class GameStoppTest {
     }
 
     @Test
-    fun testStopp_HintClearsAfterOffenderMoves() {
+    fun testStopp_HintClearsAfterNextMove() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
@@ -126,10 +144,11 @@ class GameStoppTest {
         game.move(game.hands[p], game.wastes[p])
         game.claimStopp(1 - p)
 
-        // Säumiger Spieler führt nun den Pflichtzug aus
-        assertTrue(game.move(game.hands[p], game.foundations[0]))
-        assertFalse("Hinweis verschwindet nach dem Zug", game.stoppHint)
-        assertEquals("Foundation-Zug beendet den Zug nicht", p, game.currentPlayer)
+        // Stopp-Rufer (1-p) macht irgendeinen Zug
+        val caller = 1 - p
+        game.hands[caller].cards.add(Card(Suit.KREUZ, 9, caller, true))
+        assertTrue(game.move(game.hands[caller], game.tableau[0]))
+        assertFalse("Hinweis verschwindet nach dem nächsten Zug", game.stoppHint)
     }
 
     @Test

@@ -63,16 +63,13 @@
     <string name="settings_title">Hausregeln</string>
     <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Stopp!“-Regel</string>
-    <string name="settings_stopp_desc">Läuft ein Spieler am Ass-Stapel vorbei, darf der Gegner „Stopp!“ rufen und ihm den Zug zurückgeben.</string>
+    <string name="settings_stopp_desc">Übergeht ein Spieler einen möglichen Ass-Stapel-Zug, darf der Gegner „Stopp!“ rufen, ist danach selbst am Zug und der Gegner muss seine Handkarte zurücklegen.</string>
     <string name="settings_priority_title">Zugpriorisierung</string>
     <string name="settings_priority_free">Frei – Züge in beliebiger Reihenfolge</string>
     <string name="settings_priority_enforced">Erzwingen – Dreizehner, Ass-Stapel, Tableau, Waste</string>
     <string name="settings_hand_title">Handkarten-Regel</string>
     <string name="settings_hand_free">Aufgedeckte Karte darf liegen bleiben</string>
     <string name="settings_hand_must_play">Sofort spielen, wenn möglich – sonst auf die eigene Ablage</string>
-    <string name="settings_zoom_title">Handkarte vergrößern</string>
-    <string name="settings_zoom_auto">Automatisch – aufgedeckte Handkarte wird groß angezeigt</string>
-    <string name="settings_zoom_tap">Per Tipp – Tippen auf die aufgedeckte Handkarte vergrößert sie</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
     <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
     <string name="settings_save">Speichern</string>
@@ -83,6 +80,7 @@
     <string name="settings_layout_classic">Klassisch</string>
     <string name="settings_layout_zones">Zonen</string>
     <string name="settings_layout_extra">Extra</string>
+    <string name="settings_layout_extra_vertical">Extra - Senkrecht</string>
 
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>

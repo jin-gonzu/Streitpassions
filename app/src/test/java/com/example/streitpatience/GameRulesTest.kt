@@ -52,7 +52,7 @@ class GameRulesTest {
         // Spieler 0 hatte noch den Ass-Stapel-Zug auf Tableau 0
         assertEquals(0, game.stoppClaimableFor)
         assertTrue(game.claimStopp(1))
-        assertEquals(0, game.currentPlayer)
+        assertEquals("Stopp-Rufer ist direkt am Zug", 1, game.currentPlayer)
         assertTrue(game.stoppHint)
     }
 

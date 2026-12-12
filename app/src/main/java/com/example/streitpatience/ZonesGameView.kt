@@ -99,18 +99,7 @@ class ZonesGameView(context: Context) : View(context) {
     private var downOnUndo = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    // ========== Vergrößerte Handkarte (Issue #1) ==========
-
-    /** Einstellungen (Anzeige-Modus der vergrößerten Handkarte). */
-    private val settings = GameSettings(context)
-
-    /** Im Modus TAP: Der Spieler hat die Vergrößerung per Tipp eingeschaltet. */
-    private var handZoomedByTap = false
-
-    /** Der laufende Drag startete auf der vergrößerten Handkarte. */
-    private var downOnOverlay = false
-
-    /** Größe der gezogenen Karte: normal oder vergrößert (Griff auf der Handkarte). */
+    /** Größe der gezogenen Karte. */
     private var dragW = 0f
     private var dragH = 0f
 
@@ -255,18 +244,6 @@ class ZonesGameView(context: Context) : View(context) {
         // „Stopp!“-Ruf analog GameView: nur sichtbar, wenn der Gegner einen
         // Pflichtzug übersehen hat und der lokale Spieler ihn rufen darf
         if (isStoppClaimable() && stoppClaimAllowed()) drawStoppButton(canvas, u)
-
-        // Vergrößerte Handkarte des Spielers am Zug (Issue #1): über den Zonen,
-        // unter dem Drag-Geist; sie bleibt der Anker zum Greifen und Spielen.
-        val overlayG = game
-        if (overlayG != null) {
-            val overlayRect = enlargedHandRect()
-            val overlayCard = overlayG.hands[overlayG.currentPlayer].top
-            if (overlayRect != null && overlayCard != null) {
-                drawZoneCard(canvas, overlayCard, overlayRect, highlighted = true, u,
-                    upsideDown = overlayG.currentPlayer == topPlayer)
-            }
-        }
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
         val from = dragFrom
@@ -860,31 +837,7 @@ class ZonesGameView(context: Context) : View(context) {
         }
     }
 
-    /**
-     * Rechteck der vergrößerten Handkarte (Talon) des Spielers am Zug (Issue #1),
-     * oder null, wenn sie gerade nicht angezeigt wird. Die Karte wächst vom
-     * Talon-Slot in Richtung Bildschirmmitte (obere Zone: nach unten, untere:
-     * nach oben) und bleibt dort greif- und spielbar.
-     */
-    private fun enlargedHandRect(): RectF? {
-        val g = game ?: return null
-        if (g.isGameOver() || g.isBlocked()) return null
-        val hand = g.hands[g.currentPlayer]
-        val top = hand.top ?: return null
-        if (dragFrom === hand) return null
-        if (!HandCardZoom.showEnlarged(
-                settings.loadHandCardZoomMode(), handZoomedByTap, top.faceUp)
-        ) return null
-        val base = baseRectOf(hand) ?: return null
-        val w = CARD_W * scaleU * HandCardZoom.SCALE
-        val h = CARD_H * scaleV * HandCardZoom.SCALE
-        val left = minOf(base.left, width - w)
-        return if (g.currentPlayer == topPlayer) {
-            RectF(left, base.top, left + w, base.top + h)
-        } else {
-            RectF(left, base.bottom - h, left + w, base.bottom)
-        }
-    }
+
 
     /**
      * Gesamtes belegtes Gebiet eines Stapels (inkl. Fächer-Überhang), für das
@@ -948,23 +901,10 @@ class ZonesGameView(context: Context) : View(context) {
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
                 downOnUndo = !gOver && !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
-                downOnOverlay = false
                 if (!downOnBack && !downOnSettings && !downOnUndo) {
                     val g = game
                     if (g != null && !gOver && inputAllowed() && !g.isBlocked() && g.winner == null) {
-                        // Vergrößerte Handkarte zuerst prüfen: Sie liegt über der Zone
-                        // und bleibt direkt greif- und spielbar (Issue #1).
-                        val overlay = enlargedHandRect()
-                        val handPile = g.hands[g.currentPlayer]
-                        if (overlay != null && overlay.contains(x, y) && g.isSource(handPile)) {
-                            downOnOverlay = true
-                            grabOffset.set(x - overlay.left, y - overlay.top)
-                            dragPos.set(overlay.left, overlay.top)
-                            dragFrom = handPile
-                            dragCount = 1
-                            dragW = overlay.width()
-                            dragH = overlay.height()
-                        } else {
+                        {
                             // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
                             val pile = g.allPiles.firstOrNull { p ->
                                 g.isSource(p) &&
@@ -1021,20 +961,11 @@ class ZonesGameView(context: Context) : View(context) {
                         val g = game
                         if (g != null && g.claimStopp(g.currentPlayer)) onLocalAction?.invoke()
                     }
-                    // Tap auf die vergrößerte Handkarte: im Tipp-Modus verkleinern
-                    downOnOverlay && dragFrom != null && !moved ->
-                        if (settings.loadHandCardZoomMode() == HandCardZoomMode.TAP) {
-                            handZoomedByTap = false
-                        }
                     else -> {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null) {
-                            if (!moved && from.type == PileType.HAND &&
-                                settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
-                            ) {
-                                // Tipp auf die aufgedeckte Handkarte: vergrößern (Issue #1)
-                                handZoomedByTap = !handZoomedByTap
+                            if (false) {
                             } else {
                                 // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
                                 val cx = dragPos.x + dragW / 2f
@@ -1063,11 +994,7 @@ class ZonesGameView(context: Context) : View(context) {
                                 if (rect != null && rect.contains(x, y) &&
                                     rect.contains(touchStart.x, touchStart.y)
                                 ) {
-                                    if (hand.top?.faceUp == true &&
-                                        settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
-                                    ) {
-                                        // Tipp auf die aufgedeckte Handkarte: vergrößern (Issue #1)
-                                        handZoomedByTap = !handZoomedByTap
+                                    if (false) {
                                     } else {
                                         val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
                                         g.tapHand(hand)
@@ -1087,7 +1014,6 @@ class ZonesGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
-                downOnOverlay = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
@@ -1095,7 +1021,6 @@ class ZonesGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
-                downOnOverlay = false
             }
         }
         invalidate()

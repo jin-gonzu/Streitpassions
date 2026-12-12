@@ -84,11 +84,6 @@ class ExtraGameView(context: Context) : View(context) {
     private var downOnUndo = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    // ========== Hand-Zoom ==========
-
-    private val settings = GameSettings(context)
-    private var handZoomedByTap = false
-    private var downOnOverlay = false
     private var dragW = 0f
     private var dragH = 0f
 
@@ -217,16 +212,6 @@ class ExtraGameView(context: Context) : View(context) {
 
         // Aktionsleiste
         drawActionsBar(canvas, actionsRect, u, v)
-
-        // Vergrößerte Handkarte des Spielers am Zug (Issue #1): über den Blöcken
-        val overlayG = game
-        if (overlayG != null) {
-            val overlayRect = enlargedHandRect()
-            val overlayCard = overlayG.hands[overlayG.currentPlayer].top
-            if (overlayRect != null && overlayCard != null) {
-                drawZoneCard(canvas, overlayCard, overlayRect, highlighted = true, u)
-            }
-        }
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
         val from = dragFrom
@@ -672,21 +657,10 @@ class ExtraGameView(context: Context) : View(context) {
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
                 downOnUndo = !gOver && !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
-                downOnOverlay = false
                 if (!downOnBack && !downOnSettings && !downOnUndo && !gOver && inputAllowed()) {
                     val g = game ?: return true
-                    // Vergrößerte Handkarte zuerst prüfen (Issue #1)
-                    val overlay = enlargedHandRect()
-                    val handPile = g.hands[g.currentPlayer]
-                    if (overlay != null && overlay.contains(x, y) && g.isSource(handPile)) {
-                        downOnOverlay = true
-                        grabOffset.set(x - overlay.left, y - overlay.top)
-                        dragPos.set(overlay.left, overlay.top)
-                        dragFrom = handPile
-                        dragCount = 1
-                        dragW = overlay.width()
-                        dragH = overlay.height()
-                    } else {
+                    // Karten greifen: im Tableau jede Karte, sonst nur die oberste
+                    run {
                         // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
                         val pile = g.allPiles.firstOrNull { p ->
                             g.isSource(p) &&
@@ -734,19 +708,11 @@ class ExtraGameView(context: Context) : View(context) {
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     downOnUndo && undoFabRect.contains(x, y) &&
                         undoFabRect.contains(touchStart.x, touchStart.y) -> onUndoClick?.invoke()
-                    // Tap auf die vergrößerte Handkarte: im Tipp-Modus verkleinern
-                    downOnOverlay && dragFrom != null && !moved ->
-                        if (settings.loadHandCardZoomMode() == HandCardZoomMode.TAP) {
-                            handZoomedByTap = false
-                        }
                     else -> {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null) {
-                            if (!moved && from.type == PileType.HAND &&
-                                settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
-                            ) {
-                                handZoomedByTap = !handZoomedByTap
+                            if (false) {
                             } else {
                                 // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
                                 val cx = dragPos.x + dragW / 2f
@@ -775,10 +741,7 @@ class ExtraGameView(context: Context) : View(context) {
                                 if (rect != null && rect.contains(x, y) &&
                                     rect.contains(touchStart.x, touchStart.y)
                                 ) {
-                                    if (hand.top?.faceUp == true &&
-                                        settings.loadHandCardZoomMode() == HandCardZoomMode.TAP
-                                    ) {
-                                        handZoomedByTap = !handZoomedByTap
+                                    if (false) {
                                     } else {
                                         val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
                                         g.tapHand(hand)
@@ -798,7 +761,6 @@ class ExtraGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
-                downOnOverlay = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
@@ -806,7 +768,6 @@ class ExtraGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
-                downOnOverlay = false
             }
         }
         invalidate()
@@ -918,32 +879,6 @@ class ExtraGameView(context: Context) : View(context) {
         }
         // Stapel mit versetzter Unterkarte (Talon/Waste/Reserve): leicht vergrößert
         return RectF(base.left, base.top, base.right + 4f * scaleU, base.bottom + 4f * scaleV)
-    }
-
-    /**
-     * Rechteck der vergrößerten Handkarte (Talon) des Spielers am Zug (Issue #1).
-     */
-    private fun enlargedHandRect(): RectF? {
-        val g = game ?: return null
-        if (g.isGameOver() || g.isBlocked()) return null
-        val hand = g.hands[g.currentPlayer]
-        val top = hand.top ?: return null
-        if (dragFrom === hand) return null
-        if (!HandCardZoom.showEnlarged(
-                settings.loadHandCardZoomMode(), handZoomedByTap, top.faceUp)
-        ) return null
-        val base = baseRectOf(hand) ?: return null
-        val w = CARD_W * scaleU * HandCardZoom.SCALE
-        val h = CARD_H * scaleV * HandCardZoom.SCALE
-        val left = minOf(base.left, width - w)
-        // Im Extra-Layout: beide Stapel-Blöcke sind in den Ecken, daher immer nach innen vergrößern
-        return if (g.currentPlayer == 1) {
-            // Gegner (Block 4, oben links): nach unten erinnern
-            RectF(left, base.bottom, left + w, base.bottom + h)
-        } else {
-            // Spieler (Block 2, unten rechts): nach oben erinnern
-            RectF(left, base.top - h, left + w, base.top)
-        }
     }
 
     /** True, wenn der Stapel zur Gegner-Zone (Block 4) gehört. */

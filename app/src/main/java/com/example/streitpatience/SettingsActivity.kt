@@ -26,12 +26,11 @@ class SettingsActivity : Activity() {
     private lateinit var priorityEnforced: RadioButton
     private lateinit var handFree: RadioButton
     private lateinit var handMustPlay: RadioButton
-    private lateinit var zoomAuto: RadioButton
-    private lateinit var zoomTap: RadioButton
     private lateinit var sequenceSwitch: Switch
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
     private lateinit var layoutExtra: RadioButton
+    private lateinit var layoutExtraVertical: RadioButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,17 +66,6 @@ class SettingsActivity : Activity() {
             text = getString(R.string.settings_hand_must_play)
             isChecked = rules.handCardRule == HandCardRuleOption.MUST_PLAY
         }
-        val zoomMode = settings.loadHandCardZoomMode()
-        zoomAuto = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_zoom_auto)
-            isChecked = zoomMode == HandCardZoomMode.AUTO
-        }
-        zoomTap = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_zoom_tap)
-            isChecked = zoomMode == HandCardZoomMode.TAP
-        }
         sequenceSwitch = Switch(this).apply {
             text = getString(R.string.settings_sequence_moves)
             isChecked = rules.sequenceMovesEnabled
@@ -96,6 +84,11 @@ class SettingsActivity : Activity() {
             id = View.generateViewId()
             text = getString(R.string.settings_layout_extra)
             isChecked = layoutMode == LayoutMode.EXTRA
+        }
+        layoutExtraVertical = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.settings_layout_extra_vertical)
+            isChecked = layoutMode == LayoutMode.EXTRA_VERTICAL
         }
 
         fun heading(textRes: Int) = TextView(this).apply {
@@ -118,14 +111,11 @@ class SettingsActivity : Activity() {
             addView(handFree)
             addView(handMustPlay)
         }
-        val zoomGroup = RadioGroup(this).apply {
-            addView(zoomAuto)
-            addView(zoomTap)
-        }
         val layoutGroup = RadioGroup(this).apply {
             addView(layoutClassic)
             addView(layoutZones)
             addView(layoutExtra)
+            addView(layoutExtraVertical)
         }
 
         val saveButton = Button(this).apply {
@@ -144,6 +134,31 @@ class SettingsActivity : Activity() {
             addView(cancelButton)
         }
 
+        // Debug: Log-Export (nur in Debug-Builds sichtbar)
+        val debugSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
+            setPadding(0, padding(24), 0, 0)
+            addView(Button(this@SettingsActivity).apply {
+                text = "Debug-Log exportieren"
+                setOnClickListener {
+                    val logText = GameLog.dump()
+                    if (logText.isEmpty()) {
+                        android.widget.Toast.makeText(
+                            this@SettingsActivity, "Log ist leer", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_SUBJECT, "Streitpatience Debug-Log")
+                        putExtra(android.content.Intent.EXTRA_TEXT, logText)
+                    }
+                    startActivity(android.content.Intent.createChooser(sendIntent, "Log exportieren"))
+                }
+            })
+        }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding(20), padding(20), padding(20), padding(20))
@@ -160,11 +175,10 @@ class SettingsActivity : Activity() {
             addView(priorityGroup)
             addView(heading(R.string.settings_hand_title))
             addView(handGroup)
-            addView(heading(R.string.settings_zoom_title))
-            addView(zoomGroup)
             addView(sequenceSwitch)
             addView(description(R.string.settings_sequence_desc))
             addView(buttonRow)
+            addView(debugSection)
         }
 
         setContentView(ScrollView(this).apply { addView(content) })
@@ -182,13 +196,11 @@ class SettingsActivity : Activity() {
         )
         layoutSettings.save(
             when {
+                layoutExtraVertical.isChecked -> LayoutMode.EXTRA_VERTICAL
                 layoutExtra.isChecked -> LayoutMode.EXTRA
                 layoutZones.isChecked -> LayoutMode.ZONES
                 else -> LayoutMode.CLASSIC
             }
-        )
-        settings.saveHandCardZoomMode(
-            if (zoomTap.isChecked) HandCardZoomMode.TAP else HandCardZoomMode.AUTO
         )
         finish()
     }

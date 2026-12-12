@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var gameView: GameView
     private lateinit var zonesGameView: ZonesGameView
     private lateinit var extraGameView: ExtraGameView
+    private lateinit var extraVerticalGameView: ExtraVerticalGameView
     private var currentDialog: AlertDialog? = null
     private var downloadDialog: AlertDialog? = null
     private var downloadProgressBar: ProgressBar? = null
@@ -82,9 +83,11 @@ class MainActivity : Activity() {
         gameView = GameView(this)
         zonesGameView = ZonesGameView(this)
         extraGameView = ExtraGameView(this)
+        extraVerticalGameView = ExtraVerticalGameView(this)
         // Beide alternative Layouts zeigen dasselbe Spiel-Objekt wie das klassische Layout
         zonesGameView.game = gameView.game
         extraGameView.game = gameView.game
+        extraVerticalGameView.game = gameView.game
         // HUD-Icons des Zonen-Layouts: Zahnrad oeffnet direkt die Einstellungen,
         // Zurueck-Pfeil geht zum Startmenue
         zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -135,6 +138,30 @@ class MainActivity : Activity() {
         }
         extraGameView.endScreenScores = ::endScreenScoreSummary
         extraGameView.onEndToMenu = { showStartMenu() }
+        // ExtraVerticalGameView-Callbacks: gleiche Logik wie ExtraGameView (ohne Rückgängig-Button)
+        extraVerticalGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
+        extraVerticalGameView.onBackClick = { showStartMenu() }
+        extraVerticalGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
+        extraVerticalGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
+        extraVerticalGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
+        extraVerticalGameView.onAfterAction = {
+            extraVerticalGameView.invalidate()
+            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+        }
+        extraVerticalGameView.endScreenScores = ::endScreenScoreSummary
+        extraVerticalGameView.onEndToMenu = { showStartMenu() }
+        // Klopfen-Button (Stopp): lokaler Spieler ruft Stopp, wenn ein übersehener Pflichtzug vorliegt
+        extraVerticalGameView.onKnockClick = {
+            val g = gameView.game
+            val caller = extraVerticalGameView.localPlayer ?: g.currentPlayer
+            if (g.claimStopp(caller)) {
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+                gameView.onLocalAction?.invoke()
+            }
+        }
 
         // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
         loadScores()
@@ -173,6 +200,13 @@ class MainActivity : Activity() {
             )
             addView(
                 extraGameView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                extraVerticalGameView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -233,21 +267,24 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen) oder ExtraGameView (Extra) ein. */
+    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
     private fun applyLayoutMode() {
         val zones = layoutMode == LayoutMode.ZONES
         val extra = layoutMode == LayoutMode.EXTRA
+        val extraVertical = layoutMode == LayoutMode.EXTRA_VERTICAL
         zonesGameView.visibility = if (zones) View.VISIBLE else View.GONE
         extraGameView.visibility = if (extra) View.VISIBLE else View.GONE
-        gameView.visibility = if (zones || extra) View.GONE else View.VISIBLE
+        extraVerticalGameView.visibility = if (extraVertical) View.VISIBLE else View.GONE
+        gameView.visibility = if (zones || extra || extraVertical) View.GONE else View.VISIBLE
         updateMenuButtonVisibility()
     }
 
-    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-/Extra-Layout: Zurück-Pfeil in der HUD). */
+    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-/Extra-/Extra-Senkrecht-Layout: Zurück-Pfeil in der HUD). */
     private fun updateMenuButtonVisibility() {
         menuButton.visibility =
             if (startMenu.visibility == View.VISIBLE ||
-                layoutMode == LayoutMode.ZONES || layoutMode == LayoutMode.EXTRA) View.GONE
+                layoutMode == LayoutMode.ZONES || layoutMode == LayoutMode.EXTRA ||
+                layoutMode == LayoutMode.EXTRA_VERTICAL) View.GONE
             else View.VISIBLE
     }
 
@@ -387,6 +424,7 @@ class MainActivity : Activity() {
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
+        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         gameStarted = true
         startMenu.visibility = View.GONE
@@ -507,9 +545,11 @@ class MainActivity : Activity() {
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
+        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         gameView.invalidate()
         zonesGameView.invalidate()
         extraGameView.invalidate()
+        extraVerticalGameView.invalidate()
         gameStarted = true
         return true
     }
@@ -542,6 +582,8 @@ class MainActivity : Activity() {
         multiplayerManager.onSessionStarted = { localPlayer ->
             gameView.localPlayer = localPlayer
             zonesGameView.localPlayer = localPlayer
+            extraGameView.localPlayer = localPlayer
+            extraVerticalGameView.localPlayer = localPlayer
             startMenu.visibility = View.GONE
             gameStarted = true
             updateMenuButtonVisibility()
@@ -550,6 +592,8 @@ class MainActivity : Activity() {
                 gameView.game.newGame()
                 gameView.invalidate()
                 zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
                 multiplayerManager.sendNewGame(gameView.game.serialize())
             }
         }
@@ -558,6 +602,8 @@ class MainActivity : Activity() {
                 gameView.game.deserialize(gameJson)
                 gameView.invalidate()
                 zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
             } catch (e: Exception) {
                 // Ungültiger Zustand: ignorieren, nächster Zug synchronisiert erneut
             }
@@ -567,6 +613,8 @@ class MainActivity : Activity() {
             gameStarted = true
             gameView.invalidate()
             zonesGameView.invalidate()
+            extraGameView.invalidate()
+            extraVerticalGameView.invalidate()
             multiplayerManager.sendNewGame(gameView.game.serialize())
         }
         gameView.onLocalAction = {
@@ -583,6 +631,8 @@ class MainActivity : Activity() {
         multiplayerManager.stop()
         gameView.localPlayer = null
         zonesGameView.localPlayer = null
+        extraGameView.localPlayer = null
+        extraVerticalGameView.localPlayer = null
     }
 
     /** Prüft Bluetooth-Voraussetzungen; fragt Berechtigung/Einschalten bei Bedarf nach. */
@@ -759,6 +809,7 @@ class MainActivity : Activity() {
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
+        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         nameRedInput.setText(playerRed)
         nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
@@ -779,6 +830,8 @@ class MainActivity : Activity() {
         }
         gameView.invalidate()
         zonesGameView.invalidate()
+        extraGameView.invalidate()
+        extraVerticalGameView.invalidate()
         if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
     }
 
@@ -793,6 +846,7 @@ class MainActivity : Activity() {
         gameView.invalidate()
         zonesGameView.invalidate()
         extraGameView.invalidate()
+        extraVerticalGameView.invalidate()
         // Versucht, eine ausstehende Installation abzuschließen
         updateManager.tryInstallPending()
     }
