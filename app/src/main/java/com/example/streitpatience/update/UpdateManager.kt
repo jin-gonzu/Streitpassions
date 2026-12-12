@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.util.Log
-import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -238,7 +237,7 @@ class UpdateManager(
         conn.setRequestProperty("Accept", "application/json")
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code für ${ReleaseInfo.VERSION_JSON_URL}")
+            if ((code !in 200..299)) throw IOException("HTTP $code für ${ReleaseInfo.VERSION_JSON_URL}")
             conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()

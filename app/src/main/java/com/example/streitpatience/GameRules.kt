@@ -13,7 +13,7 @@ data class GameRules(
     /** Handkarten-Regel: Eine aufgedeckte Handkarte mit gültigem Zug muss sofort gespielt werden. */
     val handCardRule: HandCardRuleOption = HandCardRuleOption.FREE,
     /** Kartenfolgen verschieben: Eine gültige Reihe im Tableau darf gemeinsam gezogen werden. */
-    val sequenceMovesEnabled: Boolean = true
+    val sequenceMovesEnabled: Boolean = true,
 ) {
     /**
      * Hausregel-Prüfung, die zusätzlich zu Game.baseCanMove() läuft.

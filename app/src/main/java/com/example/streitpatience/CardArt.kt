@@ -70,7 +70,7 @@ class CardArt(private val context: Context) {
         "card_13_hearts" to R.drawable.card_13_hearts,
         "card_13_diamonds" to R.drawable.card_13_diamonds,
         "card_13_clubs" to R.drawable.card_13_clubs,
-        "card_13_spades" to R.drawable.card_13_spades
+        "card_13_spades" to R.drawable.card_13_spades,
     )
 
     fun suitToSymbol(suit: Suit): String = when (suit) {
@@ -101,7 +101,7 @@ class CardArt(private val context: Context) {
             inScaled = true
         }
         val source = BitmapFactory.decodeResource(context.resources, resourceId, options)
-        if (source == null) return empty.also { bitmapCache[key] = it }
+            ?: return empty.also { bitmapCache[key] = it }
         val scaled = Bitmap.createScaledBitmap(source, w.toInt(), h.toInt(), true)
         bitmapCache[key] = scaled
         return scaled

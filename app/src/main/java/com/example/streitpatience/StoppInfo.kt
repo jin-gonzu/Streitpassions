@@ -13,5 +13,5 @@ data class StoppInfo(
     val playedTo: Pile?,
     val missedCard: Card?,
     val missedFrom: Pile?,
-    val missedTo: Pile?
+    val missedTo: Pile?,
 )

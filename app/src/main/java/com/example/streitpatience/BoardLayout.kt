@@ -8,9 +8,9 @@ import kotlin.math.min
  * Berechnet alle Positionen des Spielfelds.
  * width/height = Größe des GameView (Buttons liegen NICHT darin, sondern in eigenen Leisten).
  *
- *  Zone Schwarz:   [Dreizehner]   [Ablage]   [Hand]
- *  4 Reihen:       [Reihe ←]  [Ass][Ass]  [→ Reihe]
- *  Zone Rot:       [Dreizehner]   [Ablage]   [Hand]
+ *  Zone Schwarz:   Dreizehner   Ablage   Hand
+ *  4 Reihen:       Reihe ←  Ass Ass  → Reihe
+ *  Zone Rot:       Dreizehner   Ablage   Hand
  */
 class BoardLayout(val width: Float, val height: Float) {
     val cardH = min(width / 7.2f * 1.45f, height / 7.8f)
