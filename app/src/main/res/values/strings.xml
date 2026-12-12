@@ -90,6 +90,7 @@
     <string name="settings_layout_title">Layout</string>
     <string name="settings_layout_classic">Klassisch</string>
     <string name="settings_layout_zones">Zonen</string>
+    <string name="settings_layout_extra">Extra</string>
 
     <!-- Zonen-Layout (Platzhalter-Beschriftungen) -->
     <string name="zone_computer">Computer</string>

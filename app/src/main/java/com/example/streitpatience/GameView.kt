@@ -202,6 +202,9 @@ class GameView(context: Context) : View(context) {
         }
         invalidate()
         scheduleAiIfTurn()
+        // Damit auch alternative Layouts (Zones, Extra) den Zug sehen:
+        // onLocalAction löst in MainActivity die Invalidierung aller aktiven Layout-Views aus
+        onLocalAction?.invoke()
     }
 
     /** "Stopp!" ruft im Multiplayer nur der lokale Spieler, wenn er am Zug ist. */

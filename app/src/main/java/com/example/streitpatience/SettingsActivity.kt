@@ -31,6 +31,7 @@ class SettingsActivity : Activity() {
     private lateinit var sequenceSwitch: Switch
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
+    private lateinit var layoutExtra: RadioButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +92,11 @@ class SettingsActivity : Activity() {
             text = getString(R.string.settings_layout_zones)
             isChecked = layoutMode == LayoutMode.ZONES
         }
+        layoutExtra = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.settings_layout_extra)
+            isChecked = layoutMode == LayoutMode.EXTRA
+        }
 
         fun heading(textRes: Int) = TextView(this).apply {
             text = getString(textRes)
@@ -119,6 +125,7 @@ class SettingsActivity : Activity() {
         val layoutGroup = RadioGroup(this).apply {
             addView(layoutClassic)
             addView(layoutZones)
+            addView(layoutExtra)
         }
 
         val saveButton = Button(this).apply {
@@ -174,7 +181,11 @@ class SettingsActivity : Activity() {
             )
         )
         layoutSettings.save(
-            if (layoutZones.isChecked) LayoutMode.ZONES else LayoutMode.CLASSIC
+            when {
+                layoutExtra.isChecked -> LayoutMode.EXTRA
+                layoutZones.isChecked -> LayoutMode.ZONES
+                else -> LayoutMode.CLASSIC
+            }
         )
         settings.saveHandCardZoomMode(
             if (zoomTap.isChecked) HandCardZoomMode.TAP else HandCardZoomMode.AUTO

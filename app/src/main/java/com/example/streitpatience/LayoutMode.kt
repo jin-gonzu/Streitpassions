@@ -5,11 +5,13 @@ import android.content.Context
 /**
  * Das wählbare Layout des Spielfelds.
  * CLASSIC: bestehendes Layout in GameView.
- * ZONES:   geplantes 3-Zonen-Layout (Computer oben, Ass-Stapel Mitte, Spieler unten).
+ * ZONES:   3-Zonen-Layout (Computer oben, Ass-Stapel Mitte, Spieler unten).
+ * EXTRA:   Blöcke 1-4 (Häuser gemeinsam in der Mitte, Stapel/Familien in den Blöcken).
  */
 enum class LayoutMode(val value: String) {
     CLASSIC("classic"),
-    ZONES("zones");
+    ZONES("zones"),
+    EXTRA("extra");
 
     companion object {
         /** Parst den gespeicherten Wert; unbekannte/fehlende Werte ergeben CLASSIC. */

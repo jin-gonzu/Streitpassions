@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var updateManager: UpdateManager
     private lateinit var gameView: GameView
     private lateinit var zonesGameView: ZonesGameView
+    private lateinit var extraGameView: ExtraGameView
     private var currentDialog: AlertDialog? = null
     private var downloadDialog: AlertDialog? = null
     private var downloadProgressBar: ProgressBar? = null
@@ -76,8 +77,10 @@ class MainActivity : Activity() {
         multiplayerManager = MultiplayerManager(this)
         gameView = GameView(this)
         zonesGameView = ZonesGameView(this)
-        // Zonen-Layout zeigt dasselbe Spiel-Objekt wie das klassische Layout
+        extraGameView = ExtraGameView(this)
+        // Beide alternative Layouts zeigen dasselbe Spiel-Objekt wie das klassische Layout
         zonesGameView.game = gameView.game
+        extraGameView.game = gameView.game
         // HUD-Icons des Zonen-Layouts: Zahnrad oeffnet direkt die Einstellungen,
         // Zurueck-Pfeil geht zum Startmenue
         zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -107,6 +110,27 @@ class MainActivity : Activity() {
         gameView.onEndToMenu = { showStartMenu() }
         zonesGameView.endScreenScores = ::endScreenScoreSummary
         zonesGameView.onEndToMenu = { showStartMenu() }
+        // ExtraGameView-Callbacks: HUD + Aktionsleiste (gleiche Logik wie ZonesGameView)
+        extraGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
+        extraGameView.onBackClick = { showStartMenu() }
+        extraGameView.onUndoClick = {
+            val g = gameView.game
+            if (g.canUndo() && g.undo()) {
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                gameView.onLocalAction?.invoke()
+            }
+        }
+        extraGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
+        extraGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
+        extraGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
+        extraGameView.onAfterAction = {
+            extraGameView.invalidate()
+            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+        }
+        extraGameView.endScreenScores = ::endScreenScoreSummary
+        extraGameView.onEndToMenu = { showStartMenu() }
 
         // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
         loadScores()
@@ -144,6 +168,13 @@ class MainActivity : Activity() {
                 )
             )
             addView(
+                extraGameView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
                 menuButton,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -161,7 +192,7 @@ class MainActivity : Activity() {
         }
         setContentView(root)
 
-        // Layout-Umschaltung: klassisch (GameView) oder Zonen (ZonesGameView)
+        // Layout-Umschaltung: klassisch (GameView), Zonen (ZonesGameView) oder Extra (ExtraGameView)
         applyLayoutMode()
 
         // Menü-Button direkt unter den Einstellungs-Button oben rechts platzieren,
@@ -198,18 +229,21 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Blendet abhängig vom LayoutMode entweder GameView (klassisch) oder ZonesGameView (Zonen) ein. */
+    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen) oder ExtraGameView (Extra) ein. */
     private fun applyLayoutMode() {
         val zones = layoutMode == LayoutMode.ZONES
+        val extra = layoutMode == LayoutMode.EXTRA
         zonesGameView.visibility = if (zones) View.VISIBLE else View.GONE
-        gameView.visibility = if (zones) View.GONE else View.VISIBLE
+        extraGameView.visibility = if (extra) View.VISIBLE else View.GONE
+        gameView.visibility = if (zones || extra) View.GONE else View.VISIBLE
         updateMenuButtonVisibility()
     }
 
-    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-Layout: Zurück-Pfeil in der HUD). */
+    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-/Extra-Layout: Zurück-Pfeil in der HUD). */
     private fun updateMenuButtonVisibility() {
         menuButton.visibility =
-            if (startMenu.visibility == View.VISIBLE || layoutMode == LayoutMode.ZONES) View.GONE
+            if (startMenu.visibility == View.VISIBLE ||
+                layoutMode == LayoutMode.ZONES || layoutMode == LayoutMode.EXTRA) View.GONE
             else View.VISIBLE
     }
 
@@ -348,6 +382,7 @@ class MainActivity : Activity() {
         gameView.game.vsAi = vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
+        extraGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         startMenu.visibility = View.GONE
         updateMenuButtonVisibility()
@@ -465,8 +500,10 @@ class MainActivity : Activity() {
         if (vsAiToggle.isChecked != g.vsAi) vsAiToggle.isChecked = g.vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
+        extraGameView.setPlayerNames(playerRed, playerBlack)
         gameView.invalidate()
         zonesGameView.invalidate()
+        extraGameView.invalidate()
         return true
     }
 
@@ -711,6 +748,7 @@ class MainActivity : Activity() {
         playerBlack = savedInstanceState.getString(KEY_NAME_BLACK) ?: ScoreStore.DEFAULT_BLACK
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
+        extraGameView.setPlayerNames(playerRed, playerBlack)
         nameRedInput.setText(playerRed)
         nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
@@ -738,11 +776,12 @@ class MainActivity : Activity() {
         // Hausregeln aus den Einstellungen auf das laufende Spiel anwenden
         // (auch nach Rückkehr aus der SettingsActivity)
         gameView.game.rules = GameSettings(this).load()
-        // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch und Zonen)
+        // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch, Zonen und Extra)
         layoutMode = LayoutSettings(this).load()
         applyLayoutMode()
         gameView.invalidate()
         zonesGameView.invalidate()
+        extraGameView.invalidate()
         // Versucht, eine ausstehende Installation abzuschließen
         updateManager.tryInstallPending()
     }

@@ -15,7 +15,7 @@ data class ReleaseInfo(
     val apkName: String
 ) {
     companion object {
-        const val REPO = "YOUR_GITHUB_USERNAME/Streitpassions"
+        const val REPO = "jin-gonzu/Streitpassions"
         const val VERSION_JSON_URL = "https://github.com/$REPO/releases/latest/download/version.json"
 
         fun apkUrl(apkName: String) = "https://github.com/$REPO/releases/latest/download/$apkName"
