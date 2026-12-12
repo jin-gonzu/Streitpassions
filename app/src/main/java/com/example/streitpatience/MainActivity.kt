@@ -172,6 +172,7 @@ class MainActivity : Activity() {
         loadScores()
         loadPlayerNames()
         layoutMode = LayoutSettings(this).load()
+        applyCardStyles()
 
         // MenuButton und Startmenü vorab initialisieren, da loadSavedGame() diese (via updateMenuButtonVisibility, vsAiToggle etc.) benötigt
         menuButton = Button(this).apply {
@@ -273,6 +274,15 @@ class MainActivity : Activity() {
     }
 
     /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
+    /** Lädt den gespeicherten Kartenstil pro Layout in die Views. */
+    private fun applyCardStyles() {
+        val ls = LayoutSettings(this)
+        gameView.cardStyle = ls.loadCardStyle(LayoutMode.CLASSIC)
+        zonesGameView.cardStyle = ls.loadCardStyle(LayoutMode.ZONES)
+        extraGameView.cardStyle = ls.loadCardStyle(LayoutMode.EXTRA)
+        extraVerticalGameView.cardStyle = ls.loadCardStyle(LayoutMode.EXTRA_VERTICAL)
+    }
+
     private fun applyLayoutMode() {
         val zones = layoutMode == LayoutMode.ZONES
         val extra = layoutMode == LayoutMode.EXTRA
@@ -875,6 +885,7 @@ class MainActivity : Activity() {
         gameView.game.rules = GameSettings(this).load()
         // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch, Zonen und Extra)
         layoutMode = LayoutSettings(this).load()
+        applyCardStyles()
         applyLayoutMode()
         gameView.invalidate()
         zonesGameView.invalidate()

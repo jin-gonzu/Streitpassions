@@ -90,6 +90,11 @@ class ExtraVerticalGameView(context: Context) : View(context) {
     // ========== Multiplayer/KI ==========
 
     var localPlayer: Int? = null
+
+    /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
+    var cardStyle: CardStyle = CardStyle.MODERN
+
+    private val cardArt by lazy { CardArt(context) }
     var onLocalAction: (() -> Unit)? = null
     var onAfterAction: (() -> Unit)? = null
     var onGameEnd: ((winner: Int?) -> Unit)? = null
@@ -504,13 +509,13 @@ class ExtraVerticalGameView(context: Context) : View(context) {
         drawCardBack(
             canvas,
             RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u
+            highlighted = false, u, owner = pile.owner
         )
         val topCard = visible.lastOrNull()
         if (topCard != null && topCard.faceUp) {
             drawZoneCard(canvas, topCard, rect, highlighted = true, u)
         } else {
-            drawCardBack(canvas, rect, highlighted = true, u)
+            drawCardBack(canvas, rect, highlighted = true, u, owner = pile.owner)
         }
         drawCountBadge(canvas, pile.cards.size, rect, zoneColor, u, v)
     }
@@ -541,7 +546,7 @@ class ExtraVerticalGameView(context: Context) : View(context) {
         drawCardBack(
             canvas,
             RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u
+            highlighted = false, u, owner = pile.owner
         )
         drawZoneCard(canvas, visible.last(), rect, highlighted = true, u)
         drawCountBadge(canvas, pile.cards.size, rect, ORANGE, u, v)
@@ -549,12 +554,17 @@ class ExtraVerticalGameView(context: Context) : View(context) {
 
     private fun drawZoneCard(canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float, textRight: Boolean = false) {
         paint.alpha = if (highlighted) 255 else 160
-        if (card.faceUp) drawCardFace(canvas, card, rect, highlighted, u, textRight) else drawCardBack(canvas, rect, highlighted, u)
+        if (card.faceUp) drawCardFace(canvas, card, rect, highlighted, u, textRight) else drawCardBack(canvas, rect, highlighted, u, owner = card.owner)
         paint.alpha = 255
     }
 
-    private fun drawCardBack(canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float) {
+    private fun drawCardBack(canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float, owner: Int = -1) {
         val r = CARD_RADIUS * u
+        if (cardStyle == CardStyle.CLASSIC && owner >= 0) {
+            val bmp = cardArt.bitmap(cardArt.backResourceKey(owner), rect.width(), rect.height())
+            canvas.drawBitmap(bmp, null, rect, paint)
+            return
+        }
         if (highlighted) drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
         paint.color = context.getColor(R.color.card_background_black)
@@ -567,6 +577,17 @@ class ExtraVerticalGameView(context: Context) : View(context) {
 
     private fun drawCardFace(canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float, textRight: Boolean = false) {
         val r = CARD_RADIUS * u
+        if (cardStyle == CardStyle.CLASSIC) {
+            val bmp = cardArt.bitmap(card, rect.width(), rect.height())
+            canvas.drawBitmap(bmp, null, rect, paint)
+            if (highlighted) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f * u
+                paint.color = GOLD
+                canvas.drawRoundRect(rect, r, r, paint)
+            }
+            return
+        }
         if (highlighted) drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
         paint.color = context.getColor(R.color.card_face_up)

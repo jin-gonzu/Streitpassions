@@ -165,6 +165,11 @@ class GameView(context: Context) : View(context) {
             requestLayout()
         }
 
+    /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
+    var cardStyle: CardStyle = CardStyle.CLASSIC
+
+    private val cardArt by lazy { CardArt(context) }
+
     /** Im Multiplayer und gegen die KI darf nur der Spieler am Zug Eingaben tätigen. */
     private fun inputAllowed(): Boolean =
         (localPlayer == null || game.currentPlayer == localPlayer) &&
@@ -842,108 +847,6 @@ class GameView(context: Context) : View(context) {
         }
     }
 
-    /** Cache für geladene Bitmaps */
-    private val bitmapCache = mutableMapOf<String, Bitmap>()
-
-    /**
-     * Statische Zuordnung der Karten-Ressourcen-Namen zu Drawable-IDs – statt
-     * resources.getIdentifier (Reflection, Lint DiscouragedApi, Issue #16).
-     * Die Schlüssel entsprechen resourceKey in getCardBitmap().
-     */
-    private val cardDrawableIds: Map<String, Int> = mapOf(
-        "back_black" to R.drawable.back_black,
-        "back_red" to R.drawable.back_red,
-        "card_1_hearts" to R.drawable.card_1_hearts,
-        "card_1_diamonds" to R.drawable.card_1_diamonds,
-        "card_1_clubs" to R.drawable.card_1_clubs,
-        "card_1_spades" to R.drawable.card_1_spades,
-        "card_2_hearts" to R.drawable.card_2_hearts,
-        "card_2_diamonds" to R.drawable.card_2_diamonds,
-        "card_2_clubs" to R.drawable.card_2_clubs,
-        "card_2_spades" to R.drawable.card_2_spades,
-        "card_3_hearts" to R.drawable.card_3_hearts,
-        "card_3_diamonds" to R.drawable.card_3_diamonds,
-        "card_3_clubs" to R.drawable.card_3_clubs,
-        "card_3_spades" to R.drawable.card_3_spades,
-        "card_4_hearts" to R.drawable.card_4_hearts,
-        "card_4_diamonds" to R.drawable.card_4_diamonds,
-        "card_4_clubs" to R.drawable.card_4_clubs,
-        "card_4_spades" to R.drawable.card_4_spades,
-        "card_5_hearts" to R.drawable.card_5_hearts,
-        "card_5_diamonds" to R.drawable.card_5_diamonds,
-        "card_5_clubs" to R.drawable.card_5_clubs,
-        "card_5_spades" to R.drawable.card_5_spades,
-        "card_6_hearts" to R.drawable.card_6_hearts,
-        "card_6_diamonds" to R.drawable.card_6_diamonds,
-        "card_6_clubs" to R.drawable.card_6_clubs,
-        "card_6_spades" to R.drawable.card_6_spades,
-        "card_7_hearts" to R.drawable.card_7_hearts,
-        "card_7_diamonds" to R.drawable.card_7_diamonds,
-        "card_7_clubs" to R.drawable.card_7_clubs,
-        "card_7_spades" to R.drawable.card_7_spades,
-        "card_8_hearts" to R.drawable.card_8_hearts,
-        "card_8_diamonds" to R.drawable.card_8_diamonds,
-        "card_8_clubs" to R.drawable.card_8_clubs,
-        "card_8_spades" to R.drawable.card_8_spades,
-        "card_9_hearts" to R.drawable.card_9_hearts,
-        "card_9_diamonds" to R.drawable.card_9_diamonds,
-        "card_9_clubs" to R.drawable.card_9_clubs,
-        "card_9_spades" to R.drawable.card_9_spades,
-        "card_10_hearts" to R.drawable.card_10_hearts,
-        "card_10_diamonds" to R.drawable.card_10_diamonds,
-        "card_10_clubs" to R.drawable.card_10_clubs,
-        "card_10_spades" to R.drawable.card_10_spades,
-        "card_11_hearts" to R.drawable.card_11_hearts,
-        "card_11_diamonds" to R.drawable.card_11_diamonds,
-        "card_11_clubs" to R.drawable.card_11_clubs,
-        "card_11_spades" to R.drawable.card_11_spades,
-        "card_12_hearts" to R.drawable.card_12_hearts,
-        "card_12_diamonds" to R.drawable.card_12_diamonds,
-        "card_12_clubs" to R.drawable.card_12_clubs,
-        "card_12_spades" to R.drawable.card_12_spades,
-        "card_13_hearts" to R.drawable.card_13_hearts,
-        "card_13_diamonds" to R.drawable.card_13_diamonds,
-        "card_13_clubs" to R.drawable.card_13_clubs,
-        "card_13_spades" to R.drawable.card_13_spades
-    )
-
-    private fun getCardBitmap(card: Card, w: Float, h: Float): Bitmap {
-        val resourceKey = if (card.faceUp) "card_${card.rank}_${suitToSymbol(card.suit)}" else "back_${if (card.owner == 0) "red" else "black"}"
-        // Cache-Key um Zielgroesse ergaenzen, damit Overlay- und Board-Groesse getrennt gecacht werden
-        val key = "${resourceKey}_${w.toInt()}"
-
-        if (bitmapCache[key] != null) return bitmapCache[key]!!
-
-        val resourceId = cardDrawableIds[resourceKey] ?: 0
-        if (resourceId == 0) {
-            // Fallback: leere Bitmap – einmalig pro Key cachen statt bei jedem Aufruf neu zu allokieren
-            return Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
-                .also { bitmapCache[key] = it }
-        }
-        
-        val options = BitmapFactory.Options().apply {
-            inMutable = true
-            inScaled = true
-        }
-        val sourceBitmap = BitmapFactory.decodeResource(resources, resourceId, options)
-        if (sourceBitmap == null) {
-            // Fallback: leere Bitmap – einmalig pro Key cachen statt bei jedem Aufruf neu zu allokieren
-            return Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
-                .also { bitmapCache[key] = it }
-        }
-        
-        // Skalieren auf die gewünschte Größe
-        val scaledBitmap = Bitmap.createScaledBitmap(sourceBitmap, w.toInt(), h.toInt(), true)
-        bitmapCache[key] = scaledBitmap
-        return scaledBitmap
-    }
-
-    private fun suitToSymbol(suit: Suit): String = when (suit) {
-        Suit.HERZ -> "hearts"
-        Suit.KARO -> "diamonds"
-        Suit.KREUZ -> "clubs"
-        Suit.PIK -> "spades"
-    }
 
     private fun drawCardContents(
         canvas: Canvas,
@@ -955,42 +858,13 @@ class GameView(context: Context) : View(context) {
         invalid: Boolean
     ) {
         val h = w * 1.45f
-        val bitmap = getCardBitmap(card, w, h)
-        
-        if (bitmap.width > 0 && bitmap.height > 0) {
+        if (cardStyle == CardStyle.CLASSIC) {
+            val bitmap = cardArt.bitmap(card, w, h)
             canvas.drawBitmap(bitmap, x, y, paint)
         } else {
-            // Fallback: alte Zeichnmethode
-            val rect = RectF(x + 2, y, x + w - 2, y + h)
-            paint.style = Paint.Style.FILL
-            paint.color = when {
-                card.faceUp -> Color.WHITE
-                card.owner == 0 -> Color.rgb(165, 32, 40)
-                else -> Color.rgb(28, 28, 34)
-            }
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
-
-            if (invalid) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 6f
-                paint.color = Color.rgb(220, 30, 30)
-                canvas.drawRoundRect(rect, 10f, 10f, paint)
-                paint.style = Paint.Style.FILL
-                paint.color = Color.argb(60, 220, 30, 30)
-                canvas.drawRoundRect(rect, 10f, 10f, paint)
-            }
-
-            if (!card.faceUp) return
-            val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
-            val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
-            drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
-            drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
+            drawFaceCanvas(canvas, card, x, y, w, h, alignRight)
         }
-        
+
         if (invalid) {
             // Roter Rahmen für ungültige Züge
             paint.style = Paint.Style.STROKE
@@ -998,6 +872,27 @@ class GameView(context: Context) : View(context) {
             paint.color = Color.rgb(220, 30, 30)
             canvas.drawRect(RectF(x, y, x + w, y + h), paint)
         }
+    }
+
+    /** MODERN-Stil: Karte per Canvas zeichnen (Rang + Symbol). */
+    private fun drawFaceCanvas(canvas: Canvas, card: Card, x: Float, y: Float, w: Float, h: Float, alignRight: Boolean) {
+        val rect = RectF(x + 2, y, x + w - 2, y + h)
+        paint.style = Paint.Style.FILL
+        paint.color = when {
+            card.faceUp -> Color.WHITE
+            card.owner == 0 -> Color.rgb(165, 32, 40)
+            else -> Color.rgb(28, 28, 34)
+        }
+        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
+        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        if (!card.faceUp) return
+        val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
+        val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
+        drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
+        drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
     }
 
     private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int) {

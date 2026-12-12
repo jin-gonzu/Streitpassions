@@ -35,8 +35,17 @@ class LayoutSettings(context: Context) {
         prefs.edit().putString(KEY_LAYOUT_MODE, mode.value).apply()
     }
 
+    /** Gespeicherter Kartenstil für das Layout [mode] (Default: MODERN). */
+    fun loadCardStyle(mode: LayoutMode): CardStyle =
+        CardStyle.fromValue(prefs.getString(KEY_CARD_STYLE_PREFIX + mode.value, null))
+
+    fun saveCardStyle(mode: LayoutMode, style: CardStyle) {
+        prefs.edit().putString(KEY_CARD_STYLE_PREFIX + mode.value, style.value).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "streitpatience_layout"
         const val KEY_LAYOUT_MODE = "layout_mode"
+        private const val KEY_CARD_STYLE_PREFIX = "card_style_"
     }
 }

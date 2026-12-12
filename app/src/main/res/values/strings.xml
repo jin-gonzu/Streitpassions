@@ -81,6 +81,9 @@
     <string name="settings_layout_zones">Zonen</string>
     <string name="settings_layout_extra">Extra</string>
     <string name="settings_layout_extra_vertical">Extra - Senkrecht</string>
+    <string name="settings_card_style_title">Kartenstil pro Layout</string>
+    <string name="card_style_modern">Modern (Symbol + Zahl)</string>
+    <string name="card_style_classic">Klassisch (Kartengrafiken)</string>
 
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>

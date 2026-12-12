@@ -4,10 +4,12 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.LinearLayout
@@ -31,6 +33,7 @@ class SettingsActivity : Activity() {
     private lateinit var layoutZones: RadioButton
     private lateinit var layoutExtra: RadioButton
     private lateinit var layoutExtraVertical: RadioButton
+    private lateinit var cardStyleSpinners: Map<LayoutMode, Spinner>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,6 +120,21 @@ class SettingsActivity : Activity() {
             addView(layoutExtra)
             addView(layoutExtraVertical)
         }
+        // Kartenstil pro Layout wählbar
+        cardStyleSpinners = LayoutMode.entries.associateWith { mode ->
+            Spinner(this).apply {
+                val styles = listOf(
+                    getString(R.string.card_style_modern),
+                    getString(R.string.card_style_classic)
+                )
+                adapter = ArrayAdapter(
+                    this@SettingsActivity,
+                    android.R.layout.simple_spinner_dropdown_item,
+                    styles
+                )
+                setSelection(if (layoutSettings.loadCardStyle(mode) == CardStyle.CLASSIC) 1 else 0)
+            }
+        }
 
         val saveButton = Button(this).apply {
             text = getString(R.string.settings_save)
@@ -169,6 +187,20 @@ class SettingsActivity : Activity() {
             })
             addView(heading(R.string.settings_layout_title))
             addView(layoutGroup)
+            addView(heading(R.string.settings_card_style_title))
+            for ((mode, spinner) in cardStyleSpinners) {
+                addView(TextView(this@SettingsActivity).apply {
+                    text = when (mode) {
+                        LayoutMode.CLASSIC -> getString(R.string.settings_layout_classic)
+                        LayoutMode.ZONES -> getString(R.string.settings_layout_zones)
+                        LayoutMode.EXTRA -> getString(R.string.settings_layout_extra)
+                        LayoutMode.EXTRA_VERTICAL -> getString(R.string.settings_layout_extra_vertical)
+                    }
+                    textSize = 13f
+                    setPadding(padding(4), padding(8), 0, 0)
+                })
+                addView(spinner)
+            }
             addView(stoppSwitch)
             addView(description(R.string.settings_stopp_desc))
             addView(heading(R.string.settings_priority_title))
@@ -202,6 +234,12 @@ class SettingsActivity : Activity() {
                 else -> LayoutMode.CLASSIC
             }
         )
+        for ((mode, spinner) in cardStyleSpinners) {
+            layoutSettings.saveCardStyle(
+                mode,
+                if (spinner.selectedItemPosition == 1) CardStyle.CLASSIC else CardStyle.MODERN
+            )
+        }
         finish()
     }
 }

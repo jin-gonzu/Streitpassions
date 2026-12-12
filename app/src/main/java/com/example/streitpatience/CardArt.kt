@@ -1,0 +1,113 @@
+package com.example.streitpatience
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+
+/**
+ * Lädt die PNG-Kartengrafiken (CardStyle.CLASSIC) als Bitmap – von allen
+ * Layout-Views nutzbar, die den klassischen Stil rendern.
+ */
+class CardArt(private val context: Context) {
+
+    private val bitmapCache = mutableMapOf<String, Bitmap>()
+
+    /**
+     * Statische Zuordnung der Karten-Ressourcen-Namen zu Drawable-IDs – statt
+     * resources.getIdentifier (Reflection, Lint DiscouragedApi, Issue #16).
+     */
+    private val cardDrawableIds: Map<String, Int> = mapOf(
+        "back_black" to R.drawable.back_black,
+        "back_red" to R.drawable.back_red,
+        "card_1_hearts" to R.drawable.card_1_hearts,
+        "card_1_diamonds" to R.drawable.card_1_diamonds,
+        "card_1_clubs" to R.drawable.card_1_clubs,
+        "card_1_spades" to R.drawable.card_1_spades,
+        "card_2_hearts" to R.drawable.card_2_hearts,
+        "card_2_diamonds" to R.drawable.card_2_diamonds,
+        "card_2_clubs" to R.drawable.card_2_clubs,
+        "card_2_spades" to R.drawable.card_2_spades,
+        "card_3_hearts" to R.drawable.card_3_hearts,
+        "card_3_diamonds" to R.drawable.card_3_diamonds,
+        "card_3_clubs" to R.drawable.card_3_clubs,
+        "card_3_spades" to R.drawable.card_3_spades,
+        "card_4_hearts" to R.drawable.card_4_hearts,
+        "card_4_diamonds" to R.drawable.card_4_diamonds,
+        "card_4_clubs" to R.drawable.card_4_clubs,
+        "card_4_spades" to R.drawable.card_4_spades,
+        "card_5_hearts" to R.drawable.card_5_hearts,
+        "card_5_diamonds" to R.drawable.card_5_diamonds,
+        "card_5_clubs" to R.drawable.card_5_clubs,
+        "card_5_spades" to R.drawable.card_5_spades,
+        "card_6_hearts" to R.drawable.card_6_hearts,
+        "card_6_diamonds" to R.drawable.card_6_diamonds,
+        "card_6_clubs" to R.drawable.card_6_clubs,
+        "card_6_spades" to R.drawable.card_6_spades,
+        "card_7_hearts" to R.drawable.card_7_hearts,
+        "card_7_diamonds" to R.drawable.card_7_diamonds,
+        "card_7_clubs" to R.drawable.card_7_clubs,
+        "card_7_spades" to R.drawable.card_7_spades,
+        "card_8_hearts" to R.drawable.card_8_hearts,
+        "card_8_diamonds" to R.drawable.card_8_diamonds,
+        "card_8_clubs" to R.drawable.card_8_clubs,
+        "card_8_spades" to R.drawable.card_8_spades,
+        "card_9_hearts" to R.drawable.card_9_hearts,
+        "card_9_diamonds" to R.drawable.card_9_diamonds,
+        "card_9_clubs" to R.drawable.card_9_clubs,
+        "card_9_spades" to R.drawable.card_9_spades,
+        "card_10_hearts" to R.drawable.card_10_hearts,
+        "card_10_diamonds" to R.drawable.card_10_diamonds,
+        "card_10_clubs" to R.drawable.card_10_clubs,
+        "card_10_spades" to R.drawable.card_10_spades,
+        "card_11_hearts" to R.drawable.card_11_hearts,
+        "card_11_diamonds" to R.drawable.card_11_diamonds,
+        "card_11_clubs" to R.drawable.card_11_clubs,
+        "card_11_spades" to R.drawable.card_11_spades,
+        "card_12_hearts" to R.drawable.card_12_hearts,
+        "card_12_diamonds" to R.drawable.card_12_diamonds,
+        "card_12_clubs" to R.drawable.card_12_clubs,
+        "card_12_spades" to R.drawable.card_12_spades,
+        "card_13_hearts" to R.drawable.card_13_hearts,
+        "card_13_diamonds" to R.drawable.card_13_diamonds,
+        "card_13_clubs" to R.drawable.card_13_clubs,
+        "card_13_spades" to R.drawable.card_13_spades
+    )
+
+    fun suitToSymbol(suit: Suit): String = when (suit) {
+        Suit.HERZ -> "hearts"
+        Suit.KARO -> "diamonds"
+        Suit.KREUZ -> "clubs"
+        Suit.PIK -> "spades"
+    }
+
+    /** Ressourcen-Schlüssel der Karte (Vorderseite) bzw. Rückseite nach Besitzer. */
+    fun resourceKey(card: Card): String =
+        if (card.faceUp) "card_${card.rank}_${suitToSymbol(card.suit)}"
+        else "back_${if (card.owner == 0) "red" else "black"}"
+
+    fun backResourceKey(owner: Int): String = "back_${if (owner == 0) "red" else "black"}"
+
+    /** Bitmap zur Karte in Zielgröße [w] x [h]; bei fehlender Ressource eine leere Bitmap. */
+    fun bitmap(resourceKey: String, w: Float, h: Float): Bitmap {
+        val key = "${resourceKey}_${w.toInt()}"
+        bitmapCache[key]?.let { return it }
+        val empty = Bitmap.createBitmap(
+            w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888
+        )
+        val resourceId = cardDrawableIds[resourceKey] ?: 0
+        if (resourceId == 0) return empty.also { bitmapCache[key] = it }
+        val options = BitmapFactory.Options().apply {
+            inMutable = true
+            inScaled = true
+        }
+        val source = BitmapFactory.decodeResource(context.resources, resourceId, options)
+        if (source == null) return empty.also { bitmapCache[key] = it }
+        val scaled = Bitmap.createScaledBitmap(source, w.toInt(), h.toInt(), true)
+        bitmapCache[key] = scaled
+        return scaled
+    }
+
+    fun bitmap(card: Card, w: Float, h: Float): Bitmap = bitmap(resourceKey(card), w, h)
+
+    fun clearCache() = bitmapCache.clear()
+}

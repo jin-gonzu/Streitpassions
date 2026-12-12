@@ -106,6 +106,11 @@ class ZonesGameView(context: Context) : View(context) {
     /** Nur der lokale Spieler darf ziehen (Multiplayer/KI), wie in GameView. */
     var localPlayer: Int? = null
 
+    /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
+    var cardStyle: CardStyle = CardStyle.MODERN
+
+    private val cardArt by lazy { CardArt(context) }
+
     /** Spieler, dessen Zone unten (grün) liegt: im Multiplayer der lokale
      *  Spieler, sonst Spieler 0 (Hotseat / gegen die KI). */
     private val bottomPlayer: Int
@@ -601,14 +606,14 @@ class ZonesGameView(context: Context) : View(context) {
         drawCardBack(
             canvas,
             RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u, upsideDown
+            highlighted = false, u, upsideDown, owner = pile.owner
         )
         // Aufgedeckte oberste Karte sichtbar zeigen (Issue #1), sonst Rückseite
         val topCard = visible.lastOrNull()
         if (topCard != null && topCard.faceUp) {
             drawZoneCard(canvas, topCard, rect, highlighted = true, u, upsideDown)
         } else {
-            drawCardBack(canvas, rect, highlighted = true, u, upsideDown)
+            drawCardBack(canvas, rect, highlighted = true, u, upsideDown, owner = pile.owner)
         }
         drawCountBadge(canvas, pile.cards.size, rect, zoneColor, u, v, badgeAbove)
     }
@@ -645,7 +650,7 @@ class ZonesGameView(context: Context) : View(context) {
         drawCardBack(
             canvas,
             RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u, upsideDown
+            highlighted = false, u, upsideDown, owner = pile.owner
         )
         drawZoneCard(canvas, visible.last(), rect, highlighted = true, u, upsideDown)
         drawCountBadge(canvas, pile.cards.size, rect, ORANGE, u, v, badgeAbove)
@@ -676,7 +681,7 @@ class ZonesGameView(context: Context) : View(context) {
      *  Mittelpunkt (Computer-Zone oben: Karten stehen kopfüber). */
     private fun drawZoneCard(canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float, upsideDown: Boolean = false) {
         paint.alpha = if (highlighted) 255 else 160
-        if (card.faceUp) drawCardFace(canvas, card, rect, highlighted, u, upsideDown) else drawCardBack(canvas, rect, highlighted, u, upsideDown)
+        if (card.faceUp) drawCardFace(canvas, card, rect, highlighted, u, upsideDown) else drawCardBack(canvas, rect, highlighted, u, upsideDown, card.owner)
         paint.alpha = 255
     }
 
@@ -705,11 +710,17 @@ class ZonesGameView(context: Context) : View(context) {
 
     /** Kartenrückseite (verdeckt): dunkle Füllung. [highlighted] = goldener Rand.
      *  [upsideDown] dreht die Karte um 180° um ihren Mittelpunkt. */
-    private fun drawCardBack(canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float, upsideDown: Boolean = false) {
+    private fun drawCardBack(canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float, upsideDown: Boolean = false, owner: Int = -1) {
         val r = CARD_RADIUS * u
         if (upsideDown) {
             canvas.save()
             canvas.rotate(180f, rect.centerX(), rect.centerY())
+        }
+        if (cardStyle == CardStyle.CLASSIC && owner >= 0) {
+            val bmp = cardArt.bitmap(cardArt.backResourceKey(owner), rect.width(), rect.height())
+            canvas.drawBitmap(bmp, null, rect, paint)
+            if (upsideDown) canvas.restore()
+            return
         }
         if (highlighted) drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
@@ -729,6 +740,18 @@ class ZonesGameView(context: Context) : View(context) {
         if (upsideDown) {
             canvas.save()
             canvas.rotate(180f, rect.centerX(), rect.centerY())
+        }
+        if (cardStyle == CardStyle.CLASSIC) {
+            val bmp = cardArt.bitmap(card, rect.width(), rect.height())
+            canvas.drawBitmap(bmp, null, rect, paint)
+            if (highlighted) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f * u
+                paint.color = GOLD
+                canvas.drawRoundRect(rect, r, r, paint)
+            }
+            if (upsideDown) canvas.restore()
+            return
         }
         if (highlighted) drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
