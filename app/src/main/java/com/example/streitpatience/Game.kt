@@ -341,6 +341,12 @@ class Game : Parcelable {
         val previousToSize = to.cards.size
         val fromWasFaceUp = if (from.type == PileType.RESERVE && from.cards.size > 1) from.cards[from.cards.lastIndex - 1].faceUp else null
         
+        // Pflichtzüge VOR dem Zug erfassen: Ein Zug auf den Ass-Stapel darf keinen
+        // Stopp-Anspruch wegen eines erst dadurch freigeschalteten Pflichtzugs
+        // (z. B. ♦2 erst nach ♦A) erzeugen – dieser Zug war dann korrekt.
+        val preTableauMove = if (rules.stoppRuleEnabled) findFoundationMoveFrom(currentPlayer, PileType.TABLEAU) else null
+        val preReserveMove = if (rules.stoppRuleEnabled) findFoundationMoveFrom(currentPlayer, PileType.RESERVE) else null
+
         to.cards.add(from.cards.removeAt(from.cards.lastIndex))
         if (from.type == PileType.RESERVE) from.top?.faceUp = true
         
@@ -363,7 +369,7 @@ class Game : Parcelable {
         // Stopp-Anspruch direkt nach dem Ablegen prüfen (nicht erst beim Zugwechsel):
         // Hat der ziehende Spieler danach noch einen Pflichtzug (Ass-Stapel) von
         // Tableau oder eigenem Stapel, darf der Gegner sofort "Stopp!" rufen.
-        val stoppMove = computeStoppClaimableFor(from, to)
+        val stoppMove = computeStoppClaimableFor(from, to, preTableauMove, preReserveMove)
         stoppClaimableFor = if (stoppMove != null) currentPlayer else null
         stoppClaimableMove = stoppMove
         if (endsTurn) {
@@ -651,17 +657,25 @@ class Game : Parcelable {
      * Stopp-Anspruch direkt nach einem Ablegen von [from] nach [to] – als konkreter
      * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!"):
      * - Tableau → Ass-Stapel ist der Pflichtzug selbst: kein Anspruch.
-     * - Stapel (Reserve) → Ass-Stapel: Anspruch, wenn auch Tableau → Ass-Stapel möglich wäre.
-     * - Jeder andere Zug: Anspruch, wenn danach Tableau → Ass-Stapel oder Stapel → Ass-Stapel möglich ist.
+     * - Hand/Stapel (Reserve) → Ass-Stapel: Anspruch nur, wenn schon VOR dem Zug ein
+     *   Pflichtzug möglich war ([preTableauMove]/[preReserveMove]). Ein erst durch
+     *   diesen Zug freigeschalteter Pflichtzug (z. B. ♦2 erst nach ♦A) ist kein Fehler.
+     * - Jeder andere Zug: Anspruch, wenn danach Tableau → Ass-Stapel oder Stapel → Ass-Stapel
+     *   möglich ist – auch einer, der erst durch das Aufdecken am Dreizehner-Stapel möglich wurde.
      */
-    private fun computeStoppClaimableFor(from: Pile, to: Pile): Triple<Pile, Card, Pile>? {
+    private fun computeStoppClaimableFor(
+        from: Pile,
+        to: Pile,
+        preTableauMove: Triple<Pile, Card, Pile>?,
+        preReserveMove: Triple<Pile, Card, Pile>?
+    ): Triple<Pile, Card, Pile>? {
         if (!rules.stoppRuleEnabled || winner != null) return null
         val p = currentPlayer
-        val tableauMove = findFoundationMoveFrom(p, PileType.TABLEAU)
         return when {
             to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU -> null
-            to.type == PileType.FOUNDATION && from.type == PileType.RESERVE -> tableauMove
-            else -> tableauMove ?: findFoundationMoveFrom(p, PileType.RESERVE)
+            to.type == PileType.FOUNDATION && from.type == PileType.RESERVE -> preTableauMove
+            to.type == PileType.FOUNDATION -> preTableauMove ?: preReserveMove
+            else -> findFoundationMoveFrom(p, PileType.TABLEAU) ?: findFoundationMoveFrom(p, PileType.RESERVE)
         }
     }
 

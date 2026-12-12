@@ -266,4 +266,86 @@ class GameStoppTest {
         assertTrue(game.undo())
         assertNull("Undo entfernt auch den Stopp-Anspruch", game.stoppClaimableFor)
     }
+
+    @Test
+    fun testStopp_HandAceToFoundationEnablingTableauTwo_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // ♦2 im Tableau ist erst spielbar, NACHDEM ♦A auf dem Ass-Stapel liegt.
+        // Verdeckte Reserve-Karte, damit das Spiel nach dem Zug nicht gewonnen ist.
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        game.hands[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+
+        assertTrue(game.move(game.hands[p], game.foundations[0]))
+
+        assertNull("♦2 war vor dem ♦A-Zug nicht spielbar – kein Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse("Gegner darf nicht stoppen", game.claimStopp(1 - p))
+        assertEquals("♦A bleibt auf dem Ass-Stapel liegen", 1, game.foundations[0].top?.rank)
+        assertTrue("Hand bleibt leer", game.hands[p].cards.isEmpty())
+    }
+
+    @Test
+    fun testStopp_ReserveAceToFoundationEnablingTableauTwo_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        game.reserves[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+
+        assertTrue(game.move(game.reserves[p], game.foundations[0]))
+
+        assertNull("Vom Stapel gelegtes ♦A schaltet ♦2 erst frei – kein Stopp", game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+        assertEquals(1, game.foundations[0].top?.rank)
+    }
+
+    @Test
+    fun testStopp_HandAceToFoundation_WithPreExistingReserveAce_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Dreizehner-Ass war schon VOR dem Zug ein Pflichtzug; trotzdem wird
+        // die Handkarte ♦A auf einen leeren Ass-Stapel gelegt.
+        game.reserves[p].cards.add(Card(Suit.PIK, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.KARO, 1, p, true))
+
+        assertTrue(game.move(game.hands[p], game.foundations[0]))
+
+        assertEquals("Übersehenes Dreizehner-Ass bleibt Stopp-Grund", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals(PileType.HAND, info.playedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.playedTo?.type)
+        assertEquals(1, info.missedCard?.rank)
+        assertEquals(PileType.RESERVE, info.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
+        assertEquals("♦A liegt nach dem Stopp wieder auf der Hand", Suit.KARO, game.hands[p].top?.suit)
+    }
+
+    @Test
+    fun testStopp_ReserveToFoundation_WithPreExistingTableauMove_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Ass-Stapel 0 trägt bereits ♦A; das Tableau-Deckblatt ♦2 ist dadurch schon
+        // VOR dem Zug ein Pflichtzug. Spieler legt stattdessen ♥A vom Stapel
+        // auf den leeren Ass-Stapel 1.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 7, p, false))
+        game.reserves[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.PIK, 5, p, true))
+
+        assertTrue(game.move(game.reserves[p], game.foundations[1]))
+
+        assertEquals(p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals(2, info.missedCard?.rank)
+        assertEquals(PileType.TABLEAU, info.missedFrom?.type)
+    }
 }
