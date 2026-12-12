@@ -66,3 +66,4 @@ ehthumbs_vista.db
 # Lose Testdateien im Projekt-Root
 /TestNewFeatures.kt
 /TestNewFeatures.jar
+keystore.base64.txt
