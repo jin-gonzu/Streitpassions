@@ -44,7 +44,8 @@ jobs:
 
       - name: Signierung vorbereiten
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > boulder-release.keystore
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r ' | base64 -d > boulder-release.keystore
+          keytool -list -keystore boulder-release.keystore -storepass "${{ secrets.KEYSTORE_PASSWORD }}" > /dev/null || { echo "::error::Keystore konnte nicht dekodiert werden — KEYSTORE_BASE64 Secret prüfen"; exit 1; }
           cat > keystore.properties <<EOF
           storeFile=boulder-release.keystore
           storePassword=${{ secrets.KEYSTORE_PASSWORD }}
@@ -72,7 +73,7 @@ jobs:
         run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Release-APK bauen
-        run: ./gradlew assembleRelease -PversionCode=${{ steps.version.outputs.version_code }} -PversionName=${{ steps.version.outputs.version }}
+        run: ./gradlew assembleRelease -PVERSION_CODE=${{ steps.version.outputs.version_code }} -PVERSION_NAME=${{ steps.version.outputs.version }}
 
       - name: version.json erzeugen und Release-Metadaten sammeln
         id: meta
