@@ -139,6 +139,9 @@ class ExtraVerticalGameView(context: Context) : View(context) {
         private const val FAN_STEP = 14f
         private const val CARD_RADIUS = 4f
 
+        /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
+         *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
+        private const val DROP_OVERLAP_FRACTION = 0.2f
         private fun withAlpha(color: Int, alpha: Int): Int =
             Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
     }
@@ -212,6 +215,9 @@ class ExtraVerticalGameView(context: Context) : View(context) {
 
         // Aktionsleiste
         drawActionsBar(canvas, actionsRect, u, v)
+
+        // Debug-Builds: während des Drags die exakten Drop-Zonen einblenden
+        if (BuildConfig.DEBUG) drawDebugDropZones(canvas)
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
         val from = dragFrom
@@ -436,7 +442,9 @@ class ExtraVerticalGameView(context: Context) : View(context) {
 
         // Klopfen-Button (Stopp): volle Breite, flacher in der Aktionsleiste
 
-        val knockEnabled = game?.let { it.rules.stoppRuleEnabled && it.stoppClaimableFor != null } == true
+        val knockEnabled = game?.let {
+            it.rules.stoppRuleEnabled && it.stoppClaimableFor != null && it.stoppClaimableFor != localPlayer
+        } == true
 
         val knockH = rect.height() * 0.6f
 
@@ -852,6 +860,135 @@ class ExtraVerticalGameView(context: Context) : View(context) {
     /**
      * Gesamtes belegtes Gebiet eines Stapels (inkl. Fächer-Überhang), für Drop-Hit-Testing.
      */
+
+
+    /**
+
+     * Nur Debug-Builds: Zeichnet während eines Drags für jeden Ziel-Stapel das
+
+     * exakte Rechteck, das beim Loslassen getestet wird ([pileAreaRect]).
+
+     * Grün = Stapel, der den Zug aktuell annimmt, Rot = genug Überlappung, aber
+
+     * ungültiger Zug, Gelb = etwas Überlappung, unter dem Schwellwert, Cyan = keine
+
+     * Überlappung. Dazu das Rechteck der gezogenen Karte und die maximale
+
+     * Überlappung in Prozent.
+
+     */
+
+    private fun drawDebugDropZones(canvas: Canvas) {
+
+        val g = game ?: return
+
+        val from = dragFrom ?: return
+
+        val start = from.cards.size - dragCount
+
+        val target = g.allPiles
+
+            .filter { it !== from }
+
+            .filter { p -> (pileAreaRect(p)?.let { dropOverlap(it) } ?: 0f) >= DROP_OVERLAP_FRACTION }
+
+            .firstOrNull { p ->
+
+                if (dragCount > 1) g.canMoveSequence(from, start, p) else g.canMove(from, p)
+
+            }
+
+        val overlaps = g.allPiles.filter { it !== from }.mapNotNull { p ->
+
+            pileAreaRect(p)?.let { p to it }
+
+        }
+
+        val best = overlaps.map { (_, area) -> dropOverlap(area) }.maxOrNull() ?: 0f
+
+        for ((p, r) in overlaps) {
+
+            val ov = dropOverlap(r)
+
+            val isTarget = p === target
+
+            val color = when {
+
+                isTarget -> Color.GREEN
+
+                ov >= DROP_OVERLAP_FRACTION -> Color.RED
+
+                ov > 0f -> Color.YELLOW
+
+                else -> Color.CYAN
+
+            }
+
+            paint.style = Paint.Style.FILL
+
+            paint.color = color
+
+            paint.alpha = if (isTarget) 80 else 40
+
+            canvas.drawRect(r, paint)
+
+            paint.alpha = 255
+
+            paint.style = Paint.Style.STROKE
+
+            paint.strokeWidth = if (isTarget) 6f else 4f
+
+            paint.pathEffect = if (isTarget) null else DashPathEffect(floatArrayOf(8f, 5f), 0f)
+
+            canvas.drawRect(r, paint)
+
+            paint.pathEffect = null
+
+        }
+
+        paint.style = Paint.Style.STROKE
+
+        paint.strokeWidth = 2f
+
+        paint.color = Color.WHITE
+
+        paint.pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+
+        canvas.drawRect(dragRect(), paint)
+
+        paint.pathEffect = null
+
+        if (best > 0f) {
+
+            paint.style = Paint.Style.FILL
+
+            paint.color = INK
+
+            paint.textAlign = Paint.Align.LEFT
+
+            paint.textSize = 13f * scaleU
+
+            canvas.drawText("${(best * 100).toInt()} %", dragPos.x, dragPos.y - 6f, paint)
+
+        }
+
+    }
+
+
+
+    /** Rechteck der gerade gezogenen (untersten) Karte. */
+    private fun dragRect(): RectF =
+        RectF(dragPos.x, dragPos.y, dragPos.x + dragW, dragPos.y + dragH)
+
+    /** Anteil (0..1) der gezogenen Karte, der das Gebiet [area] überlappt. */
+    private fun dropOverlap(area: RectF): Float {
+        val dr = dragRect()
+        val ix = minOf(area.right, dr.right) - maxOf(area.left, dr.left)
+        val iy = minOf(area.bottom, dr.bottom) - maxOf(area.top, dr.top)
+        if (ix <= 0f || iy <= 0f) return 0f
+        return (ix * iy) / (dr.width() * dr.height())
+    }
+
     private fun pileAreaRect(pile: Pile): RectF? {
         val base = baseRectOf(pile) ?: return null
         if (pile.type == PileType.TABLEAU && pile.cards.isNotEmpty()) {

@@ -109,15 +109,22 @@ class Game : Parcelable {
         internal set
 
     /**
-     * Spieler, der beim Beenden seines Zuges einen Pflichtzug (Karte auf den
-     * Ass-Stapel) übersehen hat. Dessen Gegner darf solange "Stopp!" rufen,
-     * bis der nächste Zugwechsel erfolgt.
+     * Spieler, der nach seinem Ablegen noch einen Pflichtzug (Karte auf den
+     * Ass-Stapel) hatte. Dessen Gegner darf sofort "Stopp!" rufen.
      */
     var stoppClaimableFor: Int? = null
         private set
 
     /** Zeigt an, dass "Stopp!" gerufen wurde und der säumige Spieler den Pflichtzug nun ausführen muss. */
     var stoppHint: Boolean = false
+        private set
+
+    /** Details zum zuletzt gerufenen "Stopp!" – für den Fehler-Dialog nach dem Ruf. */
+    var lastStopp: StoppInfo? = null
+        private set
+
+    /** Konkreter Pflichtzug (Ass-Stapel), der den Stopp-Anspruch ausgelöst hat – für den Fehler-Dialog. */
+    var stoppClaimableMove: Triple<Pile, Card, Pile>? = null
         private set
 
     /** True, wenn Spieler 1 (Schwarz) im Einzelspieler-Modus vom Computergegner gespielt wird. */
@@ -139,6 +146,8 @@ class Game : Parcelable {
         startedAtMs = System.currentTimeMillis()
         stoppClaimableFor = null
         stoppHint = false
+        lastStopp = null
+        stoppClaimableMove = null
         for (p in 0..1) {
             val deck = Suit.values()
                 .flatMap { s -> (1..13).map { Card(s, it, p) } }
@@ -344,17 +353,20 @@ class Game : Parcelable {
             previousToSize = previousToSize,
             fromWasFaceUp = fromWasFaceUp,
             previousCurrentPlayer = currentPlayer,
-            wasEndsTurn = endsTurn
+            wasEndsTurn = endsTurn,
+            previousStoppClaimableFor = stoppClaimableFor,
+            previousStoppHint = stoppHint
         ))
-        
+
         stoppHint = false
         checkWinner()
+        // Stopp-Anspruch direkt nach dem Ablegen prüfen (nicht erst beim Zugwechsel):
+        // Hat der ziehende Spieler danach noch einen Pflichtzug (Ass-Stapel) von
+        // Tableau oder eigenem Stapel, darf der Gegner sofort "Stopp!" rufen.
+        val stoppMove = computeStoppClaimableFor(from, to)
+        stoppClaimableFor = if (stoppMove != null) currentPlayer else null
+        stoppClaimableMove = stoppMove
         if (endsTurn) {
-            // Pflichtzug-Check: Hat der ziehende Spieler beim Zugwechsel noch einen
-            // möglichen Ass-Stapel-Zug übersehen? (Nur bei aktivierter Stopp-Regel)
-            stoppClaimableFor =
-                if (rules.stoppRuleEnabled && winner == null &&
-                    hasFoundationMove(currentPlayer)) currentPlayer else null
             currentPlayer = 1 - currentPlayer
             if (BuildConfig.DEBUG) GameLog.add("Spielerwechsel: Spieler $currentPlayer ist am Zug")
         }
@@ -395,8 +407,9 @@ class Game : Parcelable {
                     previousStoppHint = stoppHint
                 ))
                 stoppHint = false
-                stoppClaimableFor =
-                    if (rules.stoppRuleEnabled && hasFoundationMove(currentPlayer)) currentPlayer else null
+                val stoppMove = if (rules.stoppRuleEnabled) findFoundationMove(currentPlayer) else null
+                stoppClaimableFor = if (stoppMove != null) currentPlayer else null
+                stoppClaimableMove = stoppMove
                 currentPlayer = 1 - currentPlayer
                 return
             }
@@ -599,17 +612,56 @@ class Game : Parcelable {
 
     /**
      * Prüft, ob der Spieler [player] einen Pflichtzug hat: Eine seiner offenen
-     * Karten (Dreizehner, Hand, Tableau) könnte auf einen Ass-Stapel gelegt
-     * werden. Solche Züge sind Pflicht; wird bei Zugwechsel noch einer
-     * angeboten, darf der Gegner "Stopp!" rufen.
+     * Karten (Tableau oder Dreizehner-Stapel) könnte auf einen Ass-Stapel
+     * gelegt werden. Solche Züge sind Pflicht; bleibt einer nach dem Ablegen
+     * möglich, darf der Gegner "Stopp!" rufen.
      */
-    fun hasFoundationMove(player: Int): Boolean {
+    fun hasFoundationMove(player: Int): Boolean = findFoundationMove(player) != null
+
+    fun hasFoundationMoveFrom(player: Int, sourceType: PileType): Boolean =
+        findFoundationMoveFrom(player, sourceType) != null
+
+    /** Erster möglicher Pflichtzug (Ass-Stapel) von Tableau oder Dreizehner-Stapel des Spielers [player]. */
+    private fun findFoundationMove(player: Int): Triple<Pile, Card, Pile>? =
+        findFoundationMoveFrom(player, PileType.TABLEAU) ?: findFoundationMoveFrom(player, PileType.RESERVE)
+
+    /**
+     * Sucht einen möglichen Pflichtzug (Ass-Stapel) von einer Quelle des Typs [sourceType]
+     * (Tableau oder eigener Dreizehner-Stapel) des Spielers [player].
+     */
+    private fun findFoundationMoveFrom(player: Int, sourceType: PileType): Triple<Pile, Card, Pile>? {
         val originalPlayer = currentPlayer
         return try {
             currentPlayer = player
-            allPiles.any { from -> isSource(from) && foundations.any { to -> canMove(from, to) } }
+            for (from in allPiles) {
+                if (from.type != sourceType) continue
+                val card = from.top ?: continue
+                if (card.owner != player || !isSource(from)) continue
+                for (to in foundations) {
+                    if (canMove(from, to)) return Triple(from, card, to)
+                }
+            }
+            null
         } finally {
             currentPlayer = originalPlayer
+        }
+    }
+
+    /**
+     * Stopp-Anspruch direkt nach einem Ablegen von [from] nach [to] – als konkreter
+     * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!"):
+     * - Tableau → Ass-Stapel ist der Pflichtzug selbst: kein Anspruch.
+     * - Stapel (Reserve) → Ass-Stapel: Anspruch, wenn auch Tableau → Ass-Stapel möglich wäre.
+     * - Jeder andere Zug: Anspruch, wenn danach Tableau → Ass-Stapel oder Stapel → Ass-Stapel möglich ist.
+     */
+    private fun computeStoppClaimableFor(from: Pile, to: Pile): Triple<Pile, Card, Pile>? {
+        if (!rules.stoppRuleEnabled || winner != null) return null
+        val p = currentPlayer
+        val tableauMove = findFoundationMoveFrom(p, PileType.TABLEAU)
+        return when {
+            to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU -> null
+            to.type == PileType.FOUNDATION && from.type == PileType.RESERVE -> tableauMove
+            else -> tableauMove ?: findFoundationMoveFrom(p, PileType.RESERVE)
         }
     }
 
@@ -627,8 +679,10 @@ class Game : Parcelable {
         val offender = stoppClaimableFor ?: return false
         if (winner != null || offender == byPlayer) return false
         // Letzten Zug des säumigen Spielers rückgängig machen (Karte zurück auf die Hand)
+        // Der säumige Ablegezug kann auch ohne Zugende erfolgt sein (Prüfung
+        // läuft direkt nach jedem move()), deshalb nur kind == MOVE.
         val lastMove = moveHistory.lastOrNull {
-            it.previousCurrentPlayer == offender && it.wasEndsTurn && it.kind == MoveKind.MOVE
+            it.previousCurrentPlayer == offender && it.kind == MoveKind.MOVE
         }
         if (lastMove != null) {
             repeat(lastMove.cardCount) {
@@ -641,12 +695,30 @@ class Game : Parcelable {
                     }
                 }
             }
-            lastMove.card?.let { if (lastMove.fromWasFaceUp != null) it.faceUp = lastMove.fromWasFaceUp }
+            // Bewegte Karte bleibt aufgedeckt (sie war spielbar); die darunterliegende
+            // Reserve-Karte wird wieder so verdeckt wie vor dem Zug.
+            if (lastMove.fromWasFaceUp != null && lastMove.from.cards.size >= 2) {
+                lastMove.from.cards[lastMove.from.cards.lastIndex - 1].faceUp = lastMove.fromWasFaceUp
+            }
             moveHistory.remove(lastMove)
             if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
         }
+        // Der übersehene Pflichtzug wurde beim Ablegen gespeichert; nach dem
+        // Rückgängigmachen wäre er evtl. nicht mehr auffindbar.
+        val missed = stoppClaimableMove ?: findFoundationMove(offender)
         stoppClaimableFor = null
+        stoppClaimableMove = null
         stoppHint = true
+        lastStopp = StoppInfo(
+            offender = offender,
+            caller = byPlayer,
+            playedCard = lastMove?.card,
+            playedFrom = lastMove?.from,
+            playedTo = lastMove?.to,
+            missedCard = missed?.second,
+            missedFrom = missed?.first,
+            missedTo = missed?.third
+        )
         currentPlayer = byPlayer
         if (BuildConfig.DEBUG) GameLog.add("Stopp gerufen von Spieler $byPlayer – Spieler $byPlayer ist am Zug")
         return true
@@ -696,8 +768,10 @@ class Game : Parcelable {
         isDraw = false
         endedAtMs = 0L
         if (lastMove.kind == MoveKind.MOVE) {
-            stoppClaimableFor = null
-            stoppHint = false
+            // move() zeichnet den Stopp-Stand vor dem Zug auf
+            stoppClaimableFor = lastMove.previousStoppClaimableFor
+            stoppClaimableMove = null
+            stoppHint = lastMove.previousStoppHint
         } else {
             // tapHand-Aktionen verändern den Stopp-Status nicht – der Stand
             // vor der Aktion wird wiederhergestellt

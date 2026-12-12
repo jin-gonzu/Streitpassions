@@ -128,6 +128,9 @@ class GameView(context: Context) : View(context) {
     /** Feuert nach jeder lokalen Aktion, die den Spielzustand geändert hat. */
     var onLocalAction: (() -> Unit)? = null
 
+    /** Feuert nach erfolgreichem "Stopp!"-Ruf (Tap oder KI) mit den Fehler-Details für den Dialog. */
+    var onStoppClaimed: ((StoppInfo) -> Unit)? = null
+
     /** Feuert, wenn der Gast nach Spielende per Tipp einen Neustart anfordert. */
     var onRestartRequest: (() -> Unit)? = null
 
@@ -174,6 +177,12 @@ class GameView(context: Context) : View(context) {
     /** Startet die KI, wenn der Einzelspieler-Modus aktiv und die KI am Zug ist. */
     fun kickAi() {
         aiSteps = 0
+        // KI klopft sofort, wenn der menschliche Spieler nach seinem Ablegen noch
+        // einen Pflichtzug (Ass-Stapel) hat – auch mitten im Zug des Menschen.
+        if (game.vsAi && game.winner == null && game.stoppClaimableFor == 0 && game.claimStopp(1)) {
+            if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp)")
+            game.lastStopp?.let { onStoppClaimed?.invoke(it) }
+        }
         scheduleAiIfTurn()
         invalidate()
     }
@@ -620,10 +629,10 @@ class GameView(context: Context) : View(context) {
         )
     }
 
-    /** Der Gegner darf "Stopp!" rufen, wenn der aktuelle Spieler einen Pflichtzug übersehen hat. */
+    /** Der Gegner darf "Stopp!" rufen, sobald ein Pflichtzug übersehen wurde (auch mitten im Zug des Säumigen). */
     private fun isStoppClaimable(): Boolean =
         game.winner == null && game.stoppClaimableFor != null &&
-            game.stoppClaimableFor != game.currentPlayer
+            !(game.vsAi && game.stoppClaimableFor == 0) // gegen den Menschen klopft die KI selbst (kickAi)
 
     private fun drawStoppButton(canvas: Canvas) {
         paint.style = Paint.Style.FILL
@@ -1105,7 +1114,13 @@ class GameView(context: Context) : View(context) {
                     inspectPile != null -> inspectPile = null
                     from == null && isStoppClaimable() && stoppClaimAllowed() &&
                         stoppRect.contains(x, y) && stoppRect.contains(touchStart.x, touchStart.y)
-                    -> if (game.claimStopp(game.currentPlayer)) onLocalAction?.invoke()
+                    -> {
+                        val offender = game.stoppClaimableFor
+                        if (offender != null && game.claimStopp(1 - offender)) {
+                            game.lastStopp?.let { onStoppClaimed?.invoke(it) }
+                            onLocalAction?.invoke()
+                        }
+                    }
                     from != null -> {
                         // Tap ohne Drag-Bewegung auf einer Reihe: Detailansicht öffnen
                         if (!moved && from.type == PileType.TABLEAU && from.cards.size >= 2) {

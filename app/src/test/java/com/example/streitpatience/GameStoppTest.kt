@@ -8,9 +8,9 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Tests für die "Stopp!"-Regel: Ein Spieler muss eine Karte auf den Ass-Stapel
- * legen, sobald das möglich ist. Überieht er das bei Zugwechsel, darf der
- * Gegner "Stopp!" rufen.
+ * Tests für die "Stopp!"-Regel: Ein Spieler muss eine Karte vom Tableau oder
+ * vom Dreizehner-Stapel auf den Ass-Stapel legen, sobald das möglich ist.
+ * Überieht er das direkt nach dem Ablegen, darf der Gegner sofort "Stopp!" rufen.
  */
 class GameStoppTest {
     private lateinit var game: Game
@@ -25,13 +25,19 @@ class GameStoppTest {
         for (pile in game.allPiles) pile.cards.clear()
     }
 
+    /** Offenbares Ass auf dem Dreizehner-Stapel von Spieler [p] (darunter eine verdeckte Karte). */
+    private fun reserveAce(p: Int) {
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 7, p, false))
+        game.reserves[p].cards.add(Card(Suit.PIK, 1, p, true))
+    }
+
     @Test
-    fun testHasFoundationMove_AceOnHandIsMandatory() {
+    fun testHasFoundationMove_AceOnHandIsNotMandatory() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
         game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
-        assertTrue("Ein offenes Ass muss auf den Ass-Stapel können", game.hasFoundationMove(p))
+        assertFalse("Hand-Ass ist kein Pflichtzug (nur Tableau und Dreizehner-Stapel)", game.hasFoundationMove(p))
     }
 
     @Test
@@ -69,7 +75,7 @@ class GameStoppTest {
         val p = game.currentPlayer
         // Ass (Pflichtzug) und Fünf auf der Hand; Spieler legt die Fünf auf
         // den eigenen Waste und beendet damit den Zug.
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         assertTrue(game.move(game.hands[p], game.wastes[p]))
 
@@ -94,7 +100,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
 
@@ -110,7 +116,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         assertTrue(game.move(game.hands[p], game.wastes[p]))
         val handBefore = game.hands[p].cards.size
@@ -127,7 +133,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
 
@@ -139,7 +145,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
         game.claimStopp(1 - p)
@@ -156,7 +162,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
 
@@ -188,13 +194,63 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         game.move(game.hands[p], game.wastes[p])
 
         game.newGame()
         assertNull("Neues Spiel löscht offene Stopp-Ansprüche", game.stoppClaimableFor)
         assertFalse(game.stoppHint)
+        assertNull("Neues Spiel löscht die Stopp-Details", game.lastStopp)
+    }
+
+    @Test
+    fun testStopp_ClaimStoresStoppInfoForDialog() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        reserveAce(p)
+        val five = Card(Suit.HERZ, 5, p, true)
+        game.hands[p].cards.add(five)
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals(p, info.offender)
+        assertEquals(1 - p, info.caller)
+        // gemachter Fehler: abgelegte Karte von Hand auf die Ablage
+        assertEquals(five, info.playedCard)
+        assertEquals(PileType.HAND, info.playedFrom?.type)
+        assertEquals(PileType.WASTE, info.playedTo?.type)
+        // übersehener Pflichtzug: Ass vom Dreizehner-Stapel auf einen Ass-Stapel
+        assertEquals(1, info.missedCard?.rank)
+        assertEquals(PileType.RESERVE, info.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
+    }
+
+    @Test
+    fun testStopp_ReserveMoveUncoversAce_MissedMoveStillShownInDialog() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Reserve: unten verdecktes Ass, oben Pik 6 (offen)
+        game.reserves[p].cards.add(Card(Suit.PIK, 1, p, false))
+        game.reserves[p].cards.add(Card(Suit.PIK, 6, p, true))
+        // A legt die Pik 6 vom Stapel aufs leere Tableau; dadurch wird das Ass aufgedeckt
+        assertTrue(game.move(game.reserves[p], game.tableau[0]))
+        assertEquals(p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        // gemachter Fehler: Pik 6 vom Stapel
+        assertEquals(6, info.playedCard?.rank)
+        assertEquals(PileType.RESERVE, info.playedFrom?.type)
+        // übersehener Pflichtzug ist das aufgedeckte Ass – nicht "?"
+        assertEquals(1, info.missedCard?.rank)
+        assertEquals(PileType.RESERVE, info.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
+        // Reserve wieder im Zustand vor dem Zug: 6 oben aufgedeckt, Ass darunter verdeckt
+        assertEquals(6, game.reserves[p].top?.rank)
+        assertTrue(game.reserves[p].top!!.faceUp)
+        assertFalse(game.reserves[p].cards[0].faceUp)
     }
 
     @Test
@@ -202,7 +258,7 @@ class GameStoppTest {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         assertTrue(game.move(game.hands[p], game.wastes[p]))
         assertEquals(p, game.stoppClaimableFor)

@@ -150,16 +150,21 @@ class MainActivity : Activity() {
         }
         extraVerticalGameView.endScreenScores = ::endScreenScoreSummary
         extraVerticalGameView.onEndToMenu = { showStartMenu() }
-        // Klopfen-Button (Stopp): lokaler Spieler ruft Stopp, wenn ein übersehener Pflichtzug vorliegt
+        // Klopfen-Button (Stopp): ruft Stopp für den Nicht-Offender, sobald ein
+        // übersehener Pflichtzug vorliegt (auch mitten im Zug des Säumigen)
         extraVerticalGameView.onKnockClick = {
             val g = gameView.game
-            val caller = extraVerticalGameView.localPlayer ?: g.currentPlayer
-            if (g.claimStopp(caller)) {
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
-                gameView.onLocalAction?.invoke()
+            val offender = g.stoppClaimableFor
+            if (offender != null) {
+                val caller = extraVerticalGameView.localPlayer?.takeIf { it != offender } ?: (1 - offender)
+                if (g.claimStopp(caller)) {
+                    g.lastStopp?.let { showStoppDialog(it) }
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                    gameView.onLocalAction?.invoke()
+                }
             }
         }
 
@@ -509,6 +514,33 @@ class MainActivity : Activity() {
         playerBlack = prefs().getString(KEY_NAME_BLACK, null) ?: ScoreStore.DEFAULT_BLACK
     }
 
+    /** Zeigt nach einem "Stopp!"-Ruf den gemachten Fehler (abgelegter Zug + übersehener Pflichtzug). */
+    private fun showStoppDialog(info: StoppInfo) {
+        currentDialog?.dismiss()
+        val offenderName = if (info.offender == 0) playerRed else playerBlack
+        val callerName = if (info.caller == 0) playerRed else playerBlack
+        fun cardText(c: Card?) = c?.let { "${it.suit.symbol}${it.rankText}" } ?: "?"
+        val message = buildString {
+            append("$callerName ruft „Stopp!“ gegen $offenderName.\n\n")
+            append("Gemachter Fehler: $offenderName hat ${cardText(info.playedCard)} von ${pileName(info.playedFrom)} auf ${pileName(info.playedTo)} gelegt – der Zug wurde rückgängig gemacht.\n\n")
+            append("Übersehener Pflichtzug: ${cardText(info.missedCard)} von ${pileName(info.missedFrom)} hätte auf den Ass-Stapel gelegt werden müssen.")
+        }
+        currentDialog = AlertDialog.Builder(this)
+            .setTitle("Stopp!")
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun pileName(p: Pile?): String = when (p?.type) {
+        PileType.TABLEAU -> "dem Tableau"
+        PileType.RESERVE -> "dem Dreizehner-Stapel"
+        PileType.HAND -> "der Hand"
+        PileType.WASTE -> "der Ablage"
+        PileType.FOUNDATION -> "dem Ass-Stapel"
+        null -> "?"
+    }
+
     private fun savePlayerNames(vsAi: Boolean = vsAiToggle.isChecked) {
         prefs().edit()
             .putString(KEY_NAME_RED, playerRed)
@@ -621,6 +653,7 @@ class MainActivity : Activity() {
             multiplayerManager.sendState(gameView.game.serialize())
             saveGameState() // Spielstand sofort persistieren
         }
+        gameView.onStoppClaimed = { showStoppDialog(it) }
         gameView.onRestartRequest = {
             multiplayerManager.requestNewGame()
         }

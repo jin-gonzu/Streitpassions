@@ -1617,4 +1617,110 @@ class GameTest {
         assertEquals(0, game.foundations[0].cards.size)
         assertFalse(game.canUndo())
     }
+
+    // ========== STOPP/KLOPFEN: Anspruch direkt nach dem Ablegen (nicht erst beim Zugwechsel) ==========
+
+    @Test
+    fun testMove_StoppClaimImmediatelyAfterNonTurnEndingMove() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        // Reserve-Ass: Pflichtzug Stapel -> Ass-Stapel möglich
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, true))
+        // Hand -> leeres Tableau: kein Zugende, Spieler 0 bleibt am Zug
+        assertTrue(game.move(game.hands[0], game.tableau[0]))
+        assertEquals(0, game.currentPlayer)
+        // Anspruch entsteht sofort nach dem Ablegen
+        assertEquals(0, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testMove_TableauToFoundation_IsNoStoppReason() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true)) // weiterer Pflichtzug möglich
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        assertTrue(game.move(game.tableau[0], game.foundations[0]))
+        // Tableau -> Ass-Stapel ist der Pflichtzug selbst: kein Anspruch
+        assertNull(game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testMove_ReserveToFoundation_WithTableauOption_Claim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        // verdeckte Karte darunter, damit die Reserve nach dem Zug nicht leer ist (sonst: Spiel gewonnen)
+        game.reserves[0].cards.add(Card(Suit.KREUZ, 7, 0, false))
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // Stapel -> Ass-Stapel, obwohl auch Tableau -> Ass-Stapel möglich: Anspruch
+        assertEquals(0, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testMove_OtherMove_WithTableauFoundationOption_Claim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.KREUZ, 7, 0, true)) // Reserve nicht leer (kein Soforstsieg)
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true)) // Tableau-Ass
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[1]))
+        // Anderer Zug, danach Tableau -> Ass-Stapel möglich: Anspruch
+        assertEquals(0, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testMove_NoFoundationOption_NoClaim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.PIK, 5, 0, true))
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[0]))
+        assertNull(game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testClaimStopp_AfterNonTurnEndingMove_UndoesLastMoveAndGivesTurnToCaller() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        val nine = Card(Suit.HERZ, 9, 0, true)
+        game.hands[0].cards.add(nine)
+        assertTrue(game.move(game.hands[0], game.tableau[0])) // kein Zugende
+        assertEquals(0, game.stoppClaimableFor)
+        // Spieler 1 klopft: Zug von Spieler 0 wird rückgängig, Spieler 1 ist am Zug
+        assertTrue(game.claimStopp(1))
+        assertEquals(1, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertTrue(game.stoppHint)
+        assertEquals(nine, game.hands[0].top)
+        assertEquals(0, game.tableau[0].cards.size)
+    }
+
+    @Test
+    fun testClaimStopp_ByOffenderHimself_Rejected() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[0]))
+        assertEquals(0, game.stoppClaimableFor)
+        assertFalse(game.claimStopp(0))
+        assertEquals(0, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testUndo_OfMove_RestoresPreviousStoppClaim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 0, true))
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[0]))
+        assertEquals(0, game.stoppClaimableFor)
+        // undo() stellt den Stopp-Stand vor dem Zug wieder her (hier: null)
+        assertTrue(game.undo())
+        assertNull(game.stoppClaimableFor)
+        assertEquals(9, game.hands[0].top?.rank)
+    }
 }
