@@ -586,8 +586,4 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.color = color
         canvas.drawText(text, x, y, paint)
     }
-
-    private companion object {
-        private val INK = Color.parseColor("#171717")
-    }
 }

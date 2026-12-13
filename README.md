@@ -16,7 +16,12 @@
 
 - 2-Spieler-Streitpatience mit vollständiger Spiel-Logik (`Game.kt`) und Unit-Tests (`GameTest.kt`)
 - **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
+- **Bluetooth-Multiplayer** für zwei Geräte (Host/Gast, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`)
+- **Vier Spielfeld-Layouts** (klassisch, Zonen, Extra, Extra senkrecht) mit konsistenten Aktions-Buttons (Issue #29)
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben
+- **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder BT-Remote) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
+- **Rückgängig (Undo)** über die Zug-Historie (`MoveHistory.kt`), auch nach Rotation/Prozess-Tod (Parcelable, Issue #20)
+- **Kartenstil** wählbar (Modern / Klassisch); im Release-Build nur Modern, klassisch nur in Debug (Issue #28, #18)
 - Blockade-Erkennung: Spiel endet als Unentschieden
 - **Selbst-Update-System:** Prüft beim Start auf neue GitHub-Releases, lädt die APK per `DownloadManager` herunter, verifiziert die SHA256-Prüfsumme gegen `version.json` und installiert über den `FileProvider`
 
@@ -24,13 +29,25 @@
 
 ```
 Streitpassions/
-├── .github/workflows/release.yml   # CI/CD: Release-Build bei Tag-Push
+├── .github/workflows/release.yml   # CI/CD: Tests + Lint + Release-Build bei Tag-Push
 ├── app/src/main/java/com/example/streitpatience/
-│   ├── Game.kt                     # Spiel-Logik
-│   ├── GameView.kt                 # Custom View für Darstellung
+│   ├── Game.kt                     # Spiel-Logik (Züge, Stopp, Sieg/Unentschieden)
+│   ├── GameRules.kt                # Regel-Validierung + Hausregeln (GameRules)
+│   ├── AiPlayer.kt                 # KI-Zugauswahl (Schwierigkeitsgrade #17)
+│   ├── MoveHistory.kt              # Zug-Historie für Undo + Parcel
+│   ├── BaseGameView.kt             # Gemeinsame Basis aller 4 Layout-Views
+│   ├── GameView.kt                 # Klassisches Layout (Custom View)
+│   ├── ZonesGameView.kt            # Zonen-Layout
+│   ├── ExtraBaseGameView.kt        # Basis der Extra-Layouts (horizontal/senkrecht)
+│   ├── GameViewRenderer.kt         # Canvas-Rendering klassisches Layout
+│   ├── GameDragController.kt       # Drag & Drop klassisches Layout
+│   ├── CardArt.kt / CardStyle.kt   # Kartengrafiken (Modern/Klassisch) + Bitmap-Cache
 │   ├── MainActivity.kt             # Entry Point
-│   ├── MoveHistory.kt              # Rückgängig-Funktion (in Arbeit)
-│   └── update/                     # Self-Update (ReleaseInfo, UpdateManager)
+│   ├── StartMenuController.kt      # Startmenü (XML-Layout)
+│   ├── MultiplayerController.kt    # Bluetooth-Multiplayer
+│   ├── GameStateStore.kt           # Persistenz (Prefs, Spielstand, Score)
+│   ├── update/                     # Self-Update (ReleaseInfo, UpdateManager)
+│   └── multiplayer/                # BT-Protokoll (MultiplayerProtocol)
 ├── app/src/test/                   # Unit-Tests (JUnit)
 ├── build.gradle.kts                # Project Build
 ├── gradle.properties               # VERSION_NAME / VERSION_CODE
@@ -140,16 +157,17 @@ Releases laufen automatisch über GitHub Actions (`.github/workflows/release.yml
 
 ### Versionierungsschema
 
-- **Tag:** `v<Major>.<Minor>.<Patch>` (z. B. `v1.2.3`)
-- **versionCode:** `Major * 10000 + Minor * 100 + Patch` → `v1.2.3` = `10203`
+- **Tag:** `v<Major>.<Minor>[.<Patch>]` (z. B. `v1.2.3` oder `v0.1`; fehlender Patch zählt als 0, Suffix wie `-rc1` erlaubt)
+- **versionCode:** `Major * 10000 + Minor * 100 + Patch` → `v1.2.3` = `10203`, `v0.1` = `100` (Minor und Patch müssen < 100 sein, sonst kollidieren die Codes – die CI weist solche Tags ab, Issue #27)
 - Die Version wird aus dem Tag geparst und als `-PversionCode` / `-PversionName` an den Build übergeben
 
 ### Ablauf (CI)
 
 1. Keystore wird aus dem GitHub Secret `KEYSTORE_BASE64` wiederhergestellt, Passwörter aus Secrets in `keystore.properties` geschrieben
-2. `./gradlew assembleRelease` baut und signiert die APK
-3. Aus der APK wird `version.json` erzeugt (Tag, versionName, versionCode, **SHA256**, APK-Dateiname)
-4. Ein GitHub Release wird erstellt mit **APK + `version.json`** als Assets
+2. `./gradlew testDebugUnitTest lintDebug` – **keine Release-APK ohne grüne Unit-Tests und Lint**
+3. `./gradlew assembleRelease` baut und signiert die APK
+4. Aus der APK wird `version.json` erzeugt (Tag, versionName, versionCode, **SHA256**, APK-Dateiname)
+5. Ein GitHub Release wird erstellt mit **APK + `version.json`** als Assets
 
 ### Selbst-Update in der App
 

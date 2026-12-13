@@ -69,7 +69,7 @@ class GameView(context: Context) : BaseGameView(context) {
      * ([AiPlayer]) mit der neuen Stufe neu aufgesetzt wird – mit frischem
      * Seed, damit EASY/MEDIUM nicht in jeder Partie gleich spielen.
      */
-    public override var aiDifficulty: AiDifficulty = AiDifficulty.HARD
+    override var aiDifficulty: AiDifficulty = AiDifficulty.HARD
         set(value) {
             field = value
             ai = AiPlayer(1, value, seed = SystemClock.elapsedRealtime())
@@ -294,9 +294,9 @@ class GameView(context: Context) : BaseGameView(context) {
 
     /** Geometrie-Vertrag der Basis (Touch-Skelett der anderen Layouts); das
      *  klassische Layout greift über eigene Wege (Drag-Controller/Renderer) zu. */
-    override fun baseRectOf(pile: Pile): RectF? = topRect(pile)
+    override fun baseRectOf(pile: Pile): RectF = topRect(pile)
 
-    override fun tableauCardRect(pile: Pile, index: Int): RectF? = cardRect(pile, index)
+    override fun tableauCardRect(pile: Pile, index: Int): RectF = cardRect(pile, index)
 
     /** Rechteck über die komplette Tableau-Reihe (nicht nur die oberste Karte). */
     internal fun pileRect(pile: Pile): RectF {
