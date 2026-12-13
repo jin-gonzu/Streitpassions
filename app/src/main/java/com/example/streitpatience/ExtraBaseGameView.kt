@@ -130,25 +130,11 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         private val PURPLE = Color.parseColor("#9B59B6")  // Familien Block 1
         private val GOLD = Color.parseColor("#FFC107")
 
-        // Referenz: 320 x 448 (wie ZonesGameView)
-        private const val REF_W = 320f
-        private const val REF_H = 448f
-
         // Vertikale Abschnitte (Block-Reihen und Häuser werden dynamisch berechnet)
         private const val GAP_AFTER_TOP = 8f
         private const val GAP_AFTER_HOUSES = 8f
 
-        // Zonen
-        private const val ZONE_MARGIN = 4f
-        private const val ZONE_RADIUS = 8f
-        private const val ZONE_PAD = 4f
-
-        // Karten
-        internal const val CARD_W = 40f
-        internal const val CARD_H = 46f
-        internal const val CARD_GAP = 4f
         private const val FAN_STEP = 14f
-        private const val CARD_RADIUS = 4f
 
         /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */

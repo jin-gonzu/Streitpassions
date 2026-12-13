@@ -133,9 +133,6 @@ class GameView(context: Context) : View(context) {
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         private const val DROP_OVERLAP_FRACTION = 0.2f
 
-        private const val REF_W = 320f
-        private const val REF_H = 448f
-
         private val INK = Color.parseColor("#171717")
     }
 

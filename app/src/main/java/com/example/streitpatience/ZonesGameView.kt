@@ -170,10 +170,6 @@ class ZonesGameView(context: Context) : View(context) {
         private val GREEN = Color.parseColor("#3AA475")   // Spieler-Zone
         private val GOLD = Color.parseColor("#FFC107")  // Hervorhebung oberste Karte
 
-        // Referenz-Mockup 320 x 448
-        private const val REF_W = 320f
-        private const val REF_H = 448f
-
         // Vertikale Abschnitte (Mockup-Einheiten)
         private const val COMPUTER_H = 124f
         private const val GAP_AFTER_COMPUTER = 8f
@@ -181,17 +177,7 @@ class ZonesGameView(context: Context) : View(context) {
         private const val GAP_AFTER_ACES = 6f
         private const val PLAYER_H = 112f
 
-        // Zonen-Rahmen
-        private const val ZONE_MARGIN = 4f
-        private const val ZONE_RADIUS = 8f
-        private const val ZONE_PAD = 4f
-
-        // Karten: überall gleich groß (40 x 46 Mockup-Einheiten), Lücke 4u
-        private const val CARD_W = 40f
-        private const val CARD_H = 46f
-        private const val CARD_GAP = 4f
         private const val FAN_STEP = 14f
-        private const val CARD_RADIUS = 4f
         private const val TABLEAU_COLUMNS = 4
 
         /** y-Position der Stapel in der Spieler-Zone: am unteren Rand der Zone. */

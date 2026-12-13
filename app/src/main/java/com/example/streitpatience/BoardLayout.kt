@@ -4,10 +4,19 @@ import android.graphics.PointF
 import android.graphics.RectF
 import kotlin.math.min
 
-// Shared layout dimensions
+// Shared layout dimensions and reference constants
+const val REF_W = 320f
+const val REF_H = 448f
 const val HUD_H = 38f
 const val GAP_AFTER_HUD = 4f
 const val ACTIONS_H = 48f
+const val ZONE_MARGIN = 4f
+const val ZONE_RADIUS = 8f
+const val ZONE_PAD = 4f
+const val CARD_W = 40f
+const val CARD_H = 46f
+const val CARD_GAP = 4f
+const val CARD_RADIUS = 4f
 
 /**
  * Berechnet alle Positionen des Spielfelds.
