@@ -125,6 +125,14 @@ class MultiplayerProtocolTest {
                     }
                 }
             }
+            if (!moved) {
+                // Zufälliges Ausgangsblatt ohne legalen Zug: Hand antippen
+                // (deckt auf / wendet die Ablage / gibt ab) – wie im echten
+                // Spiel. Sonst schlägt "Kein Zug möglich" zufällig fehl.
+                host.tapHand(host.hands[host.currentPlayer])
+                if (host.winner != null) break
+                moved = true
+            }
             if (!moved) break
             moves++
             guest.deserialize(MultiplayerProtocol.gameOf(

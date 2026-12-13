@@ -77,7 +77,7 @@ class GameView(context: Context) : BaseGameView(context) {
         }
 
     /** Verzögerung zwischen zwei KI-Aktionen in Millisekunden (im Debug länger, damit man mitverfolgen kann). */
-    private val aiStepDelayMs = if (BuildConfig.DEBUG) 1500L else 500L
+    private val aiStepDelayMs = if (BuildConfig.DEBUG) 1500L else 2000L
 
     /** Sicherheitsnetz: maximale KI-Aktionen pro Zug. */
     private val maxAiStepsPerTurn = 400
