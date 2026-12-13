@@ -16,6 +16,11 @@
 - **Sprache:** Kotlin (100%)
 - **Architektur:** Single-Activity mit Custom View (kein Jetpack Compose)
 
+### 🖼️ UI-Konvention
+- **Spielbrett:** Custom View mit Canvas-Zeichnung (`GameView` und Layout-Varianten) – immer programmatisch, kein XML-Layout für das Spielfeld selbst.
+- **Neben-Screens (Startmenü, Einstellungen, Splash, Dialoge):** XML-Layouts in `res/layout/` verwenden, Zugriff per `findViewById`. ViewBinding bleibt projektweit deaktiviert (`viewBinding = false`).
+- **Kein Jetpack Compose.**
+
 ### 🏗️ Projektstruktur (geplant)
 ```
 Streitpassions/
@@ -134,7 +139,7 @@ android {
     }
 
     buildFeatures {
-        viewBinding = false  // Wir verwenden keine ViewBinding (programmatische UI)
+        viewBinding = false  // Keine ViewBinding; Zugriff per findViewById (siehe UI-Konvention)
     }
 
     compileOptions {
@@ -976,6 +981,7 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 | [Datum] | Hochformat festlegen | Mistral Vibe |
 | [Datum] | minSdk = 26 festlegen | Mistral Vibe |
 | 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
+| 2026-12-13 | UI-Konvention präzisiert: Spielbrett = Custom View/Canvas (programmatisch), Neben-Screens (Startmenü, Settings, Splash, Dialoge) = XML-Layouts mit `findViewById`; ViewBinding bleibt deaktiviert | Mistral Vibe |
 
 ---
 

@@ -8,9 +8,12 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Tests für die "Stopp!"-Regel: Ein Spieler muss eine Karte vom Tableau oder
- * vom Dreizehner-Stapel auf den Ass-Stapel legen, sobald das möglich ist.
- * Überieht er das direkt nach dem Ablegen, darf der Gegner sofort "Stopp!" rufen.
+ * Tests für die "Stopp!"-Regel: Pflichtzüge zum Ass-Stapel gelten in zwei
+ * Prioritätsstufen – P1 = Tableau → Ass-Stapel (immer Pflicht und Vorrang
+ * vor allem), P2 = beliebiger eigener Stapel (Dreizehner/Waste/Hand) →
+ * Ass-Stapel, Pflicht nur wenn P1 nicht möglich; dabei ist egal, von welchem
+ * eigenen Stapel die Karte kommt. Überieht der Spieler einen offenen
+ * Pflichtzug direkt nach dem Ablegen, darf der Gegner sofort "Stopp!" rufen.
  */
 class GameStoppTest {
     private lateinit var game: Game
@@ -32,12 +35,13 @@ class GameStoppTest {
     }
 
     @Test
-    fun testHasFoundationMove_AceOnHandIsNotMandatory() {
+    fun testHasFoundationMove_AceOnHandIsMandatoryP2() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
         game.hands[p].cards.add(Card(Suit.HERZ, 1, p, true))
-        assertFalse("Hand-Ass ist kein Pflichtzug (nur Tableau und Dreizehner-Stapel)", game.hasFoundationMove(p))
+        assertTrue("Hand-Ass ist ein Pflichtzug der Stufe P2 (eigener Stapel)", game.hasFoundationMove(p))
+        assertFalse("Kein Tableau-Pflichtzug (P1) offen", game.hasFoundationMoveFrom(p, PileType.TABLEAU))
     }
 
     @Test
@@ -355,26 +359,24 @@ class GameStoppTest {
     }
 
     @Test
-    fun testStopp_HandAceToFoundation_WithPreExistingReserveAce_IsClaimable() {
+    fun testStopp_HandAceToFoundation_WithPreExistingReserveAce_NotClaimable() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
-        // Dreizehner-Ass war schon VOR dem Zug ein Pflichtzug; trotzdem wird
-        // die Handkarte ♦A auf einen leeren Ass-Stapel gelegt.
+        // Dreizehner-Ass war schon VOR dem Zug ein Pflichtzug der Stufe P2;
+        // der Spieler legt stattdessen sein Hand-Ass auf den Ass-Stapel.
+        // Da P2 egal ist, von welchem eigenen Stapel die Karte kommt, ist der
+        // Pflichtzug damit erfüllt (Screenshot-Fall: ♦6 von Hand statt ♣9 vom 13er).
         game.reserves[p].cards.add(Card(Suit.PIK, 1, p, true))
         game.hands[p].cards.add(Card(Suit.KARO, 1, p, true))
 
         assertTrue(game.move(game.hands[p], game.foundations[0]))
 
-        assertEquals("Übersehenes Dreizehner-Ass bleibt Stopp-Grund", p, game.stoppClaimableFor)
-        assertTrue(game.claimStopp(1 - p))
-        val info = game.lastStopp!!
-        assertEquals(PileType.HAND, info.playedFrom?.type)
-        assertEquals(PileType.FOUNDATION, info.playedTo?.type)
-        assertEquals(1, info.missedCard?.rank)
-        assertEquals(PileType.RESERVE, info.missedFrom?.type)
-        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
-        assertEquals("♦A liegt nach dem Stopp wieder auf der Hand", Suit.KARO, game.hands[p].top?.suit)
+        assertNull("P2 ist von der Hand erfüllt – kein Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse("Gegner darf nicht stoppen", game.claimStopp(1 - p))
+        assertNull("Kein Stopp-Dialog", game.lastStopp)
+        assertEquals("♦A bleibt auf dem Ass-Stapel liegen", 1, game.foundations[0].top?.rank)
     }
 
     @Test
@@ -512,5 +514,84 @@ class GameStoppTest {
             "Säumiger wird auch ohne lastStopp korrekt abgeleitet",
             p, restored.stoppOffender
         )
+    }
+
+    // ========== Hausregel wasteCardsPlayable: Waste als P2-Pflichtzugquelle ==========
+
+    @Test
+    fun testWasteRule_WasteToFoundation_FulfillsP2_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        val p = game.currentPlayer
+        // Ohne offenen Tableau-Pflichtzug (P1) ist Waste -> Ass-Stapel der
+        // Pflichtzug P2. Der Spieler führt ihn aus: kein Stopp-Anspruch.
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
+        assertTrue("Hausregel aktiv: Ass vom Waste ist spielbar", game.canMove(game.wastes[p], game.foundations[0]))
+
+        assertTrue(game.move(game.wastes[p], game.foundations[0]))
+
+        assertNull("Waste -> Ass-Stapel erfüllt P2 – kein Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse(game.claimStopp(1 - p))
+        assertEquals("Zug endet nicht", p, game.currentPlayer)
+    }
+
+    @Test
+    fun testWasteRule_HandToWaste_WithOpenWasteFoundationMove_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        val p = game.currentPlayer
+        // Offener P2-Pflichtzug vom Waste (Karo-Ass); der Spieler legt
+        // stattdessen die Hand-Fünf auf die eigene Ablage und beendet den Zug.
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+
+        assertEquals("Übersehener Waste-Pflichtzug (P2) ist Stopp-Grund", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        // übersehener Pflichtzug: Ass vom Waste auf den Ass-Stapel
+        assertEquals(1, info.missedCard?.rank)
+        assertEquals(PileType.WASTE, info.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
+        assertEquals("Stopp-Rufer ist direkt am Zug", 1 - p, game.currentPlayer)
+    }
+
+    @Test
+    fun testWasteRule_Disabled_WasteFoundationMoveStillMandatoryP2() {
+        game.newGame()
+        clearBoard()
+        // Hausregel AUS: Waste bleibt als normale Zug-Quelle gesperrt, aber
+        // der P2-Pflichtzug wird direkt nach der Foundation-Regel geprüft.
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertFalse("Ohne Flag bleibt der Waste als Quelle gesperrt",
+            game.canMove(game.wastes[p], game.foundations[0]))
+        assertTrue("Trotzdem gilt P2: Ass vom Waste passt auf den leeren Ass-Stapel",
+            game.hasFoundationMove(p))
+
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+
+        assertEquals("P2 vom Waste ist auch ohne Flag Stopp-Grund", p, game.stoppClaimableFor)
+    }
+
+    @Test
+    fun testWasteRule_TableauMandatoryMoveStaysClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        val p = game.currentPlayer
+        // Offener Tableau-Pflichtzug bleibt auch mit der Hausregel ein
+        // Pflichtzug: Das Ablegen der Handkarte löst "Stopp!" aus.
+        game.tableau[0].cards.add(Card(Suit.PIK, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+
+        assertEquals("Tableau-Pflichtzug bleibt bestehen", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Stopp-Rufer ist direkt am Zug", 1 - p, game.currentPlayer)
     }
 }

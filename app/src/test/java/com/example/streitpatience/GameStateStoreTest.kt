@@ -1,0 +1,316 @@
+package com.example.streitpatience
+
+import android.content.SharedPreferences
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Tests für die Persistenz-Schicht GameStateStore (ausgelagert aus
+ * MainActivity). Absicherung der garantierten Randbedingungen:
+ * - Game.serialize()/deserialize() wird unverändert durchgereicht
+ *   (Bluetooth-Sync und gespeicherte Spielstände hängen am Format).
+ * - Prefs-Keys und Werteformate bleiben identisch (keine Migration).
+ */
+class GameStateStoreTest {
+
+    // ========== Spielstand-Checkpoint ==========
+
+    @Test
+    fun testSaveGameState_RunningGame_StoresSerializeByteIdentical() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val game = Game()
+        game.vsAi = true
+        game.currentPlayer = 1
+
+        store.saveGameState(game, gameStarted = true)
+
+        // Der gespeicherte String ist exakt Game.serialize() – kein Umschreiben
+        assertEquals(game.serialize(), prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testSaveGameState_NotStarted_WritesNothing() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.saveGameState(Game(), gameStarted = false)
+
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testSaveGameState_NotStarted_KeepsPreviouslySavedGame() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val running = Game()
+        store.saveGameState(running, gameStarted = true)
+        val savedJson = prefs.getString("savedGame", null)
+
+        // Partie beendet (gameStarted false): alter Stand bleibt unangetastet
+        store.saveGameState(Game(), gameStarted = false)
+
+        assertEquals(savedJson, prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testSaveGameState_FinishedGame_RemovesSavedGame() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        store.saveGameState(Game(), gameStarted = true)
+
+        val finished = Game()
+        finished.winner = 0
+        store.saveGameState(finished, gameStarted = true)
+
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testRestoreSavedGame_RoundtripRestoresRunningGame() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val original = Game()
+        original.vsAi = true
+        original.currentPlayer = 1
+        store.saveGameState(original, gameStarted = true)
+
+        val restored = Game() // neues, anders gemischtes Spiel
+        assertTrue(store.restoreSavedGame(restored))
+
+        // Wiederhergestellter Zustand serialisiert identisch zum Original
+        assertEquals(original.serialize(), restored.serialize())
+        assertEquals(1, restored.currentPlayer)
+        assertTrue(restored.vsAi)
+    }
+
+    @Test
+    fun testRestoreSavedGame_NoSavedGame_ReturnsFalse() {
+        val store = GameStateStore(InMemoryPrefs())
+        assertFalse(store.restoreSavedGame(Game()))
+    }
+
+    @Test
+    fun testRestoreSavedGame_CorruptJson_ClearsAndReturnsFalse() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        prefs.edit().putString("savedGame", "{kein gueltiges json").apply()
+
+        assertFalse(store.restoreSavedGame(Game()))
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testRestoreSavedGame_FinishedGame_ClearsAndReturnsFalse() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val finished = Game()
+        finished.winner = 1
+        prefs.edit().putString("savedGame", finished.serialize()).apply()
+
+        assertFalse(store.restoreSavedGame(Game()))
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testRestoreSavedGame_Draw_ClearsAndReturnsFalse() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val drawn = Game()
+        drawn.isDraw = true
+        prefs.edit().putString("savedGame", drawn.serialize()).apply()
+
+        assertFalse(store.restoreSavedGame(Game()))
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    // ========== Punktestand ==========
+
+    @Test
+    fun testRecordResult_PersistsScoreStoreJsonUnderScoresKey() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("Anna", "Ben", winner = 0)
+
+        val json = prefs.getString("scores", null)
+        assertTrue(json != null && json.contains("\"name\":\"Anna\""))
+        assertEquals(1, store.statsFor("Anna").wins)
+        assertEquals(1, store.statsFor("Ben").losses)
+    }
+
+    @Test
+    fun testLoadScores_RestoresFromPreviouslyWrittenJson() {
+        val prefs = InMemoryPrefs()
+        GameStateStore(prefs).recordResult("Anna", "Ben", winner = 0)
+
+        val reloaded = GameStateStore(prefs)
+        reloaded.loadScores()
+
+        assertEquals(1, reloaded.statsFor("Anna").wins)
+        assertEquals(1, reloaded.statsFor("Ben").losses)
+    }
+
+    @Test
+    fun testLoadScores_CorruptJson_LeavesEmptyScoresWithoutCrash() {
+        val prefs = InMemoryPrefs()
+        prefs.edit().putString("scores", "[kein json").apply()
+        val store = GameStateStore(prefs)
+
+        store.loadScores()
+
+        assertEquals(0, store.statsFor("Anna").games)
+    }
+
+    // ========== Spielernamen & Einzelspieler-Modus ==========
+
+    @Test
+    fun testPlayerNamesAndVsAi_Roundtrip() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        val defaults = store.loadPlayerNames()
+        assertEquals(ScoreStore.DEFAULT_RED, defaults.red)
+        assertEquals(ScoreStore.DEFAULT_BLACK, defaults.black)
+        assertFalse(store.loadVsAi())
+
+        store.savePlayerNames("Anna", "Ben", vsAi = true)
+
+        val second = GameStateStore(prefs)
+        val names = second.loadPlayerNames()
+        assertEquals("Anna", names.red)
+        assertEquals("Ben", names.black)
+        assertTrue(second.loadVsAi())
+    }
+
+    // ========== Schwierigkeit des Computergegners (Issue #17) ==========
+
+    @Test
+    fun testAiDifficulty_DefaultMediumAndRoundtrip() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        // Ohne gespeicherten Wert: Standard MEDIUM
+        assertEquals(AiDifficulty.MEDIUM, store.loadAiDifficulty())
+
+        store.saveAiDifficulty(AiDifficulty.EASY)
+        assertEquals(AiDifficulty.EASY, GameStateStore(prefs).loadAiDifficulty())
+
+        store.saveAiDifficulty(AiDifficulty.HARD)
+        assertEquals(AiDifficulty.HARD, GameStateStore(prefs).loadAiDifficulty())
+    }
+
+    @Test
+    fun testAiDifficulty_CorruptValueFallsBackToMedium() {
+        val prefs = InMemoryPrefs()
+        prefs.edit().putString("aiDifficulty", "Katastrophe").apply()
+
+        assertEquals(AiDifficulty.MEDIUM, GameStateStore(prefs).loadAiDifficulty())
+    }
+
+    /**
+     * Minimale In-Memory-Implementierung von SharedPreferences für Unit-Tests
+     * (wie sich Android bei put/apply/getString verhält, ohne Emulator).
+     */
+    private class InMemoryPrefs : SharedPreferences {
+        private val values = HashMap<String, Any?>()
+        private val listeners = ArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
+
+        override fun getAll(): MutableMap<String, *> = HashMap(values)
+        override fun getString(key: String?, defValue: String?): String? =
+            values[key] as? String ?: defValue
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            values[key] as? MutableSet<String> ?: defValues
+
+        override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            values[key] as? Boolean ?: defValue
+
+        override fun contains(key: String?): Boolean = values.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = Editor()
+
+        override fun registerOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?
+        ) {
+            listener?.let { listeners.add(it) }
+        }
+
+        override fun unregisterOnSharedPreferenceChangeListener(
+            listener: SharedPreferences.OnSharedPreferenceChangeListener?
+        ) {
+            listener?.let { listeners.remove(it) }
+        }
+
+        private inner class Editor : SharedPreferences.Editor {
+            private val pending = HashMap<String, Any?>()
+            private val removals = HashSet<String>()
+            private var clearAll = false
+
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                pending[key!!] = value
+                return this
+            }
+
+            override fun putStringSet(
+                key: String?,
+                values: MutableSet<String>?
+            ): SharedPreferences.Editor {
+                pending[key!!] = values
+                return this
+            }
+
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor {
+                pending[key!!] = value
+                return this
+            }
+
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor {
+                pending[key!!] = value
+                return this
+            }
+
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor {
+                pending[key!!] = value
+                return this
+            }
+
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor {
+                pending[key!!] = value
+                return this
+            }
+
+            override fun remove(key: String?): SharedPreferences.Editor {
+                removals.add(key!!)
+                return this
+            }
+
+            override fun clear(): SharedPreferences.Editor {
+                clearAll = true
+                return this
+            }
+
+            override fun commit(): Boolean {
+                if (clearAll) {
+                    values.clear()
+                    clearAll = false
+                }
+                values.putAll(pending)
+                removals.forEach { values.remove(it) }
+                pending.clear()
+                removals.clear()
+                return true
+            }
+
+            override fun apply() {
+                commit()
+            }
+        }
+    }
+}

@@ -1,5 +1,8 @@
 package com.example.streitpatience
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /**
  * Einfacher Computergegner für den Einzelspieler-Modus.
  * Spielt standardmäßig als Spieler 1 (Schwarz).
@@ -7,11 +10,37 @@ package com.example.streitpatience
  * Die KI bewertet alle möglichen Züge und wählt den besten:
  * 1. Tableau-Karte auf den Ass-Stapel (100 Punkte)
  * 2. Eigene Karte (Hand/Dreizehner) auf den Ass-Stapel (99 Punkte)
- * 3. Eigene Karte auf einen gegnerischen Stapel – "Streit" (90 Punkte)
- * 4. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte)
- * 5. Freistelle auf dem Tableau erschaffen durch Umsortierung (80 Punkte)
- * 6. Eigene Karte ins belegte Tableau (70 Punkte)
- * 7. Eigene Karte auf eine leere Tableau-Freistelle (69 Punkte)
+ * 3. Eigene Karte auf die gegnerische Ablage – "Streit" (92 Punkte,
+ *    Issue #32: attraktiveres Streit-Ziel als der Dreizehner)
+ * 4. Eigene Karte auf den gegnerischen Dreizehner – "Streit" (90 Punkte;
+ *    Issue #32: stark auf 0 abgewertet, wenn die Karte foundation-fertig
+ *    ist (Ass oder auf einen Ass-Stapel spielbar) oder sofort tableau-
+ *    fähig auf ein belegtes Tableau-Feld – solche Karten sind als
+ *    Ass-Stapel-/Tableau-Material zu wertvoll, um sie im gegnerischen
+ *    Dreizehner zu begraben)
+ * 5. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte)
+ * 6. Freistelle auf dem Tableau erschaffen durch Umsortierung (80 Punkte;
+ *    Issue #34: nur wenn die KI im selben Zug eine eigene Folgekarte
+ *    (aufgedeckte Hand-Top oder Reserve-Top) laut baseCanMove auf das
+ *    leere Feld legen kann; sonst wird der Zug auf 0 abgewertet)
+ * 7. Kartenfolge im Tableau gemeinsam verschieben (75 Punkte, Issue #33:
+ *    nur wenn die Hausregel aktiviert ist; +5 wenn die Folge ihre Spalte
+ *    komplett leert, -5 wenn sie ein leeres Tableau-Feld belegt)
+ * 8. Eigene Karte ins belegte Tableau (70 Punkte)
+ * 9. Eigene Karte auf eine leere Tableau-Freistelle (69 Punkte; Issue #30:
+ *    gegnerische Karten vom eigenen 13er-Stapel, die dort direkt auf ihrem
+ *    Vorgänger aufsetzen, werden auf 0 abgewertet - der Gegner stapelt sie
+ *    sonst sofort zurueck)
+ *
+ * Issue #35 (Phasen-/Rennbewertung): Wer zuerst seine Restkarten (Hand +
+ * Ablage + Dreizehner) los ist, gewinnt. Je nach Verhältnis der Restkarten
+ * beider Spieler (siehe [AiPhase]/[AiPlayer.phaseOf]) gewichtet scoreMove()
+ * die Basis-Scores um: In Führung werden Tempo-Züge (Ass-Stapel-Züge und
+ * eigene Ausspielzüge aufs Tableau) bevorzugt und Blockier-Züge (Streit auf
+ * gegnerische Stapel) gedämpft; im Rückstand werden Blockier-Züge bevorzugt;
+ * bei ausgeglichener Lage bleibt es bei der Basis-Bewertung (Status quo).
+ * Auf 0 abgewertete Züge (Issues #30/#32/#34) bleiben in jedem Modus
+ * verboten.
  *
  * Gibt es keinen bewerteten Zug mehr, deckt die KI ihre Handkarte auf
  * (und spielt sie bei einer Gelegenheit) oder legt sie auf die eigene
@@ -22,12 +51,159 @@ package com.example.streitpatience
  * Unit-Tests vollständige Züge spielen kann.
  */
 sealed interface AiAction {
-    data class Play(val from: Pile, val to: Pile) : AiAction
+    /**
+     * Gemeinsame Basis der beiden Karten-Züge: Quelle und Ziel des Zugs.
+     * (Issue #33: neben dem Einzelkarten-Zug gibt es den Folgen-Zug.)
+     */
+    sealed interface CardMove : AiAction {
+        val from: Pile
+        val to: Pile
+    }
+
+    data class Play(override val from: Pile, override val to: Pile) : CardMove
+
+    /**
+     * Kartenfolge verschieben (Issue #33, Hausregel sequenceMovesEnabled):
+     * Die gültige Folge ab [startIndex] im Tableau-Stapel [from] wandert als
+     * Ganzes auf [to] (Ausführung via Game.moveSequence()). Nur Folgen ab
+     * zwei Karten – Einzelkarten laufen über den normalen [Play]-Kandidaten.
+     */
+    data class PlaySequence(
+        override val from: Pile,
+        val startIndex: Int,
+        override val to: Pile
+    ) : CardMove
+
     data object TapHand : AiAction
     data object None : AiAction
 }
 
-class AiPlayer(private val player: Int = 1) {
+/**
+ * Schwierigkeitsgrade des Computergegners (Issue #17) – steuern nur, wie
+ * unter den regelkonformen Zügen ausgewählt wird ([AiPlayer.bestMove]):
+ *
+ * - [EASY]: wählt gleichverteilt zufällig unter allen bewerteten Zügen –
+ *   bewusst suboptimal, damit Anfänger mithalten können.
+ * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig.
+ * - [HARD]: wählt immer den besten Zug (bisherige Logik).
+ *
+ * Issue #36 füllt die Stufen mit den Heuristiken aus #31–#35 (Mapping siehe
+ * [defaultLeadThreshold]/[defaultTrailThreshold] und die Stufen-Parameter in
+ * [AiPlayer.bestMove]): HARD nutzt alles im vollen Umfang (Minimax-lite aus
+ * #31 mit Faktor 0.5/Top-4, Phasen-Bewertung aus #35 ab den Standard-
+ * Schwellwerten), MEDIUM bewertet Gegenzüge nur abgeschwächt (#31-light:
+ * Faktor 0.25, Top-2) und schaltet die Phasen-Bewertung erst bei klarer
+ * Führung bzw. klarem Rückstand um (weite Schwellwerte), EASY verzichtet
+ * ganz auf Phasen-Modi und bleibt beim reinen, seeded Zufalls-Wählen.
+ *
+ * EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded Random
+ * ([AiPlayer] Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch
+ * sind. Reine Kotlin-Logik ohne Android-Abhängigkeiten.
+ */
+enum class AiDifficulty {
+    EASY, MEDIUM, HARD;
+
+    /**
+     * Issue #36 (#17/#35): Standard-Restkartenschwelle, ab der die Stufe die
+     * Spiellage als Führung wertet und auf Tempo umschaltet. Kann im
+     * AiPlayer-Konstruktor individuell überschrieben werden.
+     * - EASY: Phasen-/Rennbewertung deaktiviert (nie FUEHRUNG, nur Status quo),
+     * - MEDIUM: erst bei klarem Vorsprung (6 Karten) Tempo spielen,
+     * - HARD: bisheriger Standard aus Issue #35 (4 Karten).
+     */
+    internal val defaultLeadThreshold: Int
+        get() = when (this) {
+            EASY -> PHASE_DISABLED_THRESHOLD
+            MEDIUM -> MEDIUM_PHASE_THRESHOLD
+            HARD -> AiPlayer.DEFAULT_LEAD_THRESHOLD
+        }
+
+    /**
+     * Issue #36 (#17/#35): Standard-Restkartenschwelle für den Rückstand
+     * (Blockieren statt Tempo), analog [defaultLeadThreshold].
+     */
+    internal val defaultTrailThreshold: Int
+        get() = when (this) {
+            EASY -> PHASE_DISABLED_THRESHOLD
+            MEDIUM -> MEDIUM_PHASE_THRESHOLD
+            HARD -> AiPlayer.DEFAULT_TRAIL_THRESHOLD
+        }
+
+    companion object {
+        /** Liest einen gespeicherten Namen; unlesbare Werte ergeben [default]. */
+        fun parse(name: String?, default: AiDifficulty = MEDIUM): AiDifficulty =
+            if (name == null) default
+            else runCatching { valueOf(name) }.getOrDefault(default)
+
+        /**
+         * Issue #36: Deaktiviert die Phasen-Bewertung – mehr Karten als die
+         * 52 des Decks kann keiner der beiden Spieler als Vorsprung haben.
+         */
+        private const val PHASE_DISABLED_THRESHOLD = 100
+
+        /** Issue #36: MEDIUM schaltet erst bei klaren Lagen (6 Karten) um. */
+        private const val MEDIUM_PHASE_THRESHOLD = 6
+    }
+}
+
+/**
+ * Spiellage im Rennen um die wenigsten Restkarten (Issue #35): Wer zuerst
+ * Hand, Ablage und Dreizehner leer hat, gewinnt – das Verhältnis der
+ * Restkarten beider Spieler bestimmt, welche Zugart scoreMove() bevorzugt:
+ *
+ * - [FUEHRUNG]: Die KI hat deutlich weniger Restkarten als der Gegner –
+ *   Tempo-Züge (Ass-Stapel-Züge, eigene Ausspielzüge aufs Tableau) werden
+ *   bevorzugt, Blockier-Züge gedämpft.
+ * - [RUECKSTAND]: Die KI hat deutlich mehr Restkarten – Blockier-Züge
+ *   (Streit auf gegnerische Stapel) werden bevorzugt, um den Gegner zu
+ *   bremsen, statt die gemeinsamen Ass-Stapel mitzufüttern.
+ * - [STATUS_QUO]: Ausgeglichene Lage – bisherige Basis-Bewertung.
+ *
+ * Die Schwellwerte sind Konstruktor-Parameter des AiPlayer (für die
+ * Schwierigkeitsgrade aus Issue #17 konfigurierbar; null = Stufen-Default
+ * der Schwierigkeit, Issue #36: EASY aus, MEDIUM weite Schwellwerte,
+ * HARD Standard).
+ */
+enum class AiPhase {
+    FUEHRUNG,
+    RUECKSTAND,
+    STATUS_QUO
+}
+
+class AiPlayer(
+    private val player: Int = 1,
+    /** Schwierigkeitsgrad der Zugauswahl (Issue #17); Default = bisherige Logik. */
+    private val difficulty: AiDifficulty = AiDifficulty.HARD,
+    /** Seed des Zufallsgenerators: festes Seed = reproduzierbare Züge (Tests). */
+    seed: Long = DEFAULT_SEED,
+    /**
+     * Issue #35 (#36/#17): Restkarten-Vorsprung (eigene weniger als der
+     * Gegner), ab dem die KI als führend gilt und auf Tempo umschaltet.
+     * null = Stufen-Default ([AiDifficulty.defaultLeadThreshold], Issue #36).
+     */
+    leadThreshold: Int? = null,
+    /**
+     * Issue #35 (#36/#17): Restkarten-Rückstand (eigene mehr als der
+     * Gegner), ab dem die KI auf Blockieren umschaltet.
+     * null = Stufen-Default ([AiDifficulty.defaultTrailThreshold], Issue #36).
+     */
+    trailThreshold: Int? = null
+) {
+
+    /**
+     * Zufallsgenerator der Zugauswahl (EASY/MEDIUM); über das Seed steuerbar.
+     * Das Seed wird gestreut (SplitMix64-Finalizer), damit aufeinanderfolgende
+     * Seeds (z. B. Millisekunden-Zeitstempel) keine korrelierten Züge liefern.
+     */
+    private val random = java.util.Random(mixSeed(seed))
+
+    /**
+     * Effektive Phasen-Schwellwerte (Issue #35/#36): expliziter Konstruktor-
+     * Parameter oder Stufen-Default der Schwierigkeit (EASY = Phasen-
+     * Bewertung aus, MEDIUM = weite Schwellwerte, HARD = Standard 4).
+     */
+    val leadThreshold: Int = leadThreshold ?: difficulty.defaultLeadThreshold
+    val trailThreshold: Int = trailThreshold ?: difficulty.defaultTrailThreshold
 
     /**
      * Wählt die nächste Aktion der KI aus, ohne sie auszuführen.
@@ -43,7 +219,7 @@ class AiPlayer(private val player: Int = 1) {
         if (BuildConfig.DEBUG) {
             if (move != null) {
                 GameLog.add("KI wählt: ${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)} " +
-                    "(Score ${scoreMove(game, move.from, move.to)})")
+                    "(Score ${candidateScore(game, move)})")
             } else {
                 GameLog.add("KI: kein bestMove, Fallback. Hand=${GameLog.pile(game.hands[player])} " +
                     "Waste=${GameLog.pile(game.wastes[player])}")
@@ -76,7 +252,7 @@ class AiPlayer(private val player: Int = 1) {
     fun executeNext(game: Game): Boolean {
         if (BuildConfig.DEBUG) GameLog.add("KI executeNext: chooseAction aufrufen (currentPlayer=${game.currentPlayer})")
         val action = chooseAction(game)
-        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.None -> "None" }}")
+        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; is AiAction.PlaySequence -> "PlaySequence(${GameLog.pile(action.from)} ab Index ${action.startIndex} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.None -> "None" }}")
         return when (action) {
             is AiAction.Play -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
@@ -84,6 +260,16 @@ class AiPlayer(private val player: Int = 1) {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move Ergebnis=$ok")
                 if (!ok && BuildConfig.DEBUG) {
                     GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt")
+                }
+                ok
+            }
+            is AiAction.PlaySequence -> {
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.moveSequence starten")
+                val ok = game.moveSequence(action.from, action.startIndex, action.to)
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: moveSequence Ergebnis=$ok")
+                if (!ok && BuildConfig.DEBUG) {
+                    GameLog.add("KI-Fehler: moveSequence(${GameLog.pile(action.from)} ab Index " +
+                        "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt")
                 }
                 ok
             }
@@ -127,62 +313,678 @@ class AiPlayer(private val player: Int = 1) {
         return actions
     }
 
-    /** Bester vorhandener Zug über der Mindestpunktzahl, sonst null. */
-    private fun bestMove(game: Game): AiAction.Play? {
-        if (BuildConfig.DEBUG) GameLog.add("KI bestMove: allPiles=${game.allPiles.size} scanne...")
-        var best: AiAction.Play? = null
-        var bestScore = MIN_MOVE_SCORE
-        var geprueft = 0
-        var gueltig = 0
+    /**
+     * Bester vorhandener Zug über der Mindestpunktzahl, sonst null.
+     * Die Auswahl unter den bewerteten Kandidaten richtet sich nach dem
+     * Schwierigkeitsgrad (Issue #17): HARD = bester Zug, diesmal mit
+     * 1-Ply-Gegenzug-Bewertung (Issue #31), MEDIUM = zur Hälfte bester /
+     * zur Hälfte Zufallszug, EASY = Zufallszug. Issue #36 befüllt die Stufen
+     * mit den Heuristiken: MEDIUM bewertet Gegenzüge abgeschwächt (#31-light)
+     * und nutzt weite Phasen-Schwellwerte (#35), EASY bleibt auf der Basis-
+     * Bewertung ohne Phasen-Modi. Bei Score-Gleichstand der 99er-Klasse
+     * geht die Reserve vor der Hand (99er-Tiebreak, siehe bestCandidate).
+     */
+    private fun bestMove(game: Game): AiAction.CardMove? {
+        if (BuildConfig.DEBUG) GameLog.add("KI bestMove: allPiles=${game.allPiles.size} scanne... (Schwierigkeit=$difficulty)")
+        val candidates = mutableListOf<Pair<AiAction.CardMove, Int>>()
         for (from in game.allPiles) {
-            if (!game.isSource(from)) {
-                if (BuildConfig.DEBUG) GameLog.add("KI bestMove: ${GameLog.pile(from)} keine Quelle, übersprungen")
-                continue
-            }
+            if (!game.isSource(from)) continue
             for (to in game.allPiles) {
                 if (from === to) continue
-                geprueft++
                 val score = scoreMove(game, from, to)
-                if (score > 0) gueltig++
-                if (BuildConfig.DEBUG && score > 0) {
-                    GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
-                }
-                if (score > bestScore) {
-                    bestScore = score
-                    best = AiAction.Play(from, to)
-                    if (BuildConfig.DEBUG) GameLog.add("KI bestMove: neuer Bestwert Score=$score (${GameLog.pile(from)} -> ${GameLog.pile(to)})")
+                if (score > MIN_MOVE_SCORE) {
+                    candidates.add(AiAction.Play(from, to) to score)
+                    if (BuildConfig.DEBUG) {
+                        GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
+                    }
                 }
             }
         }
-        if (BuildConfig.DEBUG) GameLog.add("KI bestMove: fertig geprueft=$geprueft gueltig=$gueltig best=${best?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)} Score=$bestScore" } ?: "null"}")
+        // Issue #33 (Kartenfolgen verschieben): Zusätzlich Folgen-Züge als
+        // Kandidaten aufnehmen, wenn die Hausregel aktiviert ist. Nur Folgen
+        // ab zwei Karten (startIndex < lastIndex) – eine einzelne oberste
+        // Karte läuft über den normalen Play-Kandidaten. canMoveSequence()
+        // prüft die Hausregel, isRun, isSource und das Ziel selbst.
+        if (game.rules.sequenceMovesEnabled) {
+            for (from in game.tableau) {
+                for (startIndex in 0 until from.cards.lastIndex) {
+                    for (to in game.tableau) {
+                        if (to === from) continue
+                        if (!game.canMoveSequence(from, startIndex, to)) continue
+                        val score = scoreSequenceMove(game, from, startIndex, to)
+                        if (score > MIN_MOVE_SCORE) {
+                            candidates.add(AiAction.PlaySequence(from, startIndex, to) to score)
+                            if (BuildConfig.DEBUG) {
+                                GameLog.add("KI bestMove: Sequenz ab Index $startIndex " +
+                                    "${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            if (BuildConfig.DEBUG) GameLog.add("KI bestMove: fertig, keine Kandidaten")
+            return null
+        }
+        // Issue #31 (Minimax-lite) + Issue #36 (Stufen-Mapping): HARD bewertet
+        // zusätzlich, welchen stärksten Zug der Kandidat dem Gegner schenkt
+        // (voll: Top-4, Faktor 0.5); MEDIUM bewertet dieselbe Gegenzug-Logik
+        // nur abgeschwächt (#31-light: Top-2, Faktor 0.25). EASY bleibt
+        // bewusst auf der Basis-Bewertung. Die Kandidatenliste selbst bleibt
+        // jeweils unverändert.
+        val ranked = when (difficulty) {
+            AiDifficulty.HARD ->
+                rankByOpponentReply(game, candidates, OPPONENT_REPLY_TOP_N, OPPONENT_REPLY_FACTOR)
+            AiDifficulty.MEDIUM ->
+                rankByOpponentReply(
+                    game, candidates,
+                    OPPONENT_REPLY_TOP_N_MEDIUM, OPPONENT_REPLY_FACTOR_MEDIUM
+                )
+            AiDifficulty.EASY -> candidates
+        }
+        // Bester Kandidat mit Issue #36 (99er-Tiebreak): Bei gleichem Score
+        // gewinnt weiterhin der zuerst gesammelte Kandidat – außer bei der
+        // 99er-Klasse (eigene Karte von Hand oder Dreizehner auf den
+        // Ass-Stapel), wo die Reserve vor der Hand geht (siehe bestCandidate).
+        val best = bestCandidate(game, ranked)
+        val move = when (difficulty) {
+            AiDifficulty.HARD -> best
+            AiDifficulty.MEDIUM ->
+                if (random.nextBoolean()) best
+                else candidates[random.nextInt(candidates.size)].first
+            AiDifficulty.EASY -> candidates[random.nextInt(candidates.size)].first
+        }
+        if (BuildConfig.DEBUG) {
+            GameLog.add("KI bestMove: fertig, ${candidates.size} Kandidaten, " +
+                "gewählt: ${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)} (Score ${candidateScore(game, move)})")
+        }
+        return move
+    }
+
+    /**
+     * Issue #36 (99er-Tiebreak): Bester Kandidat der Liste. Bei gleichem
+     * Score gewinnt wie bisher der zuerst gesammelte Kandidat – außer bei
+     * der 99er-Klasse (eigene Karte von Hand oder Dreizehner auf den
+     * Ass-Stapel): Dann geht die Reserve vor der Hand, wenn deren
+     * aufgedeckte oberste Karte sofort spielbar ist (als Kandidat ist sie
+     * das per Definition; die Prüfung hält den Tiebreak auch für künftige
+     * Aufrufer robust). Grund: Eine spielbereite Karte auf dem Dreizehner
+     * ist anfälliger – der Gegner kann sie per Streit begraben, solange sie
+     * dort liegt; die Handkarte ist dagegen sicher. Ohne den Tiebreak
+     * hätte maxBy wegen der Sammelreihenfolge von allPiles (Hände vor
+     * Reserven) immer die Hand gewählt.
+     */
+    private fun bestCandidate(
+        game: Game,
+        list: List<Pair<AiAction.CardMove, Int>>
+    ): AiAction.CardMove {
+        var best = list.first()
+        for (candidate in list.drop(1)) {
+            if (candidate.second > best.second ||
+                (candidate.second == best.second &&
+                    reserveBeforeHandTiebreak(game, candidate.first, best.first) < 0)
+            ) {
+                best = candidate
+            }
+        }
+        return best.first
+    }
+
+    /**
+     * Issue #36 (99er-Tiebreak): Vergleicht zwei Kandidaten mit gleichem
+     * Score: -1, wenn [a] vorgeht (Reserve vor Hand), 1, wenn [b] vorgeht,
+     * sonst 0 (bisheriges Verhalten: der zuerst gesammelte Kandidat gewinnt).
+     * Der Tiebreak greift nur für eigene Ass-Stapel-Züge (die 99er-Klasse,
+     * einschließlich ihrer Phasen-Boni aus #35, die beide Quellen gleich
+     * aufwerten) und nur, wenn die Reserve-Karte aufgedeckt und sofort
+     * spielbar ist.
+     */
+    private fun reserveBeforeHandTiebreak(game: Game, a: AiAction.CardMove, b: AiAction.CardMove): Int {
+        if (a.to.type != PileType.FOUNDATION || b.to.type != PileType.FOUNDATION) return 0
+        val aFromReserve = a.from.type == PileType.RESERVE && a.from.owner == player
+        val bFromReserve = b.from.type == PileType.RESERVE && b.from.owner == player
+        val aFromHand = a.from.type == PileType.HAND && a.from.owner == player
+        val bFromHand = b.from.type == PileType.HAND && b.from.owner == player
+        return when {
+            aFromReserve && bFromHand && reserveTopImmediatelyPlayable(game, a) -> -1
+            bFromReserve && aFromHand && reserveTopImmediatelyPlayable(game, b) -> 1
+            else -> 0
+        }
+    }
+
+    /**
+     * Issue #36: True, wenn die aufgedeckte Reserve-Karte des Zugs [move]
+     * sofort spielbar ist – offen liegt und der Zug im aktuellen Zustand
+     * gültig bleibt (bei Kandidaten aus scoreMove() stets erfüllt; die
+     * Prüfung macht die Bedingung des 99er-Tiebreaks explizit testbar).
+     */
+    private fun reserveTopImmediatelyPlayable(game: Game, move: AiAction.CardMove): Boolean {
+        val top = move.from.top ?: return false
+        return top.faceUp && game.canMove(move.from, move.to)
+    }
+
+    /**
+     * Issue #31 (Minimax-lite): Bewertet die Top-N-Kandidaten (Basis-Score)
+     * zusätzlich um den stärksten Gegenzug, den sie dem Gegner schenken:
+     * Jeder Kandidat wird auf einer Zustandskopie (serialize/deserialize)
+     * ausgeführt; danach wird der beste 1-Ply-Zug des Gegners mit derselben
+     * Heuristik (scoreMove aus Gegnerperspektive) ermittelt und sein Score
+     * mit [factor] vom Kandidaten-Score abgezogen. Issue #36: HARD nutzt
+     * die vollen Parameter, MEDIUM die abgeschwächte #31-light-Variante.
+     *
+     * Ass-Stapel-Züge (Score 100/99) bleiben ausdrücklich unbestraft: Sie
+     * sind immer stärker als jeder andere Zug und dürfen durch die
+     * Gegenzug-Bewertung nicht unter andere Kandidaten rutschen (Gegenprobe
+     * zu Issue #30/#31). Kandidaten außerhalb der Top-N behalten ihren
+     * Basis-Score – sie können dadurch im Ranking aufrücken.
+     * Issue #33: Folgen-Züge (PlaySequence) werden genauso simuliert wie
+     * einzelne Play-Züge.
+     *
+     * @return Kandidaten in unveränderter Reihenfolge mit angepassten Scores
+     */
+    private fun rankByOpponentReply(
+        game: Game,
+        candidates: List<Pair<AiAction.CardMove, Int>>,
+        topN: Int,
+        factor: Double
+    ): List<Pair<AiAction.CardMove, Int>> {
+        if (candidates.size < 2) return candidates
+        val top = candidates.sortedByDescending { it.second }.take(topN)
+        if (top.all { it.first.to.type == PileType.FOUNDATION }) return candidates
+        if (BuildConfig.DEBUG) GameLog.add("KI #31: simuliere Gegenzug fuer Top-${top.size}-Kandidaten")
+        // Ein Snapshot für alle Simulationen: deserialize() füllt jedes Mal
+        // ein frisches Spiel-Objekt (die Simulation verändert den Zustand).
+        val snapshot = game.serialize()
+        val adjusted = HashMap<AiAction.CardMove, Int>()
+        for ((move, baseScore) in top) {
+            if (move.to.type == PileType.FOUNDATION) continue
+            adjusted[move] = baseScore - opponentReplyPenalty(game, snapshot, move, factor)
+        }
+        if (adjusted.isEmpty()) return candidates
+        return candidates.map { (move, baseScore) ->
+            move to (adjusted[move] ?: baseScore)
+        }
+    }
+
+    /**
+     * Score des besten Gegenzugs, den der Gegner nach dem Kandidatenzug
+     * [move] sofort zur Verfügung hat, gewichtet mit [factor].
+     * Der Kandidat wird dazu auf einer Kopie des Spielzustands ausgeführt
+     * (Issue #33: auch Folgen-Züge über moveSequence()); scheitert die
+     * Simulation ausnahmsweise, bleibt der Zug unbestraft (0).
+     */
+    private fun opponentReplyPenalty(
+        game: Game,
+        snapshot: String,
+        move: AiAction.CardMove,
+        factor: Double
+    ): Int {
+        val fromIndex = game.allPiles.indexOf(move.from)
+        val toIndex = game.allPiles.indexOf(move.to)
+        if (fromIndex < 0 || toIndex < 0) return 0
+        val sim = Game.emptyState()
+        sim.deserialize(snapshot)
+        val executed = when (move) {
+            is AiAction.Play -> sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
+            is AiAction.PlaySequence ->
+                sim.moveSequence(sim.allPiles[fromIndex], move.startIndex, sim.allPiles[toIndex])
+        }
+        if (!executed) return 0
+        val reply = bestReplyScore(sim, 1 - player)
+        if (BuildConfig.DEBUG && reply > 0) {
+            GameLog.add("KI #31: ${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)} " +
+                "schenkt Gegner-Zug Score=$reply (Abzug ${reply * factor})")
+        }
+        return (reply * factor).roundToInt()
+    }
+
+    /**
+     * Stärkster bewerteter Zug, den Spieler [mover] im (simulierten)
+     * Zustand sofort hätte (gleiche Heuristik wie die eigene Zugwahl,
+     * 1 Ply). 0, wenn er keinen bewerteten Zug hat. Der Zustand wird nur
+     * für die Prüfung temporär auf [mover] umgeschaltet.
+     * Issue #33: Bei aktivierter Hausregel zählen auch Folgen-Züge des
+     * Gegners als mögliche Antwort – sie laufen in dieselbe Heuristik.
+     */
+    private fun bestReplyScore(state: Game, mover: Int): Int {
+        val previousPlayer = state.currentPlayer
+        state.currentPlayer = mover
+        var best = 0
+        try {
+            for (from in state.allPiles) {
+                if (!state.isSource(from)) continue
+                for (to in state.allPiles) {
+                    if (from === to) continue
+                    val score = scoreMove(state, from, to, mover)
+                    if (score > best) best = score
+                }
+            }
+            if (state.rules.sequenceMovesEnabled) {
+                for (from in state.tableau) {
+                    for (startIndex in 0 until from.cards.lastIndex) {
+                        for (to in state.tableau) {
+                            if (to === from) continue
+                            if (!state.canMoveSequence(from, startIndex, to)) continue
+                            val score = scoreSequenceMove(state, from, startIndex, to)
+                            if (score > best) best = score
+                        }
+                    }
+                }
+            }
+        } finally {
+            state.currentPlayer = previousPlayer
+        }
         return best
     }
 
-    private fun scoreMove(game: Game, from: Pile, to: Pile): Int {
+    /**
+     * Basis-Score eines Kandidaten (Issue #33: Einzelzug oder Folge) – für
+     * die Debug-Logzeilen in chooseAction()/bestMove(), damit dort für
+     * Folgen-Züge nicht irrtümlich der Einzelkarten-Score mitgedruckt wird.
+     */
+    private fun candidateScore(game: Game, move: AiAction.CardMove): Int = when (move) {
+        is AiAction.Play -> scoreMove(game, move.from, move.to)
+        is AiAction.PlaySequence -> scoreSequenceMove(game, move.from, move.startIndex, move.to)
+    }
+
+    /**
+     * Issue #35: Spiellage von [playerIdx] anhand der Restkarten
+     * (Hand + Ablage + Dreizehner) beider Spieler: Wer zuerst ohne Restkarten
+     * ist, gewinnt – weniger Restkarten bedeuten also Führung im Rennen.
+     * Erst ab den konfigurierbaren Schwellwerten ([leadThreshold] bzw.
+     * [trailThreshold], Standard je 4) zählt der Unterschied als Führung bzw.
+     * Rückstand; dazwischen bleibt alles beim Status quo.
+     */
+    fun phaseOf(game: Game, playerIdx: Int = player): AiPhase {
+        val own = remainingCards(game, playerIdx)
+        val opponent = remainingCards(game, 1 - playerIdx)
+        return when {
+            own + leadThreshold <= opponent -> AiPhase.FUEHRUNG
+            opponent + trailThreshold <= own -> AiPhase.RUECKSTAND
+            else -> AiPhase.STATUS_QUO
+        }
+    }
+
+    /** Restkarten eines Spielers: Hand + Ablage + Dreizehner (Issue #35). */
+    private fun remainingCards(game: Game, playerIdx: Int): Int =
+        game.hands[playerIdx].cards.size +
+            game.wastes[playerIdx].cards.size +
+            game.reserves[playerIdx].cards.size
+
+    /**
+     * Heuristische Bewertung des Zugs from -> to für den Spieler [movingPlayer]
+     * (Issue #31: Standard die KI selbst; für die Gegenzug-Simulation wird
+     * dieselbe Heuristik aus der Perspektive des Gegners bewertet).
+     */
+    private fun scoreMove(game: Game, from: Pile, to: Pile, movingPlayer: Int = player): Int {
         if (!game.canMove(from, to)) return 0
-        val ownSource = (from.type == PileType.HAND || from.type == PileType.RESERVE) &&
-            from.owner == player
+        // "Eigener Stapel" = Hand, Dreizehner oder – bei aktivierter Hausregel
+        // wasteCardsPlayable – der eigene Waste. Kann ein Waste-Kandidat
+        // überhaupt hier ankommen, hat canMove() die Hausregel bereits
+        // geprüft (isSource lässt den eigenen Waste nur mit Flag zu); die
+        // Bewertung ist damit konsistent zu Hand/Reserve.
+        val ownSource = (from.type == PileType.HAND || from.type == PileType.RESERVE ||
+            from.type == PileType.WASTE) && from.owner == movingPlayer
         val fromTableau = from.type == PileType.TABLEAU
         // "Gegnerischer Stapel" = gegnerische Ablage oder gegnerischer Dreizehner
         // (owner 0 bei player=1). Tableau hat owner=-1 und zählt nicht als Angriff.
-        val toOpponent = to.owner >= 0 && to.owner != player
-        return when {
+        val toOpponent = to.owner >= 0 && to.owner != movingPlayer
+        val base = when {
             fromTableau && to.type == PileType.FOUNDATION -> 100
             ownSource && to.type == PileType.FOUNDATION -> 99
-            ownSource && toOpponent -> 90
+            // Issue #32 (Streit-Zielbewertung): Eigene Karte auf einen
+            // gegnerischen Stapel – wohin und mit welcher Karte angreifen?
+            // Die gegnerische Ablage (WASTE) ist das attraktivere Streit-Ziel
+            // (92): Der Gegner kann die Karte dort nur umständlich wieder
+            // ausspielen. Der gegnerische Dreizehner (RESERVE) bekommt 90,
+            // wird aber stark auf 0 abgewertet, wenn die Angriffskarte woanders
+            // dringend gebraucht wird – foundation-fertig (Ass bzw. auf einen
+            // Ass-Stapel spielbar) oder sofort auf ein belegtes Tableau-Feld
+            // tableau-fähig (Details gegen GameRules.baseCanMove). Solche
+            // Karten gehören als Material auf Ass-Stapel bzw. Tableau, nicht
+            // als Munition in den gegnerischen Dreizehner begraben.
+            ownSource && toOpponent -> when {
+                to.type == PileType.WASTE -> 92
+                to.type == PileType.RESERVE &&
+                    (isFoundationReady(game, from) || hasImmediateTableauTarget(game, from)) -> 0
+                else -> 90
+            }
             fromTableau && toOpponent -> 89
             // Zusätzliche Freistelle auf dem Tableau erschaffen: Ziel ist leer,
-            // Quelle hat nur die eine Karte und ist danach ebenfalls leer
-            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 -> 80
+            // Quelle hat nur die eine Karte und ist danach ebenfalls leer.
+            // Issue #34: Die Freistelle ist nur etwas wert, wenn die KI im
+            // selben Zug eine eigene Folgekarte (aufgedeckte Hand-Top oder
+            // Reserve-Top) dorthin legen kann – sonst nützte sie nur dem
+            // Gegner, und der Zug wird auf 0 abgewertet (konsistent zu
+            // #30/#32).
+            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 ->
+                if (hasFollowUpCardForEmptyTableau(game, movingPlayer)) 80 else 0
             ownSource && to.type == PileType.TABLEAU && to.top != null -> 70
-            ownSource && to.type == PileType.TABLEAU && to.top == null -> 69
+            ownSource && to.type == PileType.TABLEAU && to.top == null -> {
+                // Issue #30: Eine gegnerische Karte (owner != player) vom eigenen
+                // 13er-Stapel (Reserve) wird auf 0 abgewertet, wenn sie direkt auf
+                // ihrem Vorgänger aufsetzt (gleiche Farbe, Rang ±1): Der Gegner
+                // stapelt sie sonst sofort auf den Stapel zurück (90-Punkte-Streit),
+                // der Zug wäre vergeblich. Ausnahme bei echtem Folgeschaden: Setzt
+                // die Karte nicht auf ihrem Vorgänger auf (z. B. liegt 9♠ nicht
+                // direkt unter der gezogenen Karte), bleibt die alte Bewertung –
+                // der Gegner kann die Karte dann nicht zurückstapeln.
+                val card = from.top
+                if (from.type == PileType.RESERVE && card != null && card.owner != player &&
+                    sitsOnFittingPredecessor(from, card)
+                ) 0 else 69
+            }
             else -> 0
         }
+        // Issue #35 (Phasen-/Rennbewertung): Basis-Score je nach Spiellage
+        // gewichten. Tempo-Züge = Ass-Stapel-Züge und eigene Ausspielzüge
+        // (Hand/Dreizehner) aufs Tableau – sie verringern die eigenen
+        // Restkarten bzw. räumen Karten endgültig ab. Blockier-Züge = Streit
+        // auf gegnerische Stapel – sie bremsen das gegnerische Rennen.
+        // Auf 0 abgewertete Kandidaten (Issues #30/#32/#34) bleiben in
+        // jedem Modus verboten und werden nicht durch einen Bonus belebt.
+        if (base <= 0) return 0
+        val tempoMove = to.type == PileType.FOUNDATION ||
+            (ownSource && to.type == PileType.TABLEAU)
+        val blockingMove = toOpponent
+        return when (phaseOf(game, movingPlayer)) {
+            AiPhase.FUEHRUNG ->
+                base + (if (tempoMove) FUEHRUNG_TEMPO_BONUS else 0) -
+                    (if (blockingMove) FUEHRUNG_BLOCK_ABZUG else 0)
+            AiPhase.RUECKSTAND ->
+                base + (if (blockingMove) RUECKSTAND_BLOCK_BONUS else 0)
+            AiPhase.STATUS_QUO -> base
+        }
+    }
+
+    /**
+     * Issue #33 (Kartenfolgen verschieben): Heuristische Bewertung eines
+     * Folgen-Zugs (mindestens zwei Karten) von einem Tableau-Stapel auf
+     * einen anderen. Die Basis (SEQUENCE_MOVE_SCORE, ~75) liegt zwischen
+     * dem Freistelle-Erschaffen mit einer Einzelkarte (80) und dem
+     * Tableau-Bauen aus Hand/Dreizehner (70):
+     * - Bonus (+5), wenn die Folge ihre Quell-Spalte komplett leert
+     *   (startIndex == 0): Es entsteht eine neue Freistelle – genau das
+     *   Ziel der 80-Punkte-Einzelzug-Wertung.
+     * - Abzug (-5), wenn die Folge ein leeres Tableau-Feld belegt: Sie
+     *   verbraucht damit eine Freistelle, die sonst z. B. für einen König
+     *   gebraucht werden könnte.
+     * Voraussetzung ist die Hausregel (canMoveSequence prüft
+     * rules.sequenceMovesEnabled selbst); ohne sie ist der Score 0.
+     */
+    private fun scoreSequenceMove(game: Game, from: Pile, startIndex: Int, to: Pile): Int {
+        if (!game.canMoveSequence(from, startIndex, to)) return 0
+        var score = SEQUENCE_MOVE_SCORE
+        if (startIndex == 0) score += SEQUENCE_FREES_COLUMN_BONUS
+        if (to.top == null) score -= SEQUENCE_EMPTY_TARGET_PENALTY
+        return score
+    }
+
+    /**
+     * Issue #30: True, wenn [card] im 13er-Stapel [reserve] direkt auf ihrem
+     * Vorgänger aufsetzt – die Karte direkt darunter hat die gleiche Farbe und
+     * einen Rang von genau ±1 (gleiche Passung wie die Streit-Regel fitsOpponent
+     * in GameRules.kt). Der Gegner kann die Karte nach dem Zug sofort auf den
+     * Stapel zurückstapeln. Die faceUp-Bedingung von fitsOpponent entfällt hier,
+     * weil move() die neue oberste Reserve-Karte ohnehin aufdeckt.
+     */
+    private fun sitsOnFittingPredecessor(reserve: Pile, card: Card): Boolean {
+        if (reserve.cards.size < 2) return false
+        val below = reserve.cards[reserve.cards.lastIndex - 1]
+        return below.suit == card.suit && abs(below.rank - card.rank) == 1
+    }
+
+    /**
+     * Issue #32: True, wenn die oberste Karte von [from] "foundation-fertig"
+     * ist – ein Ass (Rang 1, passt laut baseCanMove auf jeden leeren
+     * Ass-Stapel und ist auch ohne freien Ass-Stapel zu wertvoll für einen
+     * Streit) oder laut baseCanMove direkt auf einen Ass-Stapel spielbar
+     * (gleiche Farbe, Rang genau +1 über der obersten Karte).
+     */
+    private fun isFoundationReady(game: Game, from: Pile): Boolean {
+        val card = from.top ?: return false
+        return card.rank == 1 || game.foundations.any { game.baseCanMove(from, it) }
+    }
+
+    /**
+     * Issue #32: True, wenn die oberste Karte von [from] sofort auf ein
+     * BELEGTES Tableau-Feld darf (baseCanMove, Farbe wechselnd, Rang genau
+     * -1 unter der obersten Karte – analog zum 70-Punkte-Zweig in
+     * scoreMove()). Belegte Tableau-Felder sind sinnvolle Ziele für die
+     * Karte; leere Felder nehmen jede Karte an (69er-Zweig, Issue #34) und
+     * gelten deshalb nicht als "sofort tableau-fähig".
+     */
+    private fun hasImmediateTableauTarget(game: Game, from: Pile): Boolean =
+        game.tableau.any { it.top != null && game.baseCanMove(from, it) }
+
+    /**
+     * Issue #34: True, wenn [movingPlayer] nach dem Kandidatenzug im selben
+     * Zug eine eigene spielbare Karte auf das neu entstandene leere
+     * Tableau-Feld legen kann: die aufgedeckte Hand-Top oder die Reserve-Top.
+     * Geprüft wird baseCanMove() gegen ein leeres Tableau-Feld (wie es nach
+     * dem Zug entsteht) – ein leeres Tableau nimmt jede Karte an, entschei-
+     * dend ist also die gültige Quelle (isSource: eigene, offene Karte des
+     * Spielers am Zug; scoreMove läuft nur für den ziehenden Spieler).
+     */
+    private fun hasFollowUpCardForEmptyTableau(game: Game, movingPlayer: Int): Boolean {
+        // Leeres Tableau-Feld, wie es der Kandidatenzug hinterlässt; Pile ist
+        // ein reiner Wert ohne Spielzustand, baseCanMove() wertet nur Quelle
+        // und Ziel-Karte aus.
+        val emptySpot = Pile(PileType.TABLEAU)
+        return game.baseCanMove(game.hands[movingPlayer], emptySpot) ||
+            game.baseCanMove(game.reserves[movingPlayer], emptySpot)
     }
 
     companion object {
         /** Nur Züge ab dieser Punktzahl werden ausgeführt; alles darunter
          * (z. B. Tableau-Umsortierungen) lohnt sich nicht. */
         private const val MIN_MOVE_SCORE = 30
+
+        /**
+         * Issue #31 (Minimax-lite): Nur die Top-N-Kandidaten der Basis-Bewertung
+         * werden auf einer Zustandskopie simuliert (N klein halten: bestMove()
+         * läuft im KI-Zug auf dem UI-Thread-Pfad, aiStep).
+         */
+        private const val OPPONENT_REPLY_TOP_N = 4
+
+        /**
+         * Issue #31: Der Score des besten Gegenzugs wird mit diesem Faktor vom
+         * Kandidaten-Score abgezogen (0.5: Ein geschenkter 100er-Zug kostet
+         * 50 Punkte und stürzt damit jeden nicht-Founder-Zug unter die
+         * nächstschwächere Kandidatenklasse; Founder-Züge bleiben unbestraft).
+         */
+        private const val OPPONENT_REPLY_FACTOR = 0.5
+
+        /**
+         * Issue #36 (#31-light): MEDIUM simuliert nur die zwei besten
+         * Kandidaten auf der Zustandskopie – die Stufe soll die Gegenzug-
+         * Logik andeutungsweise nutzen, aber deutlich schwächer bleiben.
+         */
+        private const val OPPONENT_REPLY_TOP_N_MEDIUM = 2
+
+        /**
+         * Issue #36 (#31-light): MEDIUM zieht nur ein Viertel des geschenkten
+         * Gegenzugs ab – ein typischer 89-Punkte-Streit, der dem Gegner einen
+         * 100er schenkt, bleibt mit 89 - 25 = 64 unter einem ruhigen 70er-
+         * Zug, aber die Abstufung ist deutlich weicher als bei HARD.
+         */
+        private const val OPPONENT_REPLY_FACTOR_MEDIUM = 0.25
+
+        /** Issue #33: Basis-Score eines Folgen-Zugs (Tableau → Tableau). */
+        private const val SEQUENCE_MOVE_SCORE = 75
+
+        /**
+         * Issue #33: Bonus, wenn die Folge ihre Quell-Spalte komplett leert
+         * (es entsteht eine neue Freistelle).
+         */
+        private const val SEQUENCE_FREES_COLUMN_BONUS = 5
+
+        /**
+         * Issue #33: Abzug, wenn die Folge ein leeres Tableau-Feld belegt
+         * (sie verbraucht damit eine Freistelle).
+         */
+        private const val SEQUENCE_EMPTY_TARGET_PENALTY = 5
+
+        /**
+         * Issue #35: Standard-Schwelle der Restkarten-Differenz, ab der die
+         * KI als führend gilt (Konstruktor-Parameter leadThreshold, für die
+         * Schwierigkeitsgrade #17 konfigurierbar).
+         */
+        const val DEFAULT_LEAD_THRESHOLD = 4
+
+        /**
+         * Issue #35: Standard-Schwelle der Restkarten-Differenz, ab der die
+         * KI im Rückstand gilt (Konstruktor-Parameter trailThreshold, für die
+         * Schwierigkeitsgrade #17 konfigurierbar).
+         */
+        const val DEFAULT_TRAIL_THRESHOLD = 4
+
+        /**
+         * Issue #35: In Führung werden Tempo-Züge um diesen Bonus aufgewertet
+         * (75+15=85 überholt den regulären Streit 92-15=77).
+         */
+        private const val FUEHRUNG_TEMPO_BONUS = 15
+
+        /**
+         * Issue #35: In Führung werden Blockier-Züge um diesen Abzug gedämpft
+         * – sie kosten Tempo, das der Führende besser in Ausspielzüge steckt.
+         */
+        private const val FUEHRUNG_BLOCK_ABZUG = 15
+
+        /**
+         * Issue #35: Im Rückstand werden Blockier-Züge um diesen Bonus
+         * aufgewertet (92+15=107 überholt auch den Ass-Stapel-Zug 99): Den
+         * führenden Gegner zu bremsen ist dann wichtiger, als die gemeinsamen
+         * Ass-Stapel mitzufüttern.
+         */
+        private const val RUECKSTAND_BLOCK_BONUS = 15
+
+        /** Standard-Seed der Zufallsauswahl (reproduzierbar; Tests nutzen eigene Seeds). */
+        const val DEFAULT_SEED = 20261217L
+
+        /** Streut das Seed (SplitMix64), damit ähnliche Seeds unabhängige Züge ergeben. */
+        private fun mixSeed(seed: Long): Long {
+            var z = seed - 0x61C8864680B583EBL // + 0x9E3779B97F4A7C15 (SplitMix64)
+            z = (z xor (z ushr 30)) * -0x40A7B89F4B3CE0E5L
+            z = (z xor (z ushr 27)) * -0x6B2FB644ECCEEE15L
+            return z xor (z ushr 31)
+        }
+    }
+}
+
+// ========== Zugpriorisierung (aus Game.kt ausgelagert) ==========
+
+/**
+ * Priorisierung von Zügen: DREIZEHNER → ASS_STAPEL → TABLEAU → WASTE.
+ * Ein Zug mit niedrigerem [order] muss bevorzugt werden.
+ * DREIZEHNER: Zug mit einer Dreizehner-Karte (König, Rang 13).
+ * ASS_STAPEL: Zug auf einen Ass-Stapel (Foundation).
+ * TABLEAU: Zug auf ein Tableau-Feld.
+ * WASTE: Ablage auf den eigenen Waste sowie alle übrigen Ziele
+ * (z. B. Gegner-Waste und Gegner-Reserve).
+ */
+enum class MovePriority(val order: Int) {
+    DREIZEHNER(0),
+    ASS_STAPEL(1),
+    TABLEAU(2),
+    WASTE(3)
+}
+
+/**
+ * Zugpriorisierungs-Heuristiken (aus Game.kt ausgelagert): Bestimmt für den
+ * aktuellen Spieler die Priorität einzelner Züge, alle gültigen Züge in
+ * Prioritätsordnung (Dreizehner → Ass-Stapel → Tableau → Waste) sowie den
+ * besten Zug. Grundlage für die "Stopp!"-Regel, Zug-Hinweise und die KI.
+ *
+ * Reine Kotlin-Logik ohne Android-Abhängigkeiten; Game behält dünne
+ * Delegaten auf diese Funktionen, damit die öffentliche Spiel-API stabil
+ * bleibt (Views, Unit-Tests).
+ */
+object MovePrioritizer {
+
+    /**
+     * Klassifiziert die Zugpriorität ohne Gültigkeitsprüfung (reine
+     * Heuristik; ohne Karte null).
+     */
+    fun priorityOf(from: Pile, to: Pile): MovePriority? {
+        val card = from.top ?: return null
+        return when {
+            card.rank == 13 -> MovePriority.DREIZEHNER
+            to.type == PileType.FOUNDATION -> MovePriority.ASS_STAPEL
+            to.type == PileType.TABLEAU -> MovePriority.TABLEAU
+            else -> MovePriority.WASTE
+        }
+    }
+
+    /**
+     * Bestimmt die Priorität eines möglichen Zugs des aktuellen Spielers.
+     * Reihenfolge: Dreizehner (König, Rang 13) → Ass-Stapel → Tableau → Waste.
+     *
+     * @return Priorität des Zugs oder null, wenn der Zug aktuell nicht zulässig ist.
+     */
+    fun movePriority(game: Game, from: Pile, to: Pile): MovePriority? {
+        if (!game.canMove(from, to)) return null
+        return priorityOf(from, to)
+    }
+
+    /**
+     * Alle aktuell gültigen Züge des aktuellen Spielers, nach Priorität
+     * sortiert (Dreizehner → Ass-Stapel → Tableau → Waste).
+     */
+    fun prioritizedMoves(game: Game): List<Pair<Pile, Pile>> {
+        val moves = mutableListOf<Pair<Pile, Pile>>()
+        for (from in game.allPiles) {
+            if (!game.isSource(from)) continue
+            for (to in game.allPiles) {
+                if (to !== from && movePriority(game, from, to) != null) moves.add(from to to)
+            }
+        }
+        return moves.sortedBy { movePriority(game, it.first, it.second)!!.order }
+    }
+
+    /**
+     * Der aktuell gültige Zug des aktuellen Spielers mit der höchsten
+     * Priorität, oder null, wenn kein Zug möglich ist.
+     */
+    fun bestMove(game: Game): Pair<Pile, Pile>? = prioritizedMoves(game).firstOrNull()
+
+    /**
+     * Prüft, ob der aktuelle Spieler neben dem Kandidatenzug (from → to)
+     * einen gültigen Zug mit höherer Priorität hat.
+     * Grundlage für die "Stopp!"-Regel und Zug-Hinweise.
+     */
+    fun hasHigherPriorityMove(game: Game, from: Pile, to: Pile): Boolean {
+        val candidate = movePriority(game, from, to) ?: return false
+        for (source in game.allPiles) {
+            if (!game.isSource(source)) continue
+            for (target in game.allPiles) {
+                if (target === source) continue
+                val priority = movePriority(game, source, target) ?: continue
+                if (priority.order < candidate.order) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * true, wenn es neben dem Kandidatenzug (from → to) einen Basis-zulässigen
+     * Zug mit höherer Priorität gibt (Dreizehner → Ass-Stapel → Tableau → Waste).
+     *
+     * Basis-Variante für die Hausregel movePriorityEnforced: prüft mit
+     * baseCanMove() statt canMove(), damit über GameRules.allowsMove() keine
+     * Rekursion über die Hausregeln entsteht.
+     */
+    internal fun hasHigherPriorityBaseMove(game: Game, from: Pile, to: Pile): Boolean {
+        val candidate = priorityOf(from, to) ?: return false
+        for (source in game.allPiles) {
+            if (!game.isSource(source)) continue
+            for (target in game.allPiles) {
+                if (target === source || !game.baseCanMove(source, target)) continue
+                val priority = priorityOf(source, target) ?: continue
+                if (priority.order < candidate.order) return true
+            }
+        }
+        return false
     }
 }

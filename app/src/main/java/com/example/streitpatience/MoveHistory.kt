@@ -1,5 +1,7 @@
 package com.example.streitpatience
 
+import android.os.Parcel
+
 /**
  * Art eines Historien-Eintrags (Issue #14): Neben normalen Kartenbewegungen
  * ([MOVE]) werden auch tapHand-Aktionen in der Zug-Historie vermerkt, damit
@@ -37,4 +39,183 @@ data class MoveHistory(
      * Prüft, ob dieser Zug ein Zug war, der den Spieler gewechselt hat
      */
     fun endsTurn(): Boolean = wasEndsTurn
+}
+
+// ========== Historien-Verwaltung (aus Game.kt ausgelagert) ==========
+
+/**
+ * Macht den letzten Eintrag der Zug-Historie rückgängig (auch den
+ * spielentscheidenden Zug; seit Issue #14 auch tapHand-Aktionen wie
+ * Aufdecken, Ablage-Wenden und Passen).
+ * @return true, wenn der Zug erfolgreich rückgängig gemacht wurde
+ */
+internal fun Game.undoLastMove(): Boolean {
+    if (moveHistory.isEmpty()) return false
+
+    val lastMove = moveHistory.removeAt(moveHistory.lastIndex)
+
+    // Sicherheitsprüfung: Die Karte(n) muss/müssen noch auf dem Ziel-Stapel
+    // liegen. Passen verschiebt keine Karten; beim Aufdecken/Wenden muss
+    // die betroffene Karte noch oben auf der Hand liegen.
+    val stillOnTarget = when (lastMove.kind) {
+        MoveKind.PASS -> true
+        MoveKind.REVEAL_HAND ->
+            lastMove.to.cards.lastOrNull() === lastMove.card
+        MoveKind.WASTE_TO_HAND ->
+            // Die gewendeten Karten liegen unverändert unten auf der Hand;
+            // die alte Waste-Top-Karte ist die erste davon (die Hand wird
+            // ja umgekehrt befüllt).
+            lastMove.to.cards.size >= lastMove.cardCount &&
+                lastMove.to.cards.getOrNull(lastMove.to.cards.size - lastMove.cardCount) === lastMove.card
+        else -> if (lastMove.cardCount > 1) {
+            lastMove.to.cards.size >= lastMove.cardCount
+        } else {
+            lastMove.to.cards.lastOrNull() === lastMove.card
+        }
+    }
+    if (!stillOnTarget) {
+        // Zustand hat sich unerwartet geändert (z. B. Restore): Zug nicht zurücknehmen
+        moveHistory.add(lastMove)
+        return false
+    }
+
+    // Setze den Spielzustand auf den Stand vor dem Zug zurück.
+    // Vor einem aufgezeichneten Zug war das Spiel nie beendet, deshalb
+    // werden Gewinner/Unentschieden hier zurückgesetzt.
+    currentPlayer = lastMove.previousCurrentPlayer
+    winner = null
+    isDraw = false
+    endedAtMs = 0L
+    if (lastMove.kind == MoveKind.MOVE) {
+        // move() zeichnet den Stopp-Stand vor dem Zug auf
+        stoppClaimableFor = lastMove.previousStoppClaimableFor
+        stoppClaimableMove = null
+        stoppHint = lastMove.previousStoppHint
+    } else {
+        // tapHand-Aktionen verändern den Stopp-Status nicht – der Stand
+        // vor der Aktion wird wiederhergestellt
+        stoppClaimableFor = lastMove.previousStoppClaimableFor
+        stoppHint = lastMove.previousStoppHint
+    }
+
+    when (lastMove.kind) {
+        MoveKind.PASS -> return true
+        MoveKind.REVEAL_HAND -> {
+            // Aufgedeckte Handkarte wieder zudecken
+            lastMove.card?.faceUp = lastMove.fromWasFaceUp ?: false
+            return true
+        }
+        MoveKind.WASTE_TO_HAND -> {
+            // Gewendete Karten zurück auf die Ablage legen: umgekehrte
+            // Hand-Reihenfolge = ursprüngliche Ablage-Reihenfolge, Karten
+            // wieder offen
+            val fromIndex = lastMove.to.cards.size - lastMove.cardCount
+            val moved = lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).toList()
+            lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).clear()
+            lastMove.from.cards.addAll(moved.asReversed())
+            moved.forEach { it.faceUp = true }
+            return true
+        }
+        MoveKind.MOVE -> { /* normale Kartenbewegung: unten weiter */ }
+    }
+
+    if (lastMove.cardCount > 1 && lastMove.insertIndex >= 0) {
+        // Kartenfolgen-Zug: gesamte Folge zurückverschieben
+        val fromIndex = lastMove.to.cards.size - lastMove.cardCount
+        val moved = lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).toList()
+        lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).clear()
+        lastMove.from.cards.addAll(lastMove.insertIndex, moved)
+        return true
+    }
+
+    // Entferne die Karte aus dem Ziel-Stapel und lege sie zurück auf den Quell-Stapel
+    lastMove.from.cards.add(lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex))
+
+    // Stelle den Face-Up-Status der freigelegten Reserve-Karte wieder her
+    if (lastMove.from.type == PileType.RESERVE && lastMove.fromWasFaceUp != null) {
+        lastMove.from.cards.getOrNull(lastMove.from.cards.lastIndex - 1)
+            ?.faceUp = lastMove.fromWasFaceUp
+    }
+
+    return true
+}
+
+/**
+ * Schreibt die Zug-Historie in [dest]: Die Stapel werden über ihren Index in
+ * [allPiles] referenziert, [MoveHistory.kind] direkt nach der Karte – die
+ * Schreibreihenfolge muss exakt der Lesereihenfolge in [readMoveHistory]
+ * entsprechen (Issue #20).
+ */
+internal fun writeMoveHistory(
+    dest: Parcel,
+    history: List<MoveHistory>,
+    allPiles: List<Pile>,
+    flags: Int
+) {
+    dest.writeInt(history.size)
+    for (m in history) {
+        dest.writeInt(allPiles.indexOf(m.from))
+        dest.writeInt(allPiles.indexOf(m.to))
+        dest.writeTypedObject(m.card, flags)
+        dest.writeInt(m.kind.ordinal)
+        dest.writeInt(m.previousFromSize)
+        dest.writeInt(m.previousToSize)
+        dest.writeInt(when (m.fromWasFaceUp) { null -> -1; false -> 0; true -> 1 })
+        dest.writeInt(m.previousCurrentPlayer)
+        dest.writeInt(if (m.wasEndsTurn) 1 else 0)
+        dest.writeInt(m.cardCount)
+        dest.writeInt(m.insertIndex)
+        dest.writeInt(m.previousStoppClaimableFor ?: -1)
+        dest.writeInt(if (m.previousStoppHint) 1 else 0)
+    }
+}
+
+/**
+ * Liest eine mit [writeMoveHistory] geschriebene Zug-Historie und biegt sie
+ * auf die Stapel von [allPiles] um, sodass Rückgängig auch nach dem
+ * Wiederherstellen funktioniert. Unvollständige oder ungültige Einträge
+ * werden wie bisher übersprungen.
+ */
+internal fun readMoveHistory(src: Parcel, allPiles: List<Pile>): MutableList<MoveHistory> {
+    val history = mutableListOf<MoveHistory>()
+    repeat(src.readInt()) {
+        val from = allPiles.getOrNull(src.readInt()) ?: return@repeat
+        val to = allPiles.getOrNull(src.readInt()) ?: return@repeat
+        val card = src.readTypedObject(Card.CREATOR)
+        val kind = MoveKind.values().getOrNull(src.readInt()) ?: MoveKind.MOVE
+        // Nur Passen (Issue #14) ist ein Eintrag ohne Karte
+        if (card == null && kind != MoveKind.PASS) return@repeat
+        history.add(MoveHistory(
+            from = from,
+            to = to,
+            card = card,
+            previousFromSize = src.readInt(),
+            previousToSize = src.readInt(),
+            fromWasFaceUp = src.readInt().let { v -> if (v < 0) null else v == 1 },
+            previousCurrentPlayer = src.readInt(),
+            wasEndsTurn = src.readInt() == 1,
+            cardCount = src.readInt(),
+            insertIndex = src.readInt(),
+            kind = kind,
+            previousStoppClaimableFor = src.readInt().takeIf { it >= 0 },
+            previousStoppHint = src.readInt() == 1
+        ))
+    }
+    return history
+}
+
+/**
+ * Überführt die Zug-Historie eines anderen Spiels auf die Stapel dieses
+ * Spiels (restoreFrom): Die Einträge werden über ihre Position in der
+ * Quell-Stapelliste ([fromPiles]) den eigenen Stapeln ([toPiles])
+ * zugeordnet; nicht auflösbare Einträge entfallen.
+ */
+internal fun remapMoveHistory(
+    history: List<MoveHistory>,
+    fromPiles: List<Pile>,
+    toPiles: List<Pile>
+): List<MoveHistory> = history.mapNotNull { m ->
+    val from = toPiles.getOrNull(fromPiles.indexOf(m.from)) ?: return@mapNotNull null
+    val to = toPiles.getOrNull(fromPiles.indexOf(m.to)) ?: return@mapNotNull null
+    m.copy(from = from, to = to)
 }

@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Startmenü (Neben-Screen): XML-Layout gemäß UI-Konvention in AGENTS.md.
+     Aufbau/Handler werden in StartMenuController per findViewById verdrahtet. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/start_menu"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#FF185C3C"
+    android:paddingLeft="16dp"
+    android:paddingTop="32dp"
+    android:paddingRight="16dp"
+    android:paddingBottom="32dp"
+    android:gravity="center_horizontal">
+
+    <TextView
+        android:id="@+id/menu_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="32dp"
+        android:text="@string/menu_title"
+        android:textSize="36sp"
+        android:textColor="#FFFFFFFF"
+        android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/menu_name_red"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/menu_player_red_hint"
+        android:inputType="text"
+        android:maxLines="1" />
+
+    <EditText
+        android:id="@+id/menu_name_black"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:hint="@string/menu_player_black_hint"
+        android:inputType="text"
+        android:maxLines="1" />
+
+    <!-- Einzelspieler-Modus: Schwarz wird vom Computergegner gespielt -->
+    <CheckBox
+        android:id="@+id/menu_vs_ai"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/menu_vs_ai"
+        android:textColor="#FFFFFFFF" />
+
+    <!-- Schwierigkeit des Computergegners (Issue #17): nur im Einzelspieler-Modus sichtbar
+         (StartMenuController steuert die Sichtbarkeit über die vs-AI-Checkbox). -->
+    <TextView
+        android:id="@+id/menu_ai_difficulty_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/menu_ai_difficulty"
+        android:textSize="14sp"
+        android:textColor="#FFFFFFFF"
+        android:visibility="gone" />
+
+    <RadioGroup
+        android:id="@+id/menu_ai_difficulty_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <RadioButton
+            android:id="@+id/menu_ai_difficulty_easy"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/ai_difficulty_easy"
+            android:textColor="#FFFFFFFF" />
+
+        <RadioButton
+            android:id="@+id/menu_ai_difficulty_medium"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/ai_difficulty_medium"
+            android:textColor="#FFFFFFFF" />
+
+        <RadioButton
+            android:id="@+id/menu_ai_difficulty_hard"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/ai_difficulty_hard"
+            android:textColor="#FFFFFFFF" />
+    </RadioGroup>
+
+    <TextView
+        android:id="@+id/menu_score_summary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:layout_marginBottom="32dp"
+        android:textSize="16sp"
+        android:textColor="#FFFFFFFF" />
+
+    <Button
+        android:id="@+id/menu_start_game"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/menu_start_game" />
+
+    <!-- Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
+         Im Release entfernt StartMenuController diese Buttons (nur Debug). -->
+    <Button
+        android:id="@+id/menu_bt_host"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/mp_menu_host" />
+
+    <Button
+        android:id="@+id/menu_bt_join"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/mp_menu_join" />
+
+    <TextView
+        android:id="@+id/menu_highscores_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="48dp"
+        android:text="@string/menu_highscores"
+        android:textSize="20sp"
+        android:textColor="#FFFFFFFF"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/menu_highscores"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="16sp"
+        android:textColor="#FFFFFFFF" />
+
+</LinearLayout>

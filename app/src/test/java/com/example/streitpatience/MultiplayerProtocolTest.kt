@@ -144,7 +144,8 @@ class MultiplayerProtocolTest {
             stoppRuleEnabled = false,
             movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
-            sequenceMovesEnabled = false
+            sequenceMovesEnabled = false,
+            wasteCardsPlayable = true
         )
         // Gast startet mit eigenen, davon abweichenden Hausregeln
         val guest = Game()
@@ -157,6 +158,34 @@ class MultiplayerProtocolTest {
         // Beide Geräte serialisieren identisch -> gleiche Regelbasis für die
         // Zug-Validierung auf beiden Geräten
         assertEquals(host.serialize(), guest.serialize())
+    }
+
+    @Test
+    fun `State-Roundtrip mit wasteCardsPlayable uebernimmt die Hausregel`() {
+        // Hausregel (eigene Waste-Karte als Zug-Quelle): Der Gast muss sie
+        // aus dem synchronisierten Zustand übernehmen, sonst validieren die
+        // Geräte die Züge unterschiedlich (Desync).
+        val host = Game()
+        host.rules = GameRules(wasteCardsPlayable = true)
+        val guest = Game()
+        guest.rules = GameRules(wasteCardsPlayable = false)
+
+        guest.deserialize(MultiplayerProtocol.gameOf(
+            MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        )!!)
+
+        assertTrue(guest.rules.wasteCardsPlayable)
+        assertEquals(host.rules, guest.rules)
+        assertEquals(host.serialize(), guest.serialize())
+    }
+
+    @Test
+    fun `Protokoll-Version ist mit der rules-JSON-Version gekoppelt`() {
+        // Regel-Format v2 (Hausregel wasteCardsPlayable) erfordert
+        // Protokoll-Version 2: Gemischte App-Versionen werden schon am
+        // hello-Handshake abgewiesen (siehe GameRules.RULES_JSON_VERSION).
+        assertEquals(2, MultiplayerProtocol.VERSION)
+        assertEquals(2, GameRules.RULES_JSON_VERSION)
     }
 
     @Test

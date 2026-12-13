@@ -30,6 +30,10 @@
     <string name="menu_player_red_hint">Name Spieler Rot</string>
     <string name="menu_player_black_hint">Name Spieler Schwarz</string>
     <string name="menu_vs_ai">Gegen Computer spielen (Einzelspieler)</string>
+    <string name="menu_ai_difficulty">Schwierigkeit des Computers</string>
+    <string name="ai_difficulty_easy">Leicht</string>
+    <string name="ai_difficulty_medium">Mittel</string>
+    <string name="ai_difficulty_hard">Schwer</string>
     <string name="menu_start_game">Spiel starten</string>
     <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
     <string name="menu_highscores">Highscores</string>
@@ -72,6 +76,8 @@
     <string name="settings_hand_must_play">Sofort spielen, wenn möglich – sonst auf die eigene Ablage</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
     <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
+    <string name="settings_waste_cards">Karten vom eigenen Waste spielen</string>
+    <string name="settings_waste_desc">Hausregel: Die oberste aufgedeckte Karte der eigenen Ablage darf jederzeit genommen und gelegt werden (Ass-Stapel, Tableau, gegnerische Stapel) – auch ohne sie vorher zurückzuwenden.</string>
     <string name="settings_save">Speichern</string>
     <string name="settings_cancel">Abbrechen</string>
 
@@ -89,5 +95,7 @@
     <string name="zone_timer_format">%1$d:%2$02d</string>
     <string name="zone_turn_player">Du bist am Zug</string>
     <string name="zone_turn_computer">Computer ist am Zug</string>
+    <!-- Issue #17: HUD zeigt die gewählte KI-Schwierigkeit ("Computer (Mittel) ist am Zug") -->
+    <string name="zone_turn_computer_difficulty">Computer (%1$s) ist am Zug</string>
     <string name="zone_turn_opponent">Gegner ist am Zug</string>
 </resources>

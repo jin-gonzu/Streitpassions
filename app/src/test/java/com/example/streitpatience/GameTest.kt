@@ -215,6 +215,77 @@ class GameTest {
         assertFalse(game.isSource(game.hands[0]))
     }
 
+    // ========== Hausregel wasteCardsPlayable (eigener Waste als Zug-Quelle) ==========
+
+    /** Raeumt alle Stapel und haelt Spieler 0 mit einer Reserve-Karte am Leben. */
+    private fun wasteRuleBoard() {
+        game.allPiles.forEach { it.cards.clear() }
+        game.winner = null
+        game.isDraw = false
+        game.currentPlayer = 0
+        // Verhindert, dass checkWinner() nach dem Leeren von Hand und Waste
+        // vorzeitig einen Sieger bestimmt.
+        game.reserves[0].cards.add(Card(Suit.PIK, 7, 0, false))
+    }
+
+    @Test
+    fun testWasteRule_DefaultOff_WasteIsNoSource() {
+        wasteRuleBoard()
+        game.rules = GameRules() // wasteCardsPlayable = false (Standard = Vollregeln)
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertFalse("Ohne Hausregel ist der Waste keine Quelle", game.isSource(game.wastes[0]))
+        assertFalse(game.canMove(game.wastes[0], game.tableau[0]))
+    }
+
+    @Test
+    fun testWasteRule_Enabled_TopOwnWasteCardIsSource() {
+        wasteRuleBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue(game.isSource(game.wastes[0]))
+        // Nur der eigene Waste des Spielers am Zug ...
+        game.wastes[1].cards.add(Card(Suit.HERZ, 5, 1, true))
+        assertFalse(game.isSource(game.wastes[1]))
+        // ... und nur mit aufgedeckter oberster Karte
+        game.wastes[0].cards.clear()
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, false))
+        assertFalse(game.isSource(game.wastes[0]))
+    }
+
+    @Test
+    fun testWasteRule_Enabled_WasteCardReachesBaseTargets() {
+        wasteRuleBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        // Ass-Stapel: Karo-Ass vom Waste auf leeren Foundation
+        game.wastes[0].cards.add(Card(Suit.KARO, 1, 0, true))
+        assertTrue(game.canMove(game.wastes[0], game.foundations[0]))
+        assertTrue(game.move(game.wastes[0], game.foundations[0]))
+        assertEquals(0, game.wastes[0].cards.size)
+        assertEquals("Waste-Zug beendet den Zug nicht", 0, game.currentPlayer)
+        // Tableau: Herz 5 auf leeres Feld
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue(game.canMove(game.wastes[0], game.tableau[0]))
+        assertTrue(game.move(game.wastes[0], game.tableau[0]))
+        // Streit auf gegnerischen Waste: Herz 5 auf Herz 4
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.wastes[1].cards.add(Card(Suit.HERZ, 4, 1, true))
+        assertTrue(game.canMove(game.wastes[0], game.wastes[1]))
+        // Streit auf gegnerischen Reserve-Stapel: Herz 5 auf Herz 6
+        game.reserves[1].cards.add(Card(Suit.HERZ, 6, 1, true))
+        assertTrue(game.canMove(game.wastes[0], game.reserves[1]))
+    }
+
+    @Test
+    fun testWasteRule_Enabled_OwnWasteStaysHandOnlyTarget() {
+        wasteRuleBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        // Eigener Waste als Ziel bleibt der Handkarte vorbehalten
+        assertFalse(game.canMove(game.wastes[0], game.wastes[0]))
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue("Hand -> eigener Waste bleibt erlaubt", game.canMove(game.hands[0], game.wastes[0]))
+    }
+
     // ========== TESTS FÜR canMove() ==========
 
     @Test

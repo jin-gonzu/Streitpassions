@@ -15,6 +15,7 @@
 ## Features
 
 - 2-Spieler-Streitpatience mit vollständiger Spiel-Logik (`Game.kt`) und Unit-Tests (`GameTest.kt`)
+- **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben
 - Blockade-Erkennung: Spiel endet als Unentschieden
 - **Selbst-Update-System:** Prüft beim Start auf neue GitHub-Releases, lädt die APK per `DownloadManager` herunter, verifiziert die SHA256-Prüfsumme gegen `version.json` und installiert über den `FileProvider`
@@ -90,6 +91,32 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 ```
 
 Ohne `keystore.properties` wird die Release-APK unsigniert gebaut.
+
+## Hausregeln
+
+In den Einstellungen (Zahnrad im Spiel) lassen sich Hausregeln ein- und ausschalten. Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
+
+**Karten vom eigenen Waste spielen** (`wasteCardsPlayable`, Standard: aus)
+
+Hausregel des Product Owners („In meinen Regeln darf man auch immer Karten von Waste nehmen und legen“): Die oberste aufgedeckte Karte der eigenen Ablage (Waste) darf jederzeit als Zug-Quelle genommen und gelegt werden – auf die Ass-Stapel, das Tableau oder als Streit auf gegnerische Stapel. Ein solcher Zug beendet den Zug nicht, und der eigene Waste bleibt als *Ziel* der Handkarte vorbehalten (Ablegen beendet weiterhin den Zug). Nur die oberste Karte zählt; die darunterliegenden werden erst über das Wenden der Ablage auf die Hand zurückgeholt.
+
+Die Regel greift an allen Stellen gleichzeitig: Zug-Validierung (`isSource()`), Stopp-Pflichtzug-Prüfung (Waste zählt als Pflichtzug-Quelle der Stufe P2: Tableau → Ass-Stapel hat immer Vorrang, danach zählt jeder eigene Stapel – Dreizehner/Waste/Hand), Drag & Drop in allen Layouts (der eigene Waste wird greifbar), Zug-Hinweise/Priorisierung (`MovePrioritizer`) und der Computergegner, der Waste-Züge wie Hand- und Dreizehner-Züge bewertet. Bei ausgeschalteter Regel gilt das Standardverhalten der Vollregeln (der Waste bleibt dann als normale Zug-Quelle gesperrt, die P2-Pflichtzug-Prüfung erfolgt direkt nach der Ass-Stapel-Regel).
+
+## KI-Gegner: Schwierigkeitsgrade (Issue #17)
+
+Im Einzelspieler-Modus („Gegen Computer spielen“) ist der Computergegner in drei Stufen spielbar. Die Auswahl steht im Startmenü unter der Computergegner-Checkbox (Leicht / Mittel / Schwer), wird pro Partie übernommen und dauerhaft in den Preferences gespeichert (`GameStateStore`, Schlüssel `aiDifficulty`, Standard: **Mittel**). Während der Partie zeigt die HUD-Leiste die aktive Stufe an (z. B. „Computer (Mittel) ist am Zug“).
+
+Die Stufen unterscheiden sich nur in der **Auswahl** unter den regelkonformen Zügen (`AiPlayer.bestMove()`), nicht in der Zug-Validierung:
+
+| Stufe | Zugauswahl |
+|---|---|
+| **Leicht** | wählt gleichverteilt zufällig unter allen bewerteten Zügen – bewusst suboptimal, ideal zum Erlernen des Spiels; ohne Phasen-/Rennbewertung |
+| **Mittel** | wählt zur Hälfte den besten Zug, zur Hälfte einen Zufallszug – die Heuristiken laufen abgeschwächt (#31-light: Gegenzug-Bewertung mit Faktor 0.25 statt 0.5; Phasen-Modi erst ab klarem Vorsprung/Rückstand von 6 Restkarten) |
+| **Schwer** | wählt immer den besten Zug (Score-Heuristik: Ass-Stapel > Streit > Freistelle > Tableau) mit voller Gegenzug-Bewertung (#31) und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35) |
+
+Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
+
+EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Bluetooth-Multiplayer und alte Spielstände unverändert.
 
 ## Release-Prozess
 

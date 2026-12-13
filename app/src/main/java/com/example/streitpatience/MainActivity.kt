@@ -1,30 +1,14 @@
 package com.example.streitpatience
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.bluetooth.BluetoothAdapter
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.widget.Toast
 import com.example.streitpatience.multiplayer.MultiplayerManager
-import com.example.streitpatience.update.ReleaseInfo
 import com.example.streitpatience.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,34 +17,33 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+/**
+ * Einstiegspunkt der App: verdrahtet die vier Layout-Views (klassisch,
+ * Zonen, Extra, Extra senkrecht) mit Spiel-Logik, Multiplayer und
+ * Selbst-Update. Menü-Aufbau ([StartMenuController]), Bluetooth-Koordination
+ * ([MultiplayerController]) und Update-Dialoge ([UpdateDialogController]) sind
+ * in eigene Controller ausgelagert; Persistenz (Punktestand, Spielernamen,
+ * Spielstand) liegt in [GameStateStore] – diese Activity verdrahtet nur noch.
+ */
 class MainActivity : Activity() {
     private lateinit var updateManager: UpdateManager
+    private lateinit var updateDialogs: UpdateDialogController
     private lateinit var gameView: GameView
     private lateinit var zonesGameView: ZonesGameView
     private lateinit var extraGameView: ExtraGameView
     private lateinit var extraVerticalGameView: ExtraVerticalGameView
-    private var currentDialog: AlertDialog? = null
-    private var downloadDialog: AlertDialog? = null
-    private var downloadProgressBar: ProgressBar? = null
-    private var downloadDismissed = false
+    private var stoppDialog: AlertDialog? = null
 
     // Bluetooth-Multiplayer
     private lateinit var multiplayerManager: MultiplayerManager
-    private var mpDialog: AlertDialog? = null
-    private var pendingBtAction = BT_ACTION_NONE
+    private lateinit var multiplayerController: MultiplayerController
 
     // Eigener CoroutineScope für die Activity
     private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
-    // Startmenü & Punktestand
-    private val scoreStore = ScoreStore()
-    private lateinit var startMenu: LinearLayout
-    private lateinit var nameRedInput: EditText
-    private lateinit var nameBlackInput: EditText
-    private lateinit var scoreSummary: TextView
-    private lateinit var highscoresView: TextView
-    private lateinit var vsAiToggle: CheckBox
-    private var lastBlackName = ScoreStore.DEFAULT_BLACK
+    // Persistenz (Punkte, Spielernamen, vsAi, Spielstand-Checkpoint) und Startmenü
+    private lateinit var persistence: GameStateStore
+    private lateinit var startMenuController: StartMenuController
     private var playerRed = ScoreStore.DEFAULT_RED
     private var playerBlack = ScoreStore.DEFAULT_BLACK
 
@@ -77,6 +60,9 @@ class MainActivity : Activity() {
         // UpdateManager mit activityScope initialisieren
         updateManager = UpdateManager(this, activityScope)
 
+        // Persistenz-Schicht: Punkte, Spielernamen, vsAi und Spielstand
+        persistence = GameStateStore(this)
+
         // Bluetooth-Multiplayer aufbauen
         multiplayerManager = MultiplayerManager(this)
         gameView = GameView(this)
@@ -87,6 +73,27 @@ class MainActivity : Activity() {
         zonesGameView.game = gameView.game
         extraGameView.game = gameView.game
         extraVerticalGameView.game = gameView.game
+
+        // Controller: Update-Dialoge und Bluetooth-Koordination
+        updateDialogs = UpdateDialogController(this, updateManager) {
+            stoppDialog?.dismiss()
+            stoppDialog = null
+        }
+        multiplayerController = MultiplayerController(
+            activity = this,
+            manager = multiplayerManager,
+            onError = {
+                gameView.localPlayer = null
+                zonesGameView.localPlayer = null
+            },
+            onSessionEnd = {
+                gameView.localPlayer = null
+                zonesGameView.localPlayer = null
+                extraGameView.localPlayer = null
+                extraVerticalGameView.localPlayer = null
+            }
+        )
+
         // HUD-Icons des Zonen-Layouts: Zahnrad oeffnet direkt die Einstellungen,
         // Zurueck-Pfeil geht zum Startmenue
         zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -97,7 +104,7 @@ class MainActivity : Activity() {
         zonesGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
         zonesGameView.onAfterAction = {
             zonesGameView.invalidate()
-            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+            if (isMenuHidden()) gameView.kickAi()
         }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
@@ -118,7 +125,7 @@ class MainActivity : Activity() {
         extraGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
         extraGameView.onAfterAction = {
             extraGameView.invalidate()
-            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+            if (isMenuHidden()) gameView.kickAi()
         }
         extraGameView.endScreenScores = ::endScreenScoreSummary
         extraGameView.onEndToMenu = { showStartMenu() }
@@ -130,7 +137,7 @@ class MainActivity : Activity() {
         extraVerticalGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
         extraVerticalGameView.onAfterAction = {
             extraVerticalGameView.invalidate()
-            if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+            if (isMenuHidden()) gameView.kickAi()
         }
         extraVerticalGameView.endScreenScores = ::endScreenScoreSummary
         extraVerticalGameView.onEndToMenu = { showStartMenu() }
@@ -145,13 +152,30 @@ class MainActivity : Activity() {
         extraGameView.onKnockClick = { claimStoppFromKnock(extraGameView.localPlayer) }
         extraVerticalGameView.onKnockClick = { claimStoppFromKnock(extraVerticalGameView.localPlayer) }
 
-        // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
-        loadScores()
-        loadPlayerNames()
+        // Gespeicherte Punkte, letzte Spielernamen, Layout-Auswahl und
+        // KI-Schwierigkeit (Issue #17) laden
+        persistence.loadScores()
+        val savedNames = persistence.loadPlayerNames()
+        playerRed = savedNames.red
+        playerBlack = savedNames.black
         layoutMode = LayoutSettings(this).load()
         applyCardStyles()
+        val savedAiDifficulty = persistence.loadAiDifficulty()
+        applyAiDifficulty(savedAiDifficulty)
 
-        val startMenuView = buildStartMenu()
+        // Startmenü aufbauen (Controller; inflatet das XML-Layout start_menu.xml)
+        startMenuController = StartMenuController(
+            context = this,
+            scoreStore = persistence.scores,
+            initialNameRed = playerRed,
+            initialNameBlack = playerBlack,
+            initialVsAi = persistence.loadVsAi(),
+            initialAiDifficulty = savedAiDifficulty,
+            onStartGame = { startGame() },
+            onBluetoothHost = { multiplayerController.startHosting() },
+            onBluetoothJoin = { multiplayerController.startJoin() }
+        )
+        val startMenuView = startMenuController.startMenu
 
         // Gespeicherten Spielstand wiederherstellen (falls eine Partie läuft)
         val gameRestored = loadSavedGame()
@@ -210,17 +234,20 @@ class MainActivity : Activity() {
         // StateFlow beobachten
         activityScope.launch {
             updateManager.state.collectLatest { state ->
-                handleUpdateState(state)
+                updateDialogs.handle(state)
             }
         }
 
         // Bluetooth-Verbindungsstatus beobachten
         activityScope.launch {
             multiplayerManager.state.collectLatest { state ->
-                handleMultiplayerState(state)
+                multiplayerController.handleState(state)
             }
         }
     }
+
+    /** True, solange das Startmenü nicht sichtbar ist (Partie im Vordergrund). */
+    private fun isMenuHidden(): Boolean = startMenuController.startMenu.visibility != View.VISIBLE
 
     /**
      * Lädt den gespeicherten globalen Kartenstil in alle Views.
@@ -236,6 +263,15 @@ class MainActivity : Activity() {
         extraVerticalGameView.cardStyle = style
     }
 
+    /** Verteilt die KI-Schwierigkeit (Issue #17) an alle vier Layout-Views
+     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView). */
+    private fun applyAiDifficulty(difficulty: AiDifficulty) {
+        gameView.aiDifficulty = difficulty
+        zonesGameView.aiDifficulty = difficulty
+        extraGameView.aiDifficulty = difficulty
+        extraVerticalGameView.aiDifficulty = difficulty
+    }
+
     /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
     private fun applyLayoutMode() {
         val zones = layoutMode == LayoutMode.ZONES
@@ -249,138 +285,30 @@ class MainActivity : Activity() {
 
     // ========== Startmenü ==========
 
-    private fun buildStartMenu(): View {
-        val density = resources.displayMetrics.density
-        val pad = (16 * density).toInt()
-        // Eigene Instanz pro View: geteilte LayoutParams überschreiben sich gegenseitig
-        fun wrapLP() = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-
-        // scoreSummary und highscoresView vorab initialisieren, da Text-/Checked-Listener
-        // (z. B. durch setChecked beim vsAiToggle oder setText) sofort refreshMenuScores() triggern können.
-        scoreSummary = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 16f
-        }
-        highscoresView = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 16f
-        }
-
-        startMenu = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(24, 92, 60))
-            setPadding(pad, pad * 2, pad, pad * 2)
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        startMenu.addView(TextView(this).apply {
-            text = getString(R.string.menu_title)
-            textSize = 36f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-        }, wrapLP().apply { bottomMargin = pad * 2 })
-
-        val nameWatcher = object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = refreshMenuScores()
-        }
-
-        nameRedInput = EditText(this).apply {
-            hint = getString(R.string.menu_player_red_hint)
-            setText(playerRed)
-            setSingleLine()
-            addTextChangedListener(nameWatcher)
-        }
-        startMenu.addView(nameRedInput, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        nameBlackInput = EditText(this).apply {
-            hint = getString(R.string.menu_player_black_hint)
-            setText(playerBlack)
-            setSingleLine()
-            addTextChangedListener(nameWatcher)
-        }
-        startMenu.addView(nameBlackInput, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = pad })
-
-        // Einzelspieler-Modus: Schwarz wird vom Computergegner gespielt
-        vsAiToggle = CheckBox(this).apply {
-            text = getString(R.string.menu_vs_ai)
-            setTextColor(Color.WHITE)
-            setOnCheckedChangeListener { _, checked ->
-                if (checked) {
-                    lastBlackName = nameBlackInput.text.toString()
-                    nameBlackInput.setText(AI_OPPONENT_NAME)
-                } else {
-                    nameBlackInput.setText(lastBlackName)
-                }
-                nameBlackInput.isEnabled = !checked
-                refreshMenuScores()
-            }
-            // Gespeicherte Einstellung anwenden (löst den Listener aus)
-            isChecked = prefs().getBoolean(KEY_VS_AI, false)
-        }
-        startMenu.addView(vsAiToggle, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = pad })
-
-        startMenu.addView(scoreSummary, wrapLP().apply {
-            topMargin = pad * 2
-            bottomMargin = pad * 2
-        })
-
-        startMenu.addView(Button(this).apply {
-            text = getString(R.string.menu_start_game)
-            setOnClickListener { startGame() }
-        }, wrapLP())
-
-        // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
-        // Im Release ausgeblendet (nur Debug/testbar), Code bleibt erhalten.
-        if (BuildConfig.DEBUG) {
-            startMenu.addView(Button(this).apply {
-                text = getString(R.string.mp_menu_host)
-                setOnClickListener { startBluetoothHosting() }
-            }, wrapLP().apply { topMargin = pad })
-
-            startMenu.addView(Button(this).apply {
-                text = getString(R.string.mp_menu_join)
-                setOnClickListener { startBluetoothJoin() }
-            }, wrapLP().apply { topMargin = pad / 2 })
-        }
-
-        startMenu.addView(TextView(this).apply {
-            text = getString(R.string.menu_highscores)
-            setTextColor(Color.WHITE)
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-        }, wrapLP().apply { topMargin = pad * 3 })
-
-        startMenu.addView(highscoresView, wrapLP().apply { topMargin = pad / 2 })
-
-        return startMenu
-    }
-
     private fun showStartMenu() {
-        endMultiplayerSession()
+        multiplayerController.endSession()
         // Laufende KI anhalten, solange das Menü offen ist
         gameView.pauseAi()
-        refreshMenuScores()
-        startMenu.visibility = View.VISIBLE
+        startMenuController.refreshScores()
+        startMenuController.startMenu.visibility = View.VISIBLE
     }
 
     private fun startGame() {
-        val vsAi = vsAiToggle.isChecked
-        playerRed = ScoreStore.normalize(nameRedInput.text.toString(), ScoreStore.DEFAULT_RED)
-        playerBlack = if (vsAi) AI_OPPONENT_NAME
-            else ScoreStore.normalize(nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK)
-        nameRedInput.setText(playerRed)
-        nameBlackInput.setText(playerBlack)
-        savePlayerNames(vsAi)
+        val vsAi = startMenuController.vsAiToggle.isChecked
+        playerRed = ScoreStore.normalize(
+            startMenuController.nameRedInput.text.toString(), ScoreStore.DEFAULT_RED
+        )
+        playerBlack = if (vsAi) StartMenuController.AI_OPPONENT_NAME
+            else ScoreStore.normalize(
+                startMenuController.nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK
+            )
+        startMenuController.nameRedInput.setText(playerRed)
+        startMenuController.nameBlackInput.setText(playerBlack)
+        persistence.savePlayerNames(playerRed, playerBlack, vsAi)
+        // Gewählte KI-Schwierigkeit (Issue #17) übernehmen und dauerhaft sichern
+        val aiDifficulty = startMenuController.selectedAiDifficulty()
+        persistence.saveAiDifficulty(aiDifficulty)
+        applyAiDifficulty(aiDifficulty)
         gameView.game.vsAi = vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
@@ -388,28 +316,9 @@ class MainActivity : Activity() {
         extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         gameStarted = true
-        startMenu.visibility = View.GONE
+        startMenuController.startMenu.visibility = View.GONE
         // KI starten, falls sie den ersten Zug hat
         gameView.kickAi()
-    }
-
-    /** Aktualisiert Punkte-Anzeige und Highscores anhand der aktuellen Eingaben. */
-    private fun refreshMenuScores() {
-        val red = ScoreStore.normalize(nameRedInput.text.toString(), ScoreStore.DEFAULT_RED)
-        val black = ScoreStore.normalize(nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK)
-        val redStats = scoreStore.statsFor(red)
-        val blackStats = scoreStore.statsFor(black)
-        scoreSummary.text = listOf(red to redStats, black to blackStats).joinToString("\n") {
-            getString(R.string.menu_score_format, it.first, it.second.wins, it.second.losses, it.second.draws)
-        }
-        val entries = scoreStore.leaderboard().take(5)
-        highscoresView.text = if (entries.isEmpty()) {
-            getString(R.string.menu_no_highscores)
-        } else {
-            entries.mapIndexed { index, stats ->
-                getString(R.string.menu_highscore_format, index + 1, stats.name, stats.wins)
-            }.joinToString("\n")
-        }
     }
 
     // ========== Punktestand-Persistenz ==========
@@ -417,8 +326,7 @@ class MainActivity : Activity() {
     /** Speichert das Ergebnis einer beendeten Partie dauerhaft. */
     private fun recordResult(winner: Int?) {
         gameStarted = false // Partie beendet: laufenden Spielstand nicht mehr sichern
-        scoreStore.recordGame(playerRed, playerBlack, winner)
-        saveScores()
+        persistence.recordResult(playerRed, playerBlack, winner)
     }
 
     /**
@@ -432,7 +340,7 @@ class MainActivity : Activity() {
         val pending = g.isGameOver()
         val winner = g.winner
         fun statsFor(name: String, index: Int): ScoreStore.PlayerStats {
-            val stats = scoreStore.statsFor(name)
+            val stats = persistence.statsFor(name)
             if (!pending) return stats
             return when {
                 winner == index -> stats.copy(wins = stats.wins + 1)
@@ -447,26 +355,6 @@ class MainActivity : Activity() {
             getString(R.string.menu_score_format, red.name, red.wins, red.losses, red.draws),
             getString(R.string.menu_score_format, black.name, black.wins, black.losses, black.draws)
         ).joinToString("\n")
-    }
-
-    private fun prefs() = getPreferences(Context.MODE_PRIVATE)
-
-    private fun loadScores() {
-        val json = prefs().getString(KEY_SCORES, null) ?: return
-        try {
-            scoreStore.parse(json)
-        } catch (e: Exception) {
-            // Defekte Daten: leerer Punktestand statt Absturz
-        }
-    }
-
-    private fun saveScores() {
-        prefs().edit().putString(KEY_SCORES, scoreStore.serialize()).apply()
-    }
-
-    private fun loadPlayerNames() {
-        playerRed = prefs().getString(KEY_NAME_RED, null) ?: ScoreStore.DEFAULT_RED
-        playerBlack = prefs().getString(KEY_NAME_BLACK, null) ?: ScoreStore.DEFAULT_BLACK
     }
 
     /**
@@ -495,7 +383,9 @@ class MainActivity : Activity() {
 
     /** Zeigt nach einem "Stopp!"-Ruf den gemachten Fehler (abgelegter Zug + übersehener Pflichtzug). */
     private fun showStoppDialog(info: StoppInfo) {
-        currentDialog?.dismiss()
+        // Aktuellen Update-Dialog und vorherigen Stopp-Dialog schließen (wie bisher currentDialog)
+        updateDialogs.dismissCurrent()
+        stoppDialog?.dismiss()
         val offenderName = if (info.offender == 0) playerRed else playerBlack
         val callerName = if (info.caller == 0) playerRed else playerBlack
         fun cardText(c: Card?) = c?.let { "${it.suit.symbol}${it.rankText}" } ?: "?"
@@ -504,7 +394,7 @@ class MainActivity : Activity() {
             append("Gemachter Fehler: $offenderName hat ${cardText(info.playedCard)} von ${pileName(info.playedFrom)} auf ${pileName(info.playedTo)} gelegt – der Zug wurde rückgängig gemacht.\n\n")
             append("Übersehener Pflichtzug: ${cardText(info.missedCard)} von ${pileName(info.missedFrom)} hätte auf den Ass-Stapel gelegt werden müssen.")
         }
-        currentDialog = AlertDialog.Builder(this)
+        stoppDialog = AlertDialog.Builder(this)
             .setTitle("Stopp!")
             .setMessage(message)
             .setPositiveButton(android.R.string.ok, null)
@@ -520,38 +410,20 @@ class MainActivity : Activity() {
         null -> "?"
     }
 
-    private fun savePlayerNames(vsAi: Boolean = vsAiToggle.isChecked) {
-        prefs().edit()
-            .putString(KEY_NAME_RED, playerRed)
-            .putString(KEY_NAME_BLACK, playerBlack)
-            .putBoolean(KEY_VS_AI, vsAi)
-            .apply()
-    }
-
     // ========== Spielstand-Persistenz ==========
 
     /**
-     * Stellt einen gespeicherten Spielstand aus den SharedPreferences wieder her.
+     * Stellt einen gespeicherten Spielstand (via [GameStateStore]) wieder her.
      * @return true, wenn ein laufender Spielstand geladen wurde (Menü wird übersprungen)
      */
     private fun loadSavedGame(): Boolean {
-        val json = prefs().getString(KEY_SAVED_GAME, null) ?: return false
         val g = gameView.game
-        try {
-            g.deserialize(json)
-        } catch (e: Exception) {
-            // Defekte Daten: verwerfen, Menü mit neuem Spiel starten
-            prefs().edit().remove(KEY_SAVED_GAME).apply()
-            return false
-        }
-        if (g.winner != null || g.isDraw) {
-            // Beendete Partie wird nicht wiederhergestellt
-            prefs().edit().remove(KEY_SAVED_GAME).apply()
-            return false
-        }
+        if (!persistence.restoreSavedGame(g)) return false
         // Laufende Partie direkt wieder aufnehmen (ohne Startmenü)
-        startMenu.visibility = View.GONE
-        if (vsAiToggle.isChecked != g.vsAi) vsAiToggle.isChecked = g.vsAi
+        startMenuController.startMenu.visibility = View.GONE
+        if (startMenuController.vsAiToggle.isChecked != g.vsAi) {
+            startMenuController.vsAiToggle.isChecked = g.vsAi
+        }
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
@@ -567,20 +439,9 @@ class MainActivity : Activity() {
         return true
     }
 
-    /** Speichert den laufenden Spielstand; beendet Partien werden gelöscht. */
+    /** Speichert den laufenden Spielstand (beendete Partien werden gelöscht). */
     private fun saveGameState() {
-        val g = gameView.game
-        val editor = prefs().edit()
-        when {
-            g.winner != null || g.isDraw ->
-                // Beendete Partie wird nicht wiederhergestellt
-                editor.remove(KEY_SAVED_GAME)
-            gameStarted ->
-                // Partie läuft (auch wenn sie nur ins Menü zurückgelegt wurde): Stand sichern
-                editor.putString(KEY_SAVED_GAME, g.serialize())
-            else -> return // frisches Startmenü, noch keine Partie begonnen
-        }
-        editor.apply()
+        persistence.saveGameState(gameView.game, gameStarted)
     }
 
     override fun onPause() {
@@ -610,7 +471,7 @@ class MainActivity : Activity() {
             zonesGameView.localPlayer = localPlayer
             extraGameView.localPlayer = localPlayer
             extraVerticalGameView.localPlayer = localPlayer
-            startMenu.visibility = View.GONE
+            startMenuController.startMenu.visibility = View.GONE
             gameStarted = true
             if (localPlayer == 0) {
                 // Host erzeugt das Spiel und sendet es an den Gast
@@ -652,168 +513,19 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Beendet eine laufende Bluetooth-Partie und kehrt in den lokalen Modus zurück. */
-    private fun endMultiplayerSession() {
-        multiplayerManager.stop()
-        gameView.localPlayer = null
-        zonesGameView.localPlayer = null
-        extraGameView.localPlayer = null
-        extraVerticalGameView.localPlayer = null
-    }
-
-    /** Prüft Bluetooth-Voraussetzungen; fragt Berechtigung/Einschalten bei Bedarf nach. */
-    @SuppressLint("MissingPermission")
-    private fun bluetoothPreconditionsOk(action: Int): Boolean {
-        if (!multiplayerManager.hasBluetooth) {
-            showMpErrorDialog(getString(R.string.mp_error_no_bluetooth))
-            return false
-        }
-        if (!multiplayerManager.hasConnectPermission()) {
-            pendingBtAction = action
-            requestPermissions(
-                arrayOf(multiplayerManager.connectPermission()),
-                REQUEST_BT_PERMISSION
-            )
-            return false
-        }
-        if (!multiplayerManager.isBluetoothEnabled) {
-            pendingBtAction = action
-            startActivityForResult(
-                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
-                REQUEST_ENABLE_BT
-            )
-            return false
-        }
-        return true
-    }
-
-    private fun startBluetoothHosting() {
-        if (bluetoothPreconditionsOk(BT_ACTION_HOST)) multiplayerManager.startHosting()
-    }
-
-    private fun startBluetoothJoin() {
-        if (bluetoothPreconditionsOk(BT_ACTION_JOIN)) showDevicePicker()
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_BT_PERMISSION) return
-        val action = pendingBtAction
-        pendingBtAction = BT_ACTION_NONE
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            when (action) {
-                BT_ACTION_HOST -> startBluetoothHosting()
-                BT_ACTION_JOIN -> startBluetoothJoin()
-            }
-        } else {
-            showMpErrorDialog(getString(R.string.mp_error_permission))
-        }
+        multiplayerController.onRequestPermissionsResult(requestCode, grantResults)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQUEST_ENABLE_BT) {
-            val action = pendingBtAction
-            pendingBtAction = BT_ACTION_NONE
-            if (resultCode == RESULT_OK) {
-                when (action) {
-                    BT_ACTION_HOST -> startBluetoothHosting()
-                    BT_ACTION_JOIN -> startBluetoothJoin()
-                }
-            } else {
-                showMpErrorDialog(getString(R.string.mp_error_bt_off))
-            }
-            return
-        }
+        if (multiplayerController.onActivityResult(requestCode, resultCode)) return
         super.onActivityResult(requestCode, resultCode, data)
-    }
-
-    /** Auswahl eines gekoppelten Geräts für den Gast-Modus. */
-    @SuppressLint("MissingPermission")
-    private fun showDevicePicker() {
-        val devices = multiplayerManager.bondedDevices()
-        if (devices.isEmpty()) {
-            showMpErrorDialog(getString(R.string.mp_error_no_devices))
-            return
-        }
-        val names = devices.map { it.name?.ifBlank { null } ?: it.address }.toTypedArray()
-        mpDialog?.dismiss()
-        mpDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.mp_pick_device)
-            .setItems(names) { _, which -> multiplayerManager.join(devices[which]) }
-            .setNegativeButton(R.string.update_close, null)
-            .create()
-        mpDialog?.show()
-    }
-
-    /** Dialoge zum Verbindungsfortschritt; Spiel läuft ohne Dialog weiter. */
-    private fun handleMultiplayerState(state: MultiplayerManager.UiState) {
-        mpDialog?.dismiss()
-        mpDialog = null
-        when (state) {
-            is MultiplayerManager.UiState.Idle -> Unit
-            is MultiplayerManager.UiState.Hosting -> {
-                mpDialog = AlertDialog.Builder(this)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(getString(R.string.mp_hosting))
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        multiplayerManager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
-            }
-            is MultiplayerManager.UiState.Connecting -> {
-                mpDialog = AlertDialog.Builder(this)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(getString(R.string.mp_connecting, state.deviceName))
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        multiplayerManager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
-            }
-            is MultiplayerManager.UiState.Playing -> {
-                Toast.makeText(
-                    this,
-                    getString(R.string.mp_connected_toast, state.peerName),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            is MultiplayerManager.UiState.Error -> {
-                gameView.localPlayer = null
-                zonesGameView.localPlayer = null
-                mpDialog = AlertDialog.Builder(this)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(state.message)
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        multiplayerManager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
-            }
-        }
-    }
-
-    /** Fehlerdialog für Bluetooth (unabhängig von den Update-Dialogen). */
-    private fun showMpErrorDialog(message: String) {
-        mpDialog?.dismiss()
-        mpDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.mp_title)
-            .setMessage(message)
-            .setPositiveButton(R.string.update_close) { dialog, _ -> dialog.dismiss() }
-            .setCancelable(false)
-            .create()
-        mpDialog?.show()
     }
 
     // ========== Lifecycle ==========
@@ -824,7 +536,7 @@ class MainActivity : Activity() {
         outState.putParcelable(KEY_GAME_STATE, gameView.game)
         outState.putString(KEY_NAME_RED, playerRed)
         outState.putString(KEY_NAME_BLACK, playerBlack)
-        outState.putBoolean(KEY_IN_MENU, startMenu.visibility == View.VISIBLE)
+        outState.putBoolean(KEY_IN_MENU, startMenuController.startMenu.visibility == View.VISIBLE)
         outState.putBoolean(KEY_GAME_STARTED, gameStarted)
     }
 
@@ -836,11 +548,11 @@ class MainActivity : Activity() {
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
         extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
-        nameRedInput.setText(playerRed)
-        nameBlackInput.setText(playerBlack)
+        startMenuController.nameRedInput.setText(playerRed)
+        startMenuController.nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
         gameStarted = savedInstanceState.getBoolean(KEY_GAME_STARTED, false)
-        startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
+        startMenuController.startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
         @Suppress("DEPRECATION")
         val saved = savedInstanceState.getParcelable<Game>(KEY_GAME_STATE) ?: return
         try {
@@ -850,14 +562,14 @@ class MainActivity : Activity() {
             gameView.game.newGame()
         }
         // Menü-Checkbox mit wiederhergestelltem Spielmodus abgleichen
-        if (vsAiToggle.isChecked != gameView.game.vsAi) {
-            vsAiToggle.isChecked = gameView.game.vsAi
+        if (startMenuController.vsAiToggle.isChecked != gameView.game.vsAi) {
+            startMenuController.vsAiToggle.isChecked = gameView.game.vsAi
         }
         gameView.invalidate()
         zonesGameView.invalidate()
         extraGameView.invalidate()
         extraVerticalGameView.invalidate()
-        if (startMenu.visibility != View.VISIBLE) gameView.kickAi()
+        if (startMenuController.startMenu.visibility != View.VISIBLE) gameView.kickAi()
     }
 
     override fun onResume() {
@@ -886,164 +598,20 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         // Bluetooth-Sitzung sauber beenden, Dialoge und CoroutineScope bereinigen
-        multiplayerManager.stop()
-        mpDialog?.dismiss()
-        mpDialog = null
-        dismissUpdateDialogs()
+        multiplayerController.destroy()
+        updateDialogs.dismissAll()
         // Download-Receiver und Polling des UpdateManagers freigeben
         updateManager.destroy()
         activityScope.cancel()
     }
 
-    // ========== Update-Dialoge ==========
-
-    private fun handleUpdateState(state: UpdateManager.UiState) {
-        if (state !is UpdateManager.UiState.Downloading) {
-            dismissUpdateDialogs()
-        }
-
-        when (state) {
-            is UpdateManager.UiState.Idle -> {
-                // Nichts zu tun
-            }
-            is UpdateManager.UiState.Checking -> {
-                showCheckingDialog()
-            }
-            is UpdateManager.UiState.Available -> {
-                showUpdateAvailableDialog(state.info)
-            }
-            is UpdateManager.UiState.Downloading -> {
-                showDownloadProgressDialog(state.progress)
-            }
-            is UpdateManager.UiState.ReadyToInstall -> {
-                showInstallDialog(state.file)
-            }
-            is UpdateManager.UiState.Error -> {
-                showErrorDialog(state.message)
-            }
-        }
-    }
-
-    /** Entfernt alle Update-Dialoge und setzt den Download-Status zurück. */
-    private fun dismissUpdateDialogs() {
-        currentDialog?.dismiss()
-        currentDialog = null
-        downloadDialog?.dismiss()
-        downloadDialog = null
-        downloadProgressBar = null
-        downloadDismissed = false
-    }
-
-    private fun showCheckingDialog() {
-        currentDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setMessage(getString(R.string.update_checking))
-            .setCancelable(true)
-            .setOnCancelListener { updateManager.dismiss() }
-            .setNegativeButton(R.string.update_close) { dialog, _ ->
-                updateManager.dismiss()
-                dialog.dismiss()
-            }
-            .create()
-        currentDialog?.show()
-    }
-
-    private fun showUpdateAvailableDialog(info: ReleaseInfo) {
-        val message = getString(R.string.update_available, info.versionName)
-        currentDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setMessage(message)
-            .setPositiveButton(R.string.update_install) { dialog, _ ->
-                updateManager.startDownload(info)
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.update_later) { dialog, _ ->
-                updateManager.dismiss()
-                dialog.dismiss()
-            }
-            .setCancelable(true)
-            .setOnCancelListener { updateManager.dismiss() }
-            .create()
-        currentDialog?.show()
-    }
-
-    private fun showDownloadProgressDialog(progress: Int) {
-        // Vom Nutzer geschlossener Dialog bleibt zu, solange der Download läuft
-        if (downloadDismissed) return
-        // Bestehenden Dialog aktualisieren statt neu erzeugen (kein Flackern)
-        val existing = downloadDialog
-        if (existing?.isShowing == true) {
-            existing.setMessage(getString(R.string.update_download, progress))
-            downloadProgressBar?.progress = progress
-            return
-        }
-        downloadProgressBar = ProgressBar(this).apply {
-            max = 100
-            this.progress = progress
-        }
-        downloadDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setMessage(getString(R.string.update_download, progress))
-            .setView(downloadProgressBar)
-            .setCancelable(true)
-            .setOnCancelListener { downloadDismissed = true }
-            .setNegativeButton(R.string.update_close) { dialog, _ ->
-                downloadDismissed = true
-                dialog.dismiss()
-            }
-            .create()
-        downloadDialog?.show()
-    }
-
-    private fun showInstallDialog(file: java.io.File) {
-        currentDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setMessage(getString(R.string.update_ready))
-            .setPositiveButton(R.string.update_install) { dialog, _ ->
-                updateManager.install(file)
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.update_later) { dialog, _ ->
-                updateManager.dismiss()
-                dialog.dismiss()
-            }
-            .setCancelable(true)
-            .setOnCancelListener { updateManager.dismiss() }
-            .create()
-        currentDialog?.show()
-    }
-
-    private fun showErrorDialog(message: String) {
-        currentDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setMessage(message)
-            .setPositiveButton(R.string.update_close) { dialog, _ ->
-                updateManager.dismiss()
-                dialog.dismiss()
-            }
-            .setCancelable(false)
-            .create()
-        currentDialog?.show()
-    }
-
     companion object {
+        // Keys des savedInstanceState-Bundles (nicht SharedPreferences;
+        // persistente Prefs-Keys liegen in GameStateStore)
         private const val KEY_GAME_STATE = "gameState"
-        private const val KEY_SAVED_GAME = "savedGame"
-        private const val KEY_SCORES = "scores"
         private const val KEY_NAME_RED = "nameRed"
         private const val KEY_NAME_BLACK = "nameBlack"
         private const val KEY_IN_MENU = "inMenu"
         private const val KEY_GAME_STARTED = "gameStarted"
-        private const val KEY_VS_AI = "vsAi"
-
-        /** Anzeigename des Computergegners im Einzelspieler-Modus. */
-        private const val AI_OPPONENT_NAME = "Computer"
-
-        // Bluetooth-Multiplayer: ausstehende Aktion nach Berechtigungs-/Bluetooth-Anfrage
-        private const val BT_ACTION_NONE = 0
-        private const val BT_ACTION_HOST = 1
-        private const val BT_ACTION_JOIN = 2
-        private const val REQUEST_BT_PERMISSION = 4001
-        private const val REQUEST_ENABLE_BT = 4002
     }
 }

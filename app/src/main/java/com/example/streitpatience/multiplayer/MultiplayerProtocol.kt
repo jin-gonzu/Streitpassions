@@ -21,7 +21,16 @@ import org.json.JSONObject
  * in Unit-Tests prüfbar; Firebase könnte später als weiterer Transport folgen.
  */
 object MultiplayerProtocol {
-    const val VERSION = 1
+    /**
+     * Protokoll-Version des hello-Handshakes. Wird mit jedem inkompatiblen
+     * Änderung am synchronisierten Zustand hochgezählt – gemischte
+     * App-Versionen werden schon am Handshake abgewiesen, statt später
+     * auseinanderzulaufen.
+     *
+     * 2: rules-JSON v2 (GameRules.RULES_JSON_VERSION = 2, Hausregel
+     * wasteCardsPlayable – eigene Waste-Karte als Zug-Quelle).
+     */
+    const val VERSION = 2
 
     const val TYPE_HELLO = "hello"
     const val TYPE_NEW_GAME = "new"

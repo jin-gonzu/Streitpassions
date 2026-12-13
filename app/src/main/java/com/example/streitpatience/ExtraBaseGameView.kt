@@ -1,20 +1,12 @@
 package com.example.streitpatience
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
-import android.graphics.PointF
 import android.graphics.RectF
-import android.os.SystemClock
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewConfiguration
-import kotlin.math.abs
+import kotlin.math.min
 
 /**
  * Gemeinsame Basis der beiden Extra-Layouts (Issue #27, Aufraeumarbeiten):
@@ -22,37 +14,20 @@ import kotlin.math.abs
  * [ExtraVerticalGameView] (Haeuser als Zeilen untereinander, engere Karten-
  * Luecken in den Bloecken).
  *
- * Beide Views teilen sich HUD-Leiste, Block-Rahmen, Stapel-/Karten-Zeichnung,
- * die komplette Touch-/Drop-Logik (inkl. Drop-Debug-Anzeige) und den
- * End-Screen. Die Unterklassen liefern nur die layout-spezifische Geometrie
- * ([houseSlotRect], [tableauCardRect], [hitCardIndex], [pileAreaRect],
- * [drawHousesArea]) sowie die Aktionsleiste ([drawActionsBar]) und ihre
- * zusaetzlichen Buttons ([onExtraButtonsDown]/[onExtraButtonsUp]).
+ * Beide Views teilen sich ueber die gemeinsame Basis [BaseGameView] die
+ * HUD-Leiste, die Karten-Zeichnung, das komplette Touch-/Drop-Skelett, den
+ * „Stopp!“-Ruf und den End-Screen; diese Klasse ergänzt die Block-Geometrie
+ * und -Zeichnung. Die Unterklassen liefern nur noch die layout-spezifische
+ * Geometrie ([houseSlotRect], [tableauCardRect], [drawHousesArea]) bzw.
+ * eigene Hooks ([hitCardIndex], [pileAreaRect]).
  */
-abstract class ExtraBaseGameView(context: Context) : View(context) {
-
-    protected val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
 
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt). */
-    var game: Game? = null
+    public override var game: Game? = null
 
-    /** Callbacks für HUD und Aktionen – von MainActivity gesetzt. */
-    var onBackClick: (() -> Unit)? = null
-    var onSettingsClick: (() -> Unit)? = null
-    var onKnockClick: (() -> Unit)? = null
+    // ========== Layout-Rechtecke ==========
 
-    /** Berührungsflächen */
-    private val backRect = RectF()
-    private val settingsRect = RectF()
-    protected val knockRect = RectF()
-
-    /** Startzeitpunkt für die Spielzeit-Anzeige */
-    private var timerStartMs = 0L
-
-    // ========== Touch-/Drag-State ==========
-
-    protected var scaleU = 1f
-    protected var scaleV = 1f
     private val hudRect = RectF()
     private val topRowRect = RectF()  // Obere Reihe mit Block 3 und 4
     protected val housesRect = RectF()   // Häuser-Mitte
@@ -73,75 +48,20 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
     protected var houseCardW = 0f
     protected var houseCardH = 0f
 
-    protected var dragFrom: Pile? = null
-    protected var dragCount = 1
-    protected val dragPos = PointF()
-    private val grabOffset = PointF()
-    protected val touchStart = PointF()
-    private var moved = false
-    private var downOnBack = false
-    private var downOnSettings = false
-    protected var downOnKnock = false
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-
-    protected var dragW = 0f
-    protected var dragH = 0f
-
-    // ========== Multiplayer/KI ==========
-
-    var localPlayer: Int? = null
-
-    /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
-    var cardStyle: CardStyle = CardStyle.MODERN
-
-    protected val cardArt by lazy { CardArt(context) }
-    var onLocalAction: (() -> Unit)? = null
-    var onAfterAction: (() -> Unit)? = null
-    var onGameEnd: ((winner: Int?) -> Unit)? = null
-    var onRestartRequest: (() -> Unit)? = null
-    var onEndToMenu: (() -> Unit)? = null
-    var endScreenScores: (() -> String?)? = null
-
-    private val playerNames = arrayOf("Rot", "Schwarz")
-
-    /** End-Screen-Overlay bei Partieende. */
-    private val endScreen = EndScreen(context)
-
-    /** Setzt die Spielernamen für den End-Screen. */
-    fun setPlayerNames(nameRed: String, nameBlack: String) {
-        playerNames[0] = nameRed
-        playerNames[1] = nameBlack
-        invalidate()
-    }
-
-    /** Gibt den Bitmap-Cache der Kartenbilder frei (aufgerufen aus
-     *  MainActivity.onLowMemory); der Cache füllt sich beim nächsten Zeichnen
-     *  erneut on demand. */
-    fun clearCardArtCache() {
-        cardArt.clearCache()
-    }
-
     companion object {
-        // Farben: INK = Text, BLUE = Block 4, GREEN = Block 2, ORANGE = Block 3, PURPLE = Block 1, GOLD = Hervorhebung
-        internal val INK = Color.parseColor("#171717")
+        // Farben: BLUE = Block 4, GREEN = Block 2, ORANGE = Block 3, PURPLE = Block 1
         private val BLUE = Color.parseColor("#2A9AF0")   // Gegner-Stapel (Block 4)
-        internal val GREEN = Color.parseColor("#3AA475")   // Eigene Stapel (Block 2)
-        internal val ORANGE = Color.parseColor("#FA500F")  // Familien Block 3
+        private val GREEN = Color.parseColor("#3AA475")   // Eigene Stapel (Block 2)
+        private val ORANGE = Color.parseColor("#FA500F")  // Familien Block 3
         private val PURPLE = Color.parseColor("#9B59B6")  // Familien Block 1
-        private val GOLD = Color.parseColor("#FFC107")
 
         // Vertikale Abschnitte (Block-Reihen und Häuser werden dynamisch berechnet)
         private const val GAP_AFTER_TOP = 8f
         private const val GAP_AFTER_HOUSES = 8f
 
-        private const val FAN_STEP = 14f
-
         /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         private const val DROP_OVERLAP_FRACTION = 0.2f
-
-        internal fun withAlpha(color: Int, alpha: Int): Int =
-            Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
     }
 
     // ========== Layout-spezifische Erweiterungspunkte ==========
@@ -158,42 +78,12 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
 
     /** Zeichnet die Aktionsleiste (Issue #29b: nur noch der Klopfen-Button der
      *  unteren Interaktionszeile; das Shading zeichnet die Basis davor). */
-    protected abstract fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float)
-
-    /**
-     * Rechteck der Karte [index] in einer Auslagereihe (mit Fächer-Offset).
-     * In der Extra-Mitte fächern die Häuser nach unten, im Senkrecht-Layout
-     * seitlich nach außen.
-     */
-    protected abstract fun tableauCardRect(pile: Pile, index: Int): RectF?
-
-    /**
-     * Index der in Reihe [pile] an Position (x, y) getroffenen Karte, sonst -1.
-     * Durchläuft die Karten von oben (oberste zuletzt gezeichnete) nach unten.
-     */
-    protected abstract fun hitCardIndex(pile: Pile, x: Float, y: Float): Int
-
-    /** Gesamtes belegtes Gebiet eines Stapels (inkl. Fächer-Überhang), für Drop-Hit-Testing. */
-    protected abstract fun pileAreaRect(pile: Pile): RectF?
-
-    /**
-     * Setzt bei ACTION_DOWN die Zustände layout-eigener Buttons (z. B. der
-     * Rückgängig-FAB des Extra-Layouts) und meldet, ob ein solcher Button
-     * gedrückt wurde – dann unterdrückt die Basis Klopfen-Down und Karten-Griff.
-     * Die Basis ruft die Methode nur, wenn weder End-Screen noch Zurück noch
-     * Settings gedrückt sind.
-     */
-    protected open fun onExtraButtonsDown(x: Float, y: Float): Boolean = false
-
-    /**
-     * Prüft bei ACTION_UP die layout-eigenen Buttons (nach Zurück/Settings, vor
-     * dem Karten-Drop) und führt ihre Aktion aus; true = der Down wurde
-     * verbraucht und kein Karten-Drop darf laufen.
-     */
-    protected open fun onExtraButtonsUp(x: Float, y: Float): Boolean = false
-
-    /** Setzt layout-eigene Down-Zustände nach ACTION_UP/ACTION_CANCEL zurück. */
-    protected open fun resetExtraButtons() {}
+    protected open fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
+        // Untere Interaktionszeile (Issue #29b): einziger Button „Klopfen“
+        // („Stopp!“-Ruf, Issue #23) – immer sichtbar; desaturiert, solange der
+        // lokale Spieler keinen offenen Stopp-Anspruch einlösen darf.
+        drawKnockPill(canvas, rect, u, isStoppClaimable() && stoppClaimAllowed())
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -250,8 +140,7 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         // Zeichne alle Bereiche
         drawHud(canvas, hudRect, u, v)
 
-        val g = game
-        val current = g?.currentPlayer ?: -1
+        val current = game?.currentPlayer ?: -1
 
         // Obere Reihe: Block 4 (links) und Block 3 (rechts)
         drawTopRow(canvas, u, v, current)
@@ -263,15 +152,8 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         drawBottomRow(canvas, u, v, current)
 
         // Untere Interaktionszeile (Issue #29b): transparenter Hintergrund mit
-        // leichter Schattierung – dezenter transluzenter Schwarz-Verlauf, der
-        // helle Hintergrund scheint durch (analog HUD oben ohne Balken).
-        paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(
-            actionsRect.left, actionsRect.top, actionsRect.left, actionsRect.bottom,
-            Color.argb(0, 0, 0, 0), Color.argb(60, 0, 0, 0), Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(actionsRect, paint)
-        paint.shader = null
+        // leichter Schattierung (Basis-Helfer), darin die Aktionsleiste.
+        drawActionsShading(canvas, actionsRect)
 
         // Aktionsleiste
         drawActionsBar(canvas, actionsRect, u, v)
@@ -280,123 +162,22 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         if (BuildConfig.DEBUG) drawDebugDropZones(canvas)
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
-        val from = dragFrom
-        if (from != null && from.cards.isNotEmpty()) {
-            val start = (from.cards.size - dragCount).coerceAtLeast(0)
-            for (k in 0 until dragCount) {
-                val idx = start + k
-                if (idx >= from.cards.size) break
-                val r = RectF(
-                    dragPos.x, dragPos.y + k * FAN_STEP * v,
-                    dragPos.x + dragW, dragPos.y + k * FAN_STEP * v + dragH
-                )
-                drawZoneCard(canvas, from.cards[idx], r, highlighted = k == dragCount - 1, u)
-            }
-        }
+        drawDraggedCards(canvas, u, v)
 
-        // End-Screen-Overlay. Issue #25: isGameOver() deckt das Blockade-Ende
-        // (isDraw) ab – die teure Live-Prüfung isBlocked() ist redundant, da
-        // checkWinner() isDraw nach jedem Zug setzt; im laufenden Spiel kann
-        // keine Blockade bestehen.
-        val endG = game
-        if (endG != null && endG.isGameOver()) {
-            endScreen.draw(
-                canvas,
-                endG.winner,
-                endG.winner?.let { playerNames[it] } ?: "",
-                endG.getMoveCount(),
-                endG.elapsedSeconds(),
-                endScreenScores?.invoke()
-            )
-        }
-    }
-
-    // ========== HUD-Leiste ==========
-
-    private fun drawHud(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        val density = resources.displayMetrics.density
-        val centerY = rect.centerY()
-
-        // Links: Zurück (←) und Settings (⚙) – je mind. 48 dp Touchfläche
-        val touchW = kotlin.math.max(48f * density, 36f * u)
-        backRect.set(0f, 0f, touchW, rect.height())
-        settingsRect.set(touchW, 0f, touchW + touchW, rect.height())
-
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = 2f * u
-        paint.color = INK
-
-        // Zurück-Pfeil
-        val bx = backRect.centerX()
-        val arm = 6f * u
-        canvas.drawLine(bx - arm, centerY, bx + arm, centerY, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY - arm * 0.7f, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY + arm * 0.7f, paint)
-
-        // Settings-Zahnrad
-        val sx = settingsRect.centerX()
-        val gearR = 6.5f * u
-        canvas.drawCircle(sx, centerY, gearR, paint)
-        for (k in 0..7) {
-            val a = Math.toRadians(k * 45.0)
-            val c = Math.cos(a).toFloat()
-            val s = Math.sin(a).toFloat()
-            canvas.drawLine(
-                sx + gearR * 0.85f * c, centerY + gearR * 0.85f * s,
-                sx + gearR * 1.55f * c, centerY + gearR * 1.55f * s, paint
-            )
-        }
-
-        // Mitte: Timer
-        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
-        val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 14f * u
-        paint.color = INK
-        canvas.drawText(
-            timerText, rect.centerX(),
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
-
-        // Rechts: Zugstatus
-        val g = game
-        if (g != null) {
-            val current = g.currentPlayer
-            val statusRes = when {
-                current == 0 -> R.string.zone_turn_player
-                g.vsAi -> R.string.zone_turn_computer
-                else -> R.string.zone_turn_opponent
-            }
-            paint.textAlign = Paint.Align.RIGHT
-            paint.textSize = 11f * u
-            paint.color = withAlpha(INK, 191)
-            canvas.drawText(
-                context.getString(statusRes), rect.right - 22f * u,
-                rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-            )
-        }
-
-        // Trennlinie
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.BUTT
-        paint.strokeWidth = 1f
-        paint.color = withAlpha(INK, 77)
-        canvas.drawLine(2f * u, rect.bottom, rect.right - 2f * u, rect.bottom, paint)
-
-        postInvalidateDelayed(1000)
+        // End-Screen-Overlay (Issue #25: isGameOver() deckt das Blockade-Ende
+        // isDraw ab; eine Blockade kann im laufenden Spiel nicht bestehen).
+        drawEndScreenOverlay(canvas)
     }
 
     // ========== Obere Reihe: Block 4 + Block 3 ==========
 
     private fun drawTopRow(canvas: Canvas, u: Float, v: Float, currentPlayer: Int) {
         // Block 4: Gegner-Stapel (BLUE)
-        drawBlockFrame(canvas, block4Rect, BLUE, currentPlayer == 1, u)
+        drawZoneFrame(canvas, block4Rect, BLUE, currentPlayer == 1, u)
         drawStacksBlock(canvas, block4Rect, u, v, isOpponent = true)
 
         // Block 3: Familien (ORANGE)
-        drawBlockFrame(canvas, block3Rect, ORANGE, active = false, u)
+        drawZoneFrame(canvas, block3Rect, ORANGE, active = false, u)
         drawFamiliesBlock(canvas, block3Rect, u, v, blockIndex = 3)
     }
 
@@ -404,11 +185,11 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
 
     private fun drawBottomRow(canvas: Canvas, u: Float, v: Float, currentPlayer: Int) {
         // Block 1: Familien (PURPLE)
-        drawBlockFrame(canvas, block1Rect, PURPLE, active = false, u)
+        drawZoneFrame(canvas, block1Rect, PURPLE, active = false, u)
         drawFamiliesBlock(canvas, block1Rect, u, v, blockIndex = 1)
 
         // Block 2: Eigene Stapel (GREEN)
-        drawBlockFrame(canvas, block2Rect, GREEN, currentPlayer == 0, u)
+        drawZoneFrame(canvas, block2Rect, GREEN, currentPlayer == 0, u)
         drawStacksBlock(canvas, block2Rect, u, v, isOpponent = false)
     }
 
@@ -459,155 +240,13 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         }
     }
 
-    // ========== Block-Rahmen ==========
-
-    protected fun drawBlockFrame(canvas: Canvas, rect: RectF, color: Int, active: Boolean, u: Float) {
-        val r = ZONE_RADIUS * u
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(color, 18) // 7%
-        canvas.drawRoundRect(rect, r, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (if (active) 2.5f else 1.5f) * u
-        paint.color = withAlpha(color, if (active) 230 else 204)
-        canvas.drawRoundRect(rect, r, r, paint)
-    }
-
-    // ========== Stapel & Karten ==========
-
-    private fun drawTalon(canvas: Canvas, pile: Pile, rect: RectF, zoneColor: Int, u: Float, v: Float) {
-        val visible = if (pile === dragFrom) pile.cards.dropLast(kotlin.math.min(dragCount, pile.cards.size)) else pile.cards
-        if (visible.isEmpty()) {
-            drawDashedPlaceholder(canvas, rect, zoneColor, u)
-            return
-        }
-        // 2 versetzte Rückseiten (Talon-Effekt wie in ZonesGameView)
-        drawCardBack(
-            canvas,
-            RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u, owner = pile.owner
-        )
-        val topCard = visible.lastOrNull()
-        if (topCard != null && topCard.faceUp) {
-            drawZoneCard(canvas, topCard, rect, highlighted = true, u)
-        } else {
-            drawCardBack(canvas, rect, highlighted = true, u, owner = pile.owner)
-        }
-        drawCountBadge(canvas, pile.cards.size, rect, zoneColor, u, v)
-    }
-
-    private fun drawWaste(canvas: Canvas, pile: Pile, rect: RectF, zoneColor: Int, u: Float, v: Float) {
-        val visible = if (pile === dragFrom) pile.cards.dropLast(kotlin.math.min(dragCount, pile.cards.size)) else pile.cards
-        if (visible.isEmpty()) {
-            drawDashedPlaceholder(canvas, rect, zoneColor, u)
-            return
-        }
-        if (visible.size > 1) {
-            val back = visible[visible.size - 2]
-            drawZoneCard(
-                canvas, back,
-                RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-                highlighted = false, u
-            )
-        }
-        drawZoneCard(canvas, visible.last(), rect, highlighted = true, u)
-    }
-
-    private fun drawReserve(canvas: Canvas, pile: Pile, rect: RectF, u: Float, v: Float) {
-        val visible = if (pile === dragFrom) pile.cards.dropLast(kotlin.math.min(dragCount, pile.cards.size)) else pile.cards
-        if (visible.isEmpty()) {
-            drawDashedPlaceholder(canvas, rect, ORANGE, u)
-            return
-        }
-        drawCardBack(
-            canvas,
-            RectF(rect.left + 4f * u, rect.top + 4f * v, rect.right + 4f * u, rect.bottom + 4f * v),
-            highlighted = false, u, owner = pile.owner
-        )
-        drawZoneCard(canvas, visible.last(), rect, highlighted = true, u)
-        drawCountBadge(canvas, pile.cards.size, rect, ORANGE, u, v)
-    }
-
-    protected fun drawZoneCard(canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float, textRight: Boolean = false) {
-        paint.alpha = if (highlighted) 255 else 160
-        if (card.faceUp) drawCardFace(canvas, card, rect, highlighted, u, textRight) else drawCardBack(canvas, rect, highlighted, u, card.owner)
-        paint.alpha = 255
-    }
-
-    private fun drawCardBack(canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float, owner: Int = -1) {
-        val r = CARD_RADIUS * u
-        if (cardStyle == CardStyle.CLASSIC && owner >= 0) {
-            val bmp = cardArt.bitmap(cardArt.backResourceKey(owner), rect.width(), rect.height())
-            // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
-            // aus vorherigen Zeichenoperationen (z. B. Karten-Fading) auf die Bitmap übertragen
-            paint.alpha = 255
-            canvas.drawBitmap(bmp, null, rect, paint)
-            return
-        }
-        if (highlighted) drawCardShadow(canvas, rect, u)
-        paint.style = Paint.Style.FILL
-        paint.color = context.getColor(R.color.card_background_black)
-        canvas.drawRoundRect(rect, r, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (if (highlighted) 2.5f else 1.5f) * u
-        paint.color = if (highlighted) GOLD else Color.WHITE
-        canvas.drawRoundRect(rect, r, r, paint)
-    }
-
-    private fun drawCardFace(canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float, textRight: Boolean = false) {
-        val r = CARD_RADIUS * u
-        if (cardStyle == CardStyle.CLASSIC) {
-            val bmp = cardArt.bitmap(card, rect.width(), rect.height())
-            // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
-            // aus vorherigen Zeichenoperationen (z. B. Karten-Fading) auf die Bitmap übertragen
-            paint.alpha = 255
-            canvas.drawBitmap(bmp, null, rect, paint)
-            if (highlighted) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 2.5f * u
-                paint.color = GOLD
-                canvas.drawRoundRect(rect, r, r, paint)
-            }
-            return
-        }
-        if (highlighted) drawCardShadow(canvas, rect, u)
-        paint.style = Paint.Style.FILL
-        paint.color = context.getColor(R.color.card_face_up)
-        canvas.drawRoundRect(rect, r, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (if (highlighted) 2.5f else 1.5f) * u
-        paint.color = if (highlighted) GOLD else withAlpha(INK, 140)
-        canvas.drawRoundRect(rect, r, r, paint)
-
-        val textColor = context.getColor(
-            if (card.suit.isRed) R.color.card_text_red else R.color.card_text_black
-        )
-        val w = rect.width()
-        paint.style = Paint.Style.FILL
-        paint.color = textColor
-        val padX = w * 0.08f
-        val textX = if (textRight) rect.right - padX else rect.left + padX
-        paint.textAlign = if (textRight) Paint.Align.RIGHT else Paint.Align.LEFT
-        paint.textSize = w * 0.38f
-        val baselineRank = rect.top + w * 0.38f - paint.descent()
-        canvas.drawText(card.rankText, textX, baselineRank, paint)
-        paint.textSize = w * 0.40f
-        val baselineSuit = rect.top + w * 0.38f + w * 0.42f
-        canvas.drawText(card.suit.symbol, textX, baselineSuit, paint)
-    }
-
-    private fun drawCardShadow(canvas: Canvas, rect: RectF, u: Float) {
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(60, 0, 0, 0)
-        canvas.drawRoundRect(
-            RectF(rect.left + 2f * u, rect.top + 3f * u, rect.right + 2f * u, rect.bottom + 3f * u),
-            CARD_RADIUS * u, CARD_RADIUS * u, paint
-        )
-    }
-
     /** Zähler-Badge in der unteren rechten Ecke der Karte (innen), damit der
      *  knapp umrahmte Block nicht verlassen wird. */
-    private fun drawCountBadge(canvas: Canvas, count: Int, cardRect: RectF, zoneColor: Int, u: Float, v: Float) {
-        val r = kotlin.math.min(10f * u, blockCardW * 0.28f)
+    override fun drawCountBadge(
+        canvas: Canvas, count: Int, cardRect: RectF, zoneColor: Int, u: Float, v: Float,
+        badgeAbove: Boolean
+    ) {
+        val r = min(10f * u, blockCardW * 0.28f)
         val cx = cardRect.right - r
         val cy = cardRect.bottom - r
         paint.style = Paint.Style.FILL
@@ -623,15 +262,6 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         paint.textSize = r * 1.2f
         val baseline = cy - (paint.descent() + paint.ascent()) / 2f
         canvas.drawText(count.toString(), cx, baseline, paint)
-    }
-
-    protected fun drawDashedPlaceholder(canvas: Canvas, rect: RectF, color: Int, u: Float) {
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = withAlpha(color, 179)
-        paint.pathEffect = DashPathEffect(floatArrayOf(4f * u, 3f * u), 0f)
-        canvas.drawRoundRect(rect, CARD_RADIUS * u, CARD_RADIUS * u, paint)
-        paint.pathEffect = null
     }
 
     // ========== Debug: Drop-Zonen ==========
@@ -706,231 +336,9 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         return (ix * iy) / (dr.width() * dr.height())
     }
 
-    // ========== Touch ==========
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (timerStartMs == 0L) timerStartMs = SystemClock.elapsedRealtime()
-    }
-
-    /** Im Multiplayer und gegen die KI darf nur der Spieler am Zug Eingaben tätigen. */
-    private fun inputAllowed(): Boolean {
-        val g = game ?: return false
-        return (localPlayer == null || g.currentPlayer == localPlayer) &&
-            !(g.vsAi && g.currentPlayer == 1)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.x
-        val y = event.y
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touchStart.set(x, y)
-                moved = false
-                // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab,
-                // die teure Live-Prüfung isBlocked() entfällt.
-                val gOver = game?.let { it.isGameOver() } == true
-                downOnBack = !gOver && backRect.contains(x, y)
-                downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
-                // Layout-eigene Buttons (z. B. Rückgängig-FAB) haben Vorrang vor dem Klopfen-Button
-                val extraButtonDown = !gOver && !downOnBack && !downOnSettings &&
-                    onExtraButtonsDown(x, y)
-                downOnKnock = !gOver && !downOnBack && !downOnSettings &&
-                    !extraButtonDown && knockRect.contains(x, y)
-                if (!downOnBack && !downOnSettings && !downOnKnock &&
-                    !extraButtonDown && !gOver && inputAllowed()
-                ) {
-                    val g = game ?: return true
-                    // Karten greifen: im Tableau jede Karte, sonst nur die oberste
-                    val pile = g.allPiles.firstOrNull { p ->
-                        g.isSource(p) &&
-                            (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
-                            else baseRectOf(p)?.contains(x, y) == true)
-                    }
-                    if (pile != null) {
-                        val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
-                        else pile.cards.lastIndex
-                        val count = when {
-                            pile.type != PileType.TABLEAU -> 1
-                            !g.rules.sequenceMovesEnabled ->
-                                if (index == pile.cards.lastIndex) 1 else 0
-                            g.isRun(pile, index) -> pile.cards.size - index
-                            index == pile.cards.lastIndex -> 1
-                            else -> 0
-                        }
-                        if (count > 0) {
-                            val rect = if (pile.type == PileType.TABLEAU) tableauCardRect(pile, index)!!
-                            else baseRectOf(pile)!!
-                            grabOffset.set(x - rect.left, y - rect.top)
-                            dragPos.set(rect.left, rect.top)
-                            dragFrom = pile
-                            dragCount = count
-                            dragW = CARD_W * scaleU
-                            dragH = CARD_H * scaleV
-                        }
-                    }
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!moved &&
-                    (abs(x - touchStart.x) > touchSlop || abs(y - touchStart.y) > touchSlop)
-                ) moved = true
-                if (dragFrom != null) {
-                    dragPos.set(x - grabOffset.x, y - grabOffset.y)
-                }
-            }
-            MotionEvent.ACTION_UP -> {
-                when {
-                    // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab.
-                    game?.let { it.isGameOver() } == true ->
-                        handleEndScreenTap(x, y)
-                    downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
-                    downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
-                    // Layout-eigene Buttons (z. B. Rückgängig-FAB, Klopfen)
-                    onExtraButtonsUp(x, y) -> {}
-                    else -> {
-                        val g = game
-                        val from = dragFrom
-                        if (g != null && from != null) {
-                            // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
-                            val cx = dragPos.x + dragW / 2f
-                            val cy = dragPos.y + dragH / 2f
-                            val start = from.cards.size - dragCount
-                            val target = g.allPiles
-                                .filter { it !== from && pileAreaRect(it)?.contains(cx, cy) == true }
-                                .firstOrNull {
-                                    if (dragCount > 1) g.canMoveSequence(from, start, it)
-                                    else g.canMove(from, it)
-                                }
-                            if (target != null) {
-                                val ok = if (dragCount > 1) g.moveSequence(from, start, target)
-                                else g.move(from, target)
-                                if (ok) {
-                                    onLocalAction?.invoke()
-                                    onAfterAction?.invoke()
-                                }
-                            }
-                        } else if (g != null) {
-                            if (inputAllowed()) {
-                                // Tap auf den Talon: oberste Karte aufdecken / Ablage auffüllen
-                                val hand = g.hands[g.currentPlayer]
-                                val rect = baseRectOf(hand)
-                                if (rect != null && rect.contains(x, y) &&
-                                    rect.contains(touchStart.x, touchStart.y)
-                                ) {
-                                    val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                    g.tapHand(hand)
-                                    val after = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                    if (before != after) {
-                                        onLocalAction?.invoke()
-                                        onAfterAction?.invoke()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                dragFrom = null
-                dragCount = 1
-                downOnBack = false
-                downOnSettings = false
-                downOnKnock = false
-                resetExtraButtons()
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                dragFrom = null
-                dragCount = 1
-                downOnBack = false
-                downOnSettings = false
-                downOnKnock = false
-                resetExtraButtons()
-            }
-        }
-        invalidate()
-        return true
-    }
-
-    /**
-     * Tap im End-Screen (Issue #4): "Neues Spiel" meldet das Ergebnis und startet
-     * die nächste Partie (Multiplayer: Der Host startet neu und sendet den Zustand,
-     * der Gast fordert den Neustart beim Host an). "Zum Menü" meldet das Ergebnis
-     * ebenfalls und öffnet das Startmenü.
-     */
-    private fun handleEndScreenTap(x: Float, y: Float) {
-        val g = game ?: return
-        fun inside(rect: RectF) =
-            rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)
-        when {
-            inside(endScreen.newGameRect) -> {
-                onGameEnd?.invoke(g.winner)
-                when (localPlayer) {
-                    null -> g.newGame()
-                    0 -> {
-                        g.newGame()
-                        onLocalAction?.invoke()
-                    }
-                    else -> onRestartRequest?.invoke()
-                }
-                onAfterAction?.invoke()
-            }
-            inside(endScreen.menuRect) -> {
-                onGameEnd?.invoke(g.winner)
-                onEndToMenu?.invoke()
-            }
-        }
-    }
-
     override fun performClick(): Boolean {
         onSettingsClick?.invoke()
         return super.performClick()
-    }
-
-    // ========== „Stopp!“-Ruf (Klopfen-Button, Issues #22/#23/#29b) ==========
-
-    /** „Stopp!“ ist möglich, sobald ein Pflichtzug übersehen wurde – auch
-     *  mitten im Zug des Säumigen (Issue #22, analog GameView/ZonesGameView). */
-    protected fun isStoppClaimable(): Boolean {
-        val g = game ?: return false
-        return g.winner == null && g.stoppClaimableFor != null &&
-            !(g.vsAi && g.stoppClaimableFor == 0) // gegen den Menschen klopft die KI selbst (kickAi)
-    }
-
-    /** „Stopp!“ ist vom Zug-Input entkoppelt (Issue #22): Der lokale Spieler
-     *  darf rufen, sobald der Gegner der Säumige ist – gemeinsame, getestete
-     *  Bedingung in Game.stoppClaimAllowedFor statt eigener Logik. */
-    protected fun stoppClaimAllowed(): Boolean =
-        game?.stoppClaimAllowedFor(localPlayer) ?: false
-
-    /**
-     * Klopfen-Pille der unteren Interaktionszeile (Issue #29b): volle Breite
-     * mit 6u Rand, flacher Pill-Stil der Extra-Vorlage – in allen vier Layouts
-     * identisch (gleiche Höhe: 60 % der Zeilenhöhe, gleiche Form, gleicher Text).
-     * Immer sichtbar; [enabled] steuert nur die Sättigung (desaturiert, solange
-     * kein Stopp-Anspruch offen ist).
-     */
-    protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float, enabled: Boolean) {
-        val knockH = rect.height() * 0.6f
-        knockRect.set(
-            6f * u, rect.top + (rect.height() - knockH) / 2f,
-            width - 6f * u, rect.top + (rect.height() + knockH) / 2f
-        )
-        val knockR = 8f * u
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(ORANGE, if (enabled) 90 else 35)
-        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
-        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 13f * u
-        paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
-        canvas.drawText(
-            "Klopfen", knockRect.centerX(),
-            knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
     }
 
     // ========== Layout-Helper ==========
@@ -938,7 +346,7 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
     /** Basis-Rechteck (oberste Karte / Slot) eines Stapels im Extra-Layout.
      *  Nutzt dieselben Slot-Helfer wie das Zeichnen, damit Trefferflächen
      *  und Darstellung immer identisch sind. */
-    protected fun baseRectOf(pile: Pile): RectF? {
+    override fun baseRectOf(pile: Pile): RectF? {
         val g = game ?: return null
         return when {
             // Block 4 (oben links): Gegner-Stapel

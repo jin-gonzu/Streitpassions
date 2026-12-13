@@ -23,8 +23,8 @@ import android.graphics.RectF
  * sodass jeder Spieler seine eigenen Blöcke in der Reihenfolge 35er · Ablage · 13er sieht.
  *
  * Alle Karten sind überall gleich groß (CARD_W x CARD_H). HUD, Karten-Zeichnung,
- * Touch-/Drop-Logik und End-Screen liegen in der gemeinsamen Basisklasse
- * [ExtraBaseGameView] (Issue #27).
+ * Touch-/Drop-Logik und End-Screen liegen in der gemeinsamen Basis
+ * ([ExtraBaseGameView] auf [BaseGameView], Issue #27).
  */
 class ExtraGameView(context: Context) : ExtraBaseGameView(context) {
 
@@ -44,7 +44,7 @@ class ExtraGameView(context: Context) : ExtraBaseGameView(context) {
     // ========== Mitte: alle 8 Häuser ==========
 
     override fun drawHousesArea(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        drawBlockFrame(canvas, rect, Color.GRAY, active = false, u)
+        drawZoneFrame(canvas, rect, Color.GRAY, active = false, u)
         val g = game ?: return
         val fanStep = houseCardH * 0.3f  // ~30 % Überlappung, proportional zur Kartenhöhe
         for (i in 0..7) {
@@ -63,15 +63,6 @@ class ExtraGameView(context: Context) : ExtraBaseGameView(context) {
         }
     }
 
-    // ========== Aktionsleiste ==========
-
-    override fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        // Untere Interaktionszeile (Issue #29b): einziger Button „Klopfen“
-        // („Stopp!“-Ruf, Issue #23) – immer sichtbar; desaturiert, solange der
-        // lokale Spieler keinen offenen Stopp-Anspruch einlösen darf.
-        drawKnockPill(canvas, rect, u, isStoppClaimable() && stoppClaimAllowed())
-    }
-
     // ========== Layout-Geometrie ==========
 
     /**
@@ -84,47 +75,5 @@ class ExtraGameView(context: Context) : ExtraBaseGameView(context) {
         val step = cardH * 0.3f  // ~30 % Überlappung, proportional zur Kartenhöhe
         val y = base.top + index * step
         return RectF(base.left, y, base.right, y + cardH)
-    }
-
-    /**
-     * Index der in Reihe [pile] an Position (x, y) getroffenen Karte, sonst -1.
-     * Durchläuft die Karten von oben (oberste zuletzt gezeichnete) nach unten.
-     */
-    override fun hitCardIndex(pile: Pile, x: Float, y: Float): Int {
-        val base = baseRectOf(pile) ?: return -1
-        if (x < base.left || x > base.right) return -1
-        if (pile.cards.isEmpty()) return -1
-        for (i in pile.cards.lastIndex downTo 0) {
-            val r = tableauCardRect(pile, i) ?: continue
-            if (r.contains(x, y)) return i
-        }
-        return -1
-    }
-
-    override fun pileAreaRect(pile: Pile): RectF? {
-        val base = baseRectOf(pile) ?: return null
-        if (pile.type == PileType.TABLEAU && pile.cards.isNotEmpty()) {
-            val last = tableauCardRect(pile, pile.cards.lastIndex) ?: return base
-            return RectF(
-                base.left,
-                minOf(base.top, last.top),
-                base.right,
-                maxOf(base.bottom, last.bottom)
-            )
-        }
-        // Stapel mit versetzter Unterkarte (Talon/Waste/Reserve): leicht vergrößert
-        return RectF(base.left, base.top, base.right + 4f * scaleU, base.bottom + 4f * scaleV)
-    }
-
-    // ========== Extra-Buttons der Basisklasse (Klopfen) ==========
-
-    override fun onExtraButtonsUp(x: Float, y: Float): Boolean {
-        if (downOnKnock && isStoppClaimable() && stoppClaimAllowed() &&
-            knockRect.contains(x, y) && knockRect.contains(touchStart.x, touchStart.y)
-        ) {
-            onKnockClick?.invoke()
-            return true
-        }
-        return false
     }
 }

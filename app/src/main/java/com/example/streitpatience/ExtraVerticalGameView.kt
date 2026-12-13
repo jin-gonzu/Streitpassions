@@ -21,12 +21,19 @@ import android.graphics.RectF
  * nicht mehr der früheren Daueranzeige mit entsättigter Optik).
  *
  * HUD, Karten-Zeichnung, Touch-/Drop-Logik und End-Screen liegen in der
- * gemeinsamen Basisklasse [ExtraBaseGameView] (Issue #27).
+ * gemeinsamen Basis ([ExtraBaseGameView] auf [BaseGameView], Issue #27).
  */
 class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
 
     /** Engere Karten-Lücken in den Blöcken = größere Karten. */
     override val blockCardGapFactor: Float = 0.75f
+
+    /**
+     * Klopfen feuert ohne Prüfung eines offenen Stopp-Anspruchs (bisheriges
+     * Verhalten dieses Layouts): Die Claim-Prüfung (Nicht-Säumiger, claimStopp,
+     * Stopp-Dialog, Sync) macht MainActivity (claimStoppFromKnock).
+     */
+    override val stoppRequiredForKnock: Boolean = false
 
     /** Basis-Slot der Häuser-Zeile [index] (0..7) im zentralen Häuser-Bereich.
      *  Im Extra-Senkrecht-Layout: 4 Stapel (0-3) ganz links, 4 Stapel (4-7) ganz rechts,
@@ -50,7 +57,7 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
     // ========== Mitte: alle 8 Häuser ==========
 
     override fun drawHousesArea(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        drawBlockFrame(canvas, rect, Color.GRAY, active = false, u)
+        drawZoneFrame(canvas, rect, Color.GRAY, active = false, u)
         val g = game ?: return
         val fanStep = houseCardW * 0.3f  // ~30 % Überlappung, proportional zur Kartenbreite
         for (i in 0..7) {
@@ -74,15 +81,6 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
         }
     }
 
-    // ========== Aktionsleiste ==========
-
-    override fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        // Untere Interaktionszeile (Issue #29b): einziger Button „Klopfen“
-        // („Stopp!“-Ruf, Issue #23) – immer sichtbar; desaturiert, solange der
-        // lokale Spieler keinen offenen Stopp-Anspruch einlösen darf.
-        drawKnockPill(canvas, rect, u, isStoppClaimable() && stoppClaimAllowed())
-    }
-
     // ========== Layout-Geometrie ==========
 
     /**
@@ -103,7 +101,8 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
 
     /**
      * Index der in Reihe [pile] an Position (x, y) getroffenen Karte, sonst -1.
-     * Durchläuft die Karten von oben (oberste zuletzt gezeichnete) nach unten.
+     * Senkrecht-Abweichung vom Basis-Default: Die Reihen fächern horizontal,
+     * daher wird der y-Bereich des Basis-Rechtecks vorgeprüft.
      */
     override fun hitCardIndex(pile: Pile, x: Float, y: Float): Int {
         val base = baseRectOf(pile) ?: return -1
@@ -116,6 +115,8 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
         return -1
     }
 
+    /** Gesamtes belegtes Gebiet eines Stapels (inkl. Fächer-Überhang): Die
+     *  Häuser-Zeilen fächern horizontal, daher wächst das Gebiet in der Breite. */
     override fun pileAreaRect(pile: Pile): RectF? {
         val base = baseRectOf(pile) ?: return null
         if (pile.type == PileType.TABLEAU && pile.cards.isNotEmpty()) {
@@ -129,17 +130,5 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
         }
         // Stapel mit versetzter Unterkarte (Talon/Waste/Reserve): leicht vergrößert
         return RectF(base.left, base.top, base.right + 4f * scaleU, base.bottom + 4f * scaleV)
-    }
-
-    // ========== Extra-Buttons der Basisklasse (Klopfen) ==========
-
-    override fun onExtraButtonsUp(x: Float, y: Float): Boolean {
-        if (downOnKnock && knockRect.contains(x, y) &&
-            knockRect.contains(touchStart.x, touchStart.y)
-        ) {
-            onKnockClick?.invoke()
-            return true
-        }
-        return false
     }
 }

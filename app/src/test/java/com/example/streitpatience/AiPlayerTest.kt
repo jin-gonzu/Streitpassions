@@ -176,6 +176,648 @@ class AiPlayerTest {
         )
     }
 
+    // ========== Issue #30: Gegner-Karten vom 13er-Stapel nicht zurückstapelbar ablegen ==========
+
+    @Test
+    fun testTakeTurn_OpponentCardOnPredecessorStaysInReserve() {
+        // 10♠ (Gegner) liegt im 13er-Stapel direkt auf 9♠ (Gegner): Legt die KI
+        // sie auf ein leeres Tableau-Feld, stapelt der Gegner sie sofort zurück.
+        // Der Zug wird auf 0 abgewertet; die KI gibt stattdessen den Zug ab.
+        game.reserves[1].cards.add(card(Suit.PIK, 9, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 10, 0))
+        keepAlive()
+        ai.takeTurn(game)
+        val top = game.reserves[1].top
+        assertEquals("10♠ muss oben auf dem 13er-Stapel bleiben", Suit.PIK, top?.suit)
+        assertEquals(10, top?.rank)
+        assertEquals("13er-Stapel darf nicht verkleinert werden", 2, game.reserves[1].cards.size)
+        assertEquals("Zug muss abgegeben werden", 0, game.currentPlayer)
+    }
+
+    @Test
+    fun testChooseAction_OpponentCardWithoutFittingPredecessorToEmptyTableau() {
+        // Gegenprobe (Folgeschaden-Ausnahme): Die gegnerische 10♠ setzt NICHT
+        // direkt auf ihrem Vorgänger auf (direkt darunter liegt ♥3, die 9♠ liegt
+        // weiter unten) – der Gegner kann sie nicht zurückstapeln, der Zug
+        // behält die alte Bewertung und wird ausgeführt.
+        game.reserves[1].cards.add(card(Suit.PIK, 9, 0))
+        game.reserves[1].cards.add(card(Suit.HERZ, 3, 1))
+        game.reserves[1].cards.add(card(Suit.PIK, 10, 0))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.reserves[1], action.from)
+        assertTrue(
+            "Ziel muss ein leeres Tableau-Feld sein",
+            action.to.type == PileType.TABLEAU && action.to.cards.isEmpty()
+        )
+    }
+
+    @Test
+    fun testChooseAction_OwnCardOnFittingPredecessorStillToEmptyTableau() {
+        // Gegenprobe: Die Abwertung greift nur bei gegnerischen Karten – die
+        // eigene 10♠ direkt auf der eigenen 9♠ bleibt ein normaler 69-Punkte-Zug.
+        game.reserves[1].cards.add(card(Suit.PIK, 9, 1))
+        game.reserves[1].cards.add(card(Suit.PIK, 10, 1))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.reserves[1], action.from)
+        assertTrue(
+            "Ziel muss ein leeres Tableau-Feld sein",
+            action.to.type == PileType.TABLEAU && action.to.cards.isEmpty()
+        )
+    }
+
+    @Test
+    fun testChooseAction_OpponentCardOnPredecessorStillToFoundation() {
+        // Gegenprobe: Ass-Stapel-Züge bleiben unverändert stark (99 Punkte) –
+        // die Abwertung gilt nur für Reserve -> leeres Tableau. Die gegnerische
+        // 10♠ (im 13er-Stapel direkt auf der 9♠) geht deshalb auf den Ass-Stapel.
+        game.foundations[0].cards.add(card(Suit.PIK, 9, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 9, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 10, 0))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.reserves[1], action.from)
+        assertSame(game.foundations[0], action.to)
+    }
+
+    // ========== Issue #31: 1-Ply-Gegenzug-Bewertung (Minimax-lite) ==========
+
+    /**
+     * Stellung mit genau zwei Kandidaten (Basis-Bewertung):
+     * - Streit 89: ♠3 vom Tableau auf den gegnerischen Dreizehner (♠4). Der Zug
+     *   deckt die darunterliegende gegnerische ♠2 auf und schenkt dem Gegner
+     *   damit den 100-Punkte-Zug ♠2 → Ass-Stapel (♠A liegt offen).
+     * - Tableau-Zug 70: ♥7 von der Hand auf ♠8. Danach hat der Gegner keinen
+     *   bewerteten Gegenzug.
+     *
+     * Ohne die Gegenzug-Bewertung wählt die KI den Streit (89 > 70); mit ihr
+     * wird der Streit auf 89 - 100 * 0.5 = 39 abgewertet und der ruhige
+     * Tableau-Zug (70) gewinnt.
+     */
+    private fun giftScenario() {
+        game.foundations[0].cards.add(card(Suit.PIK, 1, 0))            // ♠A offen
+        game.tableau[0].cards.add(card(Suit.PIK, 2, 0))                // ♠2 (verdeckt vom Streit)
+        game.tableau[0].cards.add(card(Suit.PIK, 3, 0))                // ♠3 oben
+        game.tableau[1].cards.add(card(Suit.HERZ, 4, 0))               // ♥4 (Rückstapel-Ziel des Gegners)
+        game.tableau[2].cards.add(card(Suit.PIK, 8, 0))                // ♠8: Ziel des ruhigen Zugs
+        for (i in 3 until game.tableau.size) {                        // Rest blockieren (Könige)
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.hands[1].cards.add(card(Suit.HERZ, 7))                    // ♥7: ruhiger Zug (70)
+        game.reserves[1].cards.add(card(Suit.HERZ, 13))                // unspielbar
+        game.reserves[0].cards.add(card(Suit.PIK, 4, 0))              // Streit-Ziel der KI
+        game.currentPlayer = 1
+    }
+
+    @Test
+    fun testChooseAction_HardAvoidsMoveThatGiftsOpponentBestReply() {
+        giftScenario()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("HARD muss den ruhigen Tableau-Zug wählen", game.hands[1], action.from)
+        assertSame("HARD muss auf das Tableau (♠8) spielen", game.tableau[2], action.to)
+    }
+
+    @Test
+    fun testChooseAction_HardGiftingMoveIsDeterministic() {
+        // HARD nutzt keinen Zufall; gleiche Stellung und Seed müssen
+        // reproduzierbar denselben (bestraften) Zug ergeben.
+        giftScenario()
+        val first = AiPlayer(1, AiDifficulty.HARD, 123L).chooseAction(game)
+        val second = AiPlayer(1, AiDifficulty.HARD, 123L).chooseAction(game)
+        assertEquals("HARD mit gleichem Seed muss identisch ziehen", first, second)
+        val aiSeeded = AiPlayer(1, AiDifficulty.HARD, 123L)
+        assertEquals(
+            "Wiederholter Aufruf muss denselben Zug ergeben",
+            aiSeeded.chooseAction(game), aiSeeded.chooseAction(game)
+        )
+    }
+
+    @Test
+    fun testChooseAction_HardKeepsFoundationMoveOnTop() {
+        // Gegenprobe zu #31: Ass-Stapel-Züge (99/100) bleiben von der
+        // Gegenzug-Bewertung ausgenommen und müssen oben bleiben, selbst wenn
+        // der Gegner danach seinen 99-Punkte-Zug hat und der konkurrierende
+        // Streit (90) dem Gegner nichts schenkt:
+        // - Kandidat A (99): ♠4 von der Hand auf den Ass-Stapel (♠3 offen).
+        //   Danach schenkt die KI dem Gegner dessen 99 (♥5 → Ass-Stapel ♥4).
+        // - Kandidat B (90): Streit ♥6 auf den gegnerischen Dreizehner (♥5);
+        //   begräbt die ♥5 und schenkt dem Gegner danach nichts.
+        // Ohne die Ausnahme wäre A auf 99 - 50 = 49 abgewertet und B (90)
+        // würde gewinnen; mit ihr bleibt A (99) vorne.
+        game.foundations[0].cards.add(card(Suit.PIK, 1, 0))
+        game.foundations[0].cards.add(card(Suit.PIK, 2, 0))
+        game.foundations[0].cards.add(card(Suit.PIK, 3, 0))
+        game.foundations[1].cards.add(card(Suit.HERZ, 1, 0))
+        game.foundations[1].cards.add(card(Suit.HERZ, 2, 0))
+        game.foundations[1].cards.add(card(Suit.HERZ, 3, 0))
+        game.foundations[1].cards.add(card(Suit.HERZ, 4, 0))
+        game.hands[1].cards.add(card(Suit.PIK, 4))                     // Ass-Stapel-Zug (99)
+        game.reserves[1].cards.add(card(Suit.HERZ, 6))                 // Streit-Kandidat (90)
+        game.reserves[0].cards.add(card(Suit.HERZ, 5, 0))              // Gegner-Drohung (99 nach A)
+        for (t in game.tableau) t.cards.add(card(Suit.PIK, 13, 0))     // Tableau blockieren
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Der Ass-Stapel-Zug muss gewählt werden", game.hands[1], action.from)
+        assertSame("Ziel muss der Ass-Stapel mit ♠3 sein", game.foundations[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_EasyAndMediumStillConsiderGiftedMove() {
+        // EASY bleibt weiter auf der unveränderten Basis-Bewertung, MEDIUM
+        // bewertet Gegenzüge seit Issue #36 nur abgeschwächt (#31-light):
+        // In beiden Fällen bleibt der "geschenkige" Streit (89) über den
+        // Zufallszweig wählbar, während HARD ihn meidet.
+        giftScenario()
+        val easyMoves = (0L until 60L).map { seed ->
+            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
+        }.toSet()
+        assertEquals(
+            "EASY muss weiterhin beide Kandidaten wählen können",
+            2, easyMoves.size
+        )
+        val mediumMoves = (0L until 60L).map { seed ->
+            AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
+        }.toSet()
+        assertEquals(
+            "MEDIUM muss weiterhin beide Kandidaten wählen können",
+            2, mediumMoves.size
+        )
+        // Der geschenkte Streit (Tableau → gegnerischer Dreizehner) muss
+        // dabei tatsächlich vorkommen.
+        assertTrue(
+            "Der Streit-Zug muss für EASY/MEDIUM erreichbar bleiben",
+            easyMoves.any { it.from === game.tableau[0] } &&
+                mediumMoves.any { it.from === game.tableau[0] }
+        )
+    }
+
+    // ========== Issue #32: Streit-Zielbewertung (Ablage vs. Dreizehner) ==========
+
+    @Test
+    fun testChooseAction_AttackPrefersOpponentWasteOverReserve() {
+        // Eigene ♠5 passt als Streit sowohl auf die gegnerische Ablage (♠6)
+        // als auch auf den gegnerischen Dreizehner (♠4). Vor Issue #32 waren
+        // beide Ziele gleich stark (90) und die Wahl dem Zufall der Stapel-
+        // Reihenfolge überlassen; jetzt bekommt die Ablage den Bonus (92) und
+        // muss gewählt werden. ♠5 ist weder foundation-fertig noch sofort
+        // tableau-fähig, damit der Dreizehner-Angriff regulär 90 bleibt und
+        // der Bonus (92 > 90) überhaupt entscheidet.
+        game.hands[1].cards.add(card(Suit.PIK, 5))
+        game.wastes[0].cards.add(card(Suit.PIK, 6, 0))
+        game.reserves[0].cards.add(card(Suit.PIK, 4, 0))
+        blockTableau()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Streit-Ziel muss die gegnerische Ablage sein", game.wastes[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_FoundationReadyCardNotToOpponentReserve() {
+        // Foundation-fertige Karte (Ass ♠) greift den gegnerischen Dreizehner
+        // (♠2) NICHT mehr an, selbst wenn der Ass-Stapel gerade nicht frei ist
+        // (alle 8 belegt): Das Ass ist als Ass-Stapel-Material zu wertvoll,
+        // um es beim Gegner zu begraben. Vor Issue #32 hätte der 90-Punkte-
+        // Streit gewonnen; jetzt bleibt die Alternative (leeres Tableau, 69).
+        game.hands[1].cards.add(card(Suit.PIK, 1))
+        game.reserves[0].cards.add(card(Suit.PIK, 2, 0))
+        for (f in game.foundations) f.cards.add(card(Suit.HERZ, 1, 0))  // kein Ass-Stapel frei
+        for (i in 1 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Das Ass muss auf das freie Tableau, nicht auf die Reserve", game.tableau[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_TableauCapableCardNotToOpponentReserve() {
+        // Sofort tableau-fähige Karte (♠5 passt auf ♥6 im Tableau) greift den
+        // gegnerischen Dreizehner (♠6) nicht mehr an: Der Tableau-Zug (70)
+        // gewinnt über den abgewerteten Streit (vor Issue #32: 90 > 70).
+        game.hands[1].cards.add(card(Suit.PIK, 5))
+        game.tableau[0].cards.add(card(Suit.HERZ, 6, 0))                // ♠5 passt auf ♥6
+        for (i in 1 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.reserves[0].cards.add(card(Suit.PIK, 6, 0))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Karte muss ins Tableau, nicht auf die Reserve", game.tableau[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_FoundationReadyCardStillAttacksWaste() {
+        // Gegenprobe zur Abwertung: Nur der Dreizehner wird abgewertet – die
+        // gegnerische Ablage behält ihren Bonus (92) auch für eine foundation-
+        // fertige Karte (Ass ♠ auf ♠2), obwohl kein Ass-Stapel frei ist.
+        game.hands[1].cards.add(card(Suit.PIK, 1))
+        game.wastes[0].cards.add(card(Suit.PIK, 2, 0))
+        for (f in game.foundations) f.cards.add(card(Suit.HERZ, 1, 0))  // kein Ass-Stapel frei
+        blockTableau()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Streit auf die Ablage bleibt erlaubt (92)", game.wastes[0], action.to)
+    }
+
+    // ========== Issue #33: Kartenfolgen (Sequenz-Züge) nutzen ==========
+
+    /**
+     * Stellung mit einem Folgen-Kandidaten (75) und einem schwächeren
+     * Hand-Kandidaten (70): ♠8+♥7 bilden ab Index 1 eine gültige Folge
+     * (farblich wechselnd, Rang genau -1) und passen als Ganzes auf die
+     * gegnerische ♥9. Die ♥3 darunter verhindert, dass der ganze Stapel
+     * ab Index 0 eine Folge ist. Die Handkarte ♠5 (70 auf ♥6) verliert
+     * gegen die Folge (75) – auch nach der #31-Gegenzug-Bewertung: Die
+     * Folge schenkt dem Gegner nichts, der Hand-Zug schenkt ihm die
+     * (dann noch freie) Folge auf die ♥9.
+     */
+    private fun sequenceScenario() {
+        game.tableau[0].cards.add(card(Suit.HERZ, 3, 0))    // ♥3: keine Folge ab Index 0
+        game.tableau[0].cards.add(card(Suit.PIK, 8))        // ♠8: Folgen-Anfang
+        game.tableau[0].cards.add(card(Suit.HERZ, 7))       // ♥7: Folgen-Ende
+        game.tableau[1].cards.add(card(Suit.HERZ, 9, 0))    // ♥9: Ziel der Folge
+        game.tableau[2].cards.add(card(Suit.HERZ, 6, 0))    // ♥6: Ziel des Hand-Zugs
+        for (i in 3 until game.tableau.size) {             // Könige blockieren den Rest
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.hands[1].cards.add(card(Suit.PIK, 5))         // ♠5: schwächerer Kandidat (70)
+        game.currentPlayer = 1
+    }
+
+    @Test
+    fun testChooseAction_PlaysSequenceWhenBestScore() {
+        sequenceScenario()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet PlaySequence-Aktion, war aber $action", action is AiAction.PlaySequence)
+        action as AiAction.PlaySequence
+        assertSame("Quelle muss der Tableau-Stapel mit der Folge sein", game.tableau[0], action.from)
+        assertEquals("Folge muss ab Index 1 (♠8) beginnen", 1, action.startIndex)
+        assertSame("Folge muss auf die ♥9", game.tableau[1], action.to)
+    }
+
+    @Test
+    fun testExecuteNext_PerformsSequenceMove() {
+        sequenceScenario()
+        assertTrue(ai.executeNext(game))
+        assertEquals("Quelle muss nur noch die ♥3 halten", 1, game.tableau[0].cards.size)
+        assertEquals(Suit.HERZ, game.tableau[0].top?.suit)
+        assertEquals(3, game.tableau[0].top?.rank)
+        assertEquals("Ziel muss ♥9/♠8/♥7 halten", 3, game.tableau[1].cards.size)
+        assertEquals(Suit.PIK, game.tableau[1].cards[1].suit)
+        assertEquals(8, game.tableau[1].cards[1].rank)
+        assertEquals(Suit.HERZ, game.tableau[1].top?.suit)
+        assertEquals(7, game.tableau[1].top?.rank)
+        assertEquals("Sequenz-Zug darf den Spielzug nicht beenden", 1, game.currentPlayer)
+    }
+
+    @Test
+    fun testChooseAction_NoSequenceWhenHouseRuleDisabled() {
+        // Gegenprobe (Issue #33): Ohne die Hausregel sequenceMovesEnabled
+        // darf kein Sequenz-Kandidat entstehen – altes Verhalten: Die
+        // Handkarte ♠5 geht auf die ♥6 (70).
+        sequenceScenario()
+        game.rules = GameRules(sequenceMovesEnabled = false)
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Alter Best-Zug: Handkarte spielen", game.hands[1], action.from)
+        assertSame("Ziel muss die ♥6 sein", game.tableau[2], action.to)
+    }
+
+    @Test
+    fun testChooseAction_PrefersSequenceThatFreesItsColumn() {
+        // Zwei Folgen-Kandidaten: Die Folge ♠8+♥7 leert ihre Quell-Spalte
+        // komplett (Bonus +5 → 80), die Folge ♣5+♦4 lässt die ♥3 liegen
+        // (75). Die KI muss die Spalte leerende Folge auf die ♥9 wählen.
+        game.tableau[0].cards.add(card(Suit.PIK, 8))        // ♠8: Folge ab Index 0
+        game.tableau[0].cards.add(card(Suit.HERZ, 7))       // ♥7
+        game.tableau[1].cards.add(card(Suit.HERZ, 9, 0))    // ♥9: Ziel der besten Folge
+        game.tableau[2].cards.add(card(Suit.HERZ, 3, 0))    // ♥3: keine Folge ab Index 0
+        game.tableau[2].cards.add(card(Suit.KREUZ, 5))      // ♣5: zweite Folge ab Index 1
+        game.tableau[2].cards.add(card(Suit.KARO, 4))       // ♦4
+        game.tableau[3].cards.add(card(Suit.HERZ, 6, 0))    // ♥6: Ziel der zweiten Folge
+        for (i in 4 until game.tableau.size) {             // Könige blockieren den Rest
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.currentPlayer = 1
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet PlaySequence-Aktion, war aber $action", action is AiAction.PlaySequence)
+        action as AiAction.PlaySequence
+        assertSame("Die spalten-leerende Folge muss gewählt werden", game.tableau[0], action.from)
+        assertEquals("Folge muss den ganzen Stapel umfassen (Index 0)", 0, action.startIndex)
+        assertSame(game.tableau[1], action.to)
+    }
+
+    // ========== Issue #34: Freistelle nur mit sofort nutzbarer Folgekarte ==========
+
+    @Test
+    fun testChooseAction_CreatesEmptySpotWhenFollowUpCardExists() {
+        // ♥8 (einzeln) passt auf ♠9: Der Zug erschafft eine Freistelle.
+        // Die aufgedeckte Handkarte ♣5 kann im selben Zug dorthin gelegt
+        // werden – der Zug behält seine 80 Punkte und muss ausgeführt
+        // werden. Ein leeres Tableau nimmt jede Karte an, die Folgekarte
+        // muss also nur selbst spielbar sein (baseCanMove).
+        game.tableau[0].cards.add(card(Suit.PIK, 9, 0))   // ♠9: Ziel
+        game.tableau[1].cards.add(card(Suit.HERZ, 8, 0))  // ♥8: Einzelkarte, erschafft Freistelle
+        // Alle übrigen Tableau-Felder blockieren (Könige)
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.hands[1].cards.add(card(Suit.KREUZ, 5))      // Folgekarte für die Freistelle
+        keepAlive()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Die Freistelle muss erschaffen werden", game.tableau[1], action.from)
+        assertSame(game.tableau[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_NoEmptySpotWithoutFollowUpCard() {
+        // Gleiche Stellung, aber die KI hat keine spielbare Folgekarte:
+        // Hand und Ablage leer, kein eigener Dreizehner. Die Freistelle
+        // nützte allein dem Gegner – der 80-Punkte-Zug wird auf 0
+        // abgewertet und die KI gibt stattdessen den Zug ab.
+        game.tableau[0].cards.add(card(Suit.PIK, 9, 0))
+        game.tableau[1].cards.add(card(Suit.HERZ, 8, 0))
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        keepAlive()
+        val action = ai.chooseAction(game)
+        assertTrue(
+            "Ohne Folgekarte darf keine Freistelle erschaffen werden, war aber $action",
+            action is AiAction.TapHand
+        )
+    }
+
+    // ========== Issue #35: Phasen-/Rennbewertung (Führung/Rückstand) ==========
+
+    /**
+     * Konstruierte Lage mit einem Tempo- und einem Blockier-Kandidaten für
+     * dieselbe Handkarte ♠5:
+     * - Tempo (Basis 70): ♠5 auf die offene ♥6 im Tableau – ein Ausspielzug,
+     *   der die eigenen Restkarten verringert.
+     * - Blockier (Basis 92): ♠5 als Streit auf die gegnerische Ablage (♠6).
+     * Ohne Modus-Faktoren gewinnt der Streit (92 > 70); in Führung dreht die
+     * Bewertung den Zug (70 + 15 > 92 - 15).
+     */
+    private fun tempoVsStreitScenario() {
+        game.hands[1].cards.add(card(Suit.PIK, 5))           // ♠5: Kandidaten-Karte
+        game.wastes[0].cards.add(card(Suit.PIK, 6, 0))       // ♠6: Streit-Ziel (92)
+        game.tableau[0].cards.add(card(Suit.HERZ, 6, 0))     // ♥6: Tempo-Ziel (70)
+        for (i in 1 until game.tableau.size) {               // Rest blockieren
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+    }
+
+    @Test
+    fun testChooseAction_LeadingPlaysTempoDespiteStrongerBlock() {
+        // Führung: Die KI hält 1 Restkarte (♠5), der Gegner 5 (Ablage ♠6 plus
+        // vier verdeckte Handkarten) – Differenz 4 = Schwelle. Der Streit
+        // (92 - 15 = 77) muss dem Ausspielzug (70 + 15 = 85) weichen.
+        tempoVsStreitScenario()
+        repeat(4) { game.hands[0].cards.add(card(Suit.HERZ, 2, 0, false)) }
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("In Führung muss der Tempo-Zug aufs Tableau gehen", game.tableau[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_BalancedKeepsBlockOverTempo() {
+        // Gegenprobe: Ausgeglichene Lage (je 1 Restkarte) -> Status quo,
+        // der Streit (92) bleibt vor dem Ausspielzug (70).
+        tempoVsStreitScenario()
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Ohne Führung muss der Streit-Zug bleiben", game.wastes[0], action.to)
+    }
+
+    /**
+     * Konstruierte Lage mit Tempo- und Blockier-Kandidaten für dieselbe
+     * Handkarte ♥4, bei der der Tempo-Kandidat der stärkere Basis-Zug ist:
+     * - Tempo (Basis 99): ♥4 auf den Ass-Stapel (♥3 offen).
+     * - Blockier (Basis 92): ♥4 als Streit auf die gegnerische Ablage (♥5).
+     * Ohne Modus-Faktoren gewinnt der Ass-Stapel-Zug (99 > 92); im Rückstand
+     * dreht der Block-Bonus die Bewertung um (92 + 15 > 99).
+     */
+    private fun foundationVsStreitScenario() {
+        game.foundations[0].cards.add(card(Suit.HERZ, 3, 0))  // ♥3: Ass-Stapel-Ziel (99)
+        game.hands[1].cards.add(card(Suit.HERZ, 4))           // ♥4: Kandidaten-Karte
+        game.wastes[0].cards.add(card(Suit.HERZ, 5, 0))       // ♥5: Streit-Ziel (92)
+        blockTableau()
+    }
+
+    @Test
+    fun testChooseAction_TrailingBlocksDespiteStrongerTempo() {
+        // Rückstand: Die KI hält 5 Restkarten (♥4 plus vier verdeckte
+        // Dreizehner-Karten), der Gegner 1 (Ablage ♥5) – Differenz 4 =
+        // Schwelle. Der Ass-Stapel-Zug (99, Tempo) muss dem Streit
+        // (92 + 15 = 107) weichen.
+        foundationVsStreitScenario()
+        repeat(4) { game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, false)) }
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Im Rückstand muss der Streit-Zug auf die Ablage gehen", game.wastes[0], action.to)
+    }
+
+    @Test
+    fun testChooseAction_BalancedKeepsFoundationOverBlock() {
+        // Gegenprobe: Nahezu ausgeglichene Lage (2 vs. 1 Restkarten) ->
+        // Status quo, der Ass-Stapel-Zug (99) bleibt vor dem Streit (92).
+        foundationVsStreitScenario()
+        game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, false))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame("Ohne Rückstand muss der Ass-Stapel-Zug bleiben", game.foundations[0], action.to)
+    }
+
+    @Test
+    fun testPhaseOf_LeadingTrailingAndStatusQuo() {
+        // KI 3 Restkarten, Gegner 7 (Differenz 4 = Standardschwelle):
+        // Führung aus KI-Sicht, Rückstand aus Gegner-Sicht.
+        repeat(3) { game.hands[1].cards.add(card(Suit.PIK, 2, 1, false)) }
+        repeat(7) { game.hands[0].cards.add(card(Suit.HERZ, 2, 0, false)) }
+        assertEquals(AiPhase.FUEHRUNG, ai.phaseOf(game))
+        assertEquals(AiPhase.RUECKSTAND, ai.phaseOf(game, 0))
+        // Eine Karte mehr auf der KI-Hand (Differenz 3) bleibt Status quo.
+        game.hands[1].cards.add(card(Suit.PIK, 3, 1, false))
+        assertEquals(AiPhase.STATUS_QUO, ai.phaseOf(game))
+    }
+
+    @Test
+    fun testPhaseOf_ThresholdsAreConfigurable() {
+        // Gleiche Stellung (KI 4, Gegner 7 Restkarten, Differenz 3): Mit den
+        // Standard-Schwellwerten (4) bleibt alles Status quo, mit enger
+        // Schwelle (1) zählt dieselbe Lage als Führung – die Schwellwerte
+        // sind Konstruktor-Parameter (Vorbereitung für Issue #17).
+        repeat(4) { game.hands[1].cards.add(card(Suit.PIK, 2, 1, false)) }
+        repeat(7) { game.hands[0].cards.add(card(Suit.HERZ, 2, 0, false)) }
+        assertEquals(AiPhase.STATUS_QUO, ai.phaseOf(game))
+        val strictAi = AiPlayer(
+            1, AiDifficulty.HARD, AiPlayer.DEFAULT_SEED,
+            leadThreshold = 1, trailThreshold = 1
+        )
+        assertEquals(AiPhase.FUEHRUNG, strictAi.phaseOf(game))
+        assertEquals(AiPhase.RUECKSTAND, strictAi.phaseOf(game, 0))
+    }
+
+    // ========== Issue #36: 99er-Tiebreak (Reserve vor Hand) ==========
+
+    @Test
+    fun testChooseAction_FoundationTiebreakPrefersReserveOverHand() {
+        // Eigene Könige ♠ (Hand) und ♥ (Reserve) passen beide auf ihre Dame
+        // im Ass-Stapel – zwei Kandidaten mit gleichem Score (99er-Klasse).
+        // Ohne den Tiebreak gewann wegen der Sammelreihenfolge von allPiles
+        // (Hände vor Reserven) immer die Hand; jetzt geht die aufgedeckte,
+        // sofort spielbare Reserve-Karte vor.
+        game.foundations[0].cards.add(card(Suit.PIK, 12, 0))   // Dame ♠
+        game.foundations[1].cards.add(card(Suit.HERZ, 12, 0))  // Dame ♥
+        game.hands[1].cards.add(card(Suit.PIK, 13))            // König ♠ (Hand, 99)
+        game.reserves[1].cards.add(card(Suit.HERZ, 13))       // König ♥ (Reserve, 99)
+        // Tableau blockieren – aber mit Kreuz-Königen: Pik-Könige (blockTableau)
+        // würden selbst als 100-Punkte-Züge auf die Dame ♠ spielbar.
+        game.tableau.forEach { it.cards.add(card(Suit.KREUZ, 13, 0)) }
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Bei 99-Gleichstand muss die Reserve vor der Hand kommen", game.reserves[1], action.from)
+        assertSame(game.foundations[1], action.to)
+    }
+
+    @Test
+    fun testChooseAction_TiebreakOnlyForFoundationTies() {
+        // Gegenprobe: Der Reserve-vor-Hand-Tiebreak greift nur bei
+        // Gleichstand eigener Ass-Stapel-Züge (99er-Klasse). Bei Gleichstand
+        // auf dem leeren Tableau (69) bleibt es bei der bisherigen
+        // Reihenfolge – die Hand (zuerst gesammelt) gewinnt.
+        game.hands[1].cards.add(card(Suit.HERZ, 7))
+        game.reserves[1].cards.add(card(Suit.PIK, 8))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Ohne Ass-Stapel-Gleichstand bleibt die Hand vorne", game.hands[1], action.from)
+        assertTrue(
+            "Ziel muss ein leeres Tableau-Feld sein",
+            action.to.type == PileType.TABLEAU && action.to.cards.isEmpty()
+        )
+    }
+
+    // ========== Issue #36: Schwierigkeitsgrade-Mapping (#31-light, #35-Schwellwerte) ==========
+
+    @Test
+    fun testDifficultyPhaseDefaults_EasyDisabledMediumWiderHardStandard() {
+        // KI 3, Gegner 8 Restkarten (Vorsprung 5): HARD (Standard-Schwelle 4)
+        // spielt Tempo, MEDIUM schaltet erst ab klarem Vorsprung von 6 um
+        // (weite Schwelle, Issue #36), EASY hat gar keine Phasen-Bewertung.
+        repeat(3) { game.hands[1].cards.add(card(Suit.PIK, 2, 1, false)) }
+        repeat(8) { game.hands[0].cards.add(card(Suit.HERZ, 2, 0, false)) }
+        assertEquals(AiPhase.FUEHRUNG, AiPlayer(1, AiDifficulty.HARD).phaseOf(game))
+        assertEquals(
+            "MEDIUM muss in dieser Lage noch Status quo spielen",
+            AiPhase.STATUS_QUO, AiPlayer(1, AiDifficulty.MEDIUM).phaseOf(game)
+        )
+        assertEquals(
+            "EASY hat keine Phasen-Bewertung",
+            AiPhase.STATUS_QUO, AiPlayer(1, AiDifficulty.EASY).phaseOf(game)
+        )
+        // Rückstand aus Gegner-Sicht (8 vs. 3) analog:
+        assertEquals(AiPhase.RUECKSTAND, AiPlayer(1, AiDifficulty.HARD).phaseOf(game, 0))
+        assertEquals(AiPhase.STATUS_QUO, AiPlayer(1, AiDifficulty.MEDIUM).phaseOf(game, 0))
+        assertEquals(AiPhase.STATUS_QUO, AiPlayer(1, AiDifficulty.EASY).phaseOf(game, 0))
+        // Explizite Schwellwerte überschreiben weiter die Stufen-Defaults (#35):
+        val strict = AiPlayer(
+            1, AiDifficulty.MEDIUM, AiPlayer.DEFAULT_SEED,
+            leadThreshold = 1, trailThreshold = 1
+        )
+        assertEquals(AiPhase.FUEHRUNG, strict.phaseOf(game))
+    }
+
+    @Test
+    fun testMediumUsesLightOpponentReply() {
+        // Issue #36 (#31-light): MEDIUM zieht nur ein Viertel des geschenkten
+        // Gegenzugs ab (Faktor 0.25 statt 0.5): Der geschenkige Streit
+        // (89 - 100 * 0.25 = 64) rutscht unter den ruhigen Tableau-Zug (70)
+        // und ist damit für MEDIUM nur noch über den Zufallszweig erreichbar.
+        // MEDIUM muss den ruhigen Zug deshalb deutlich häufiger wählen als
+        // EASY, das rein zufällig unter den Kandidaten wählt (~50 %).
+        giftScenario()
+        var mediumQuiet = 0
+        var easyQuiet = 0
+        for (seed in 0L until 200L) {
+            val medium = AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
+            if (medium.from === game.hands[1]) mediumQuiet++
+            val easy = AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
+            if (easy.from === game.hands[1]) easyQuiet++
+        }
+        assertTrue(
+            "MEDIUM muss den ruhigen Zug deutlich bevorzugen ($mediumQuiet/200)",
+            mediumQuiet >= 130
+        )
+        assertTrue(
+            "EASY bleibt beim reinen Zufalls-Wählen (~$easyQuiet/200)",
+            easyQuiet in 60..140
+        )
+        assertTrue(
+            "MEDIUM muss den ruhigen Zug häufiger wählen als EASY",
+            mediumQuiet > easyQuiet
+        )
+    }
+
+    // ========== Issue #36: Fehler-Robustheit (Retry-Abbruch) ==========
+
+    @Test
+    fun testAiStepRetryGuard_AbortsAfterThresholdAndResets() {
+        // Drei Fehlversuche hintereinander -> Abbruch statt Endlos-Retry;
+        // ein erfolgreicher Schritt setzt den Zähler zurück.
+        val guard = AiStepRetryGuard()
+        assertFalse("Erster Fehlversuch darf noch nicht abbrechen", guard.onFailure())
+        assertFalse("Zweiter Fehlversuch darf noch nicht abbrechen", guard.onFailure())
+        assertEquals(2, guard.errors)
+        guard.onSuccess()
+        assertEquals("Erfolg muss den Fehlerzähler zurücksetzen", 0, guard.errors)
+        assertFalse(guard.onFailure())
+        assertFalse(guard.onFailure())
+        assertTrue("Dritter Fehlversuch hintereinander muss abbrechen", guard.onFailure())
+        assertEquals(3, guard.errors)
+        // Jeder weitere Fehlversuch bleibt beim Abbruch (kein Endlos-Retry).
+        assertTrue(guard.onFailure())
+        // reset() stellt die drei Versuche wieder her.
+        guard.reset()
+        assertEquals(0, guard.errors)
+        assertFalse(guard.onFailure())
+    }
+
+    @Test
+    fun testAiStepRetryGuard_CustomThreshold() {
+        val guard = AiStepRetryGuard(maxConsecutiveErrors = 2)
+        assertFalse(guard.onFailure())
+        assertTrue("Bei Schwellwert 2 bricht der zweite Fehlversuch ab", guard.onFailure())
+    }
+
     // ========== Serialisierung des Spielmodus ==========
 
     @Test
@@ -193,5 +835,45 @@ class AiPlayerTest {
         val restored = Game()
         restored.deserialize(legacyJson)
         assertFalse("Alte Spielstände sind standardmäßig 2-Spieler", restored.vsAi)
+    }
+
+    // ========== Hausregel wasteCardsPlayable: KI nutzt die eigene Ablage ==========
+
+    @Test
+    fun testWasteRule_AiPlaysWasteCardToFoundation() {
+        game.rules = GameRules(wasteCardsPlayable = true)
+        // Karo-2 auf dem Waste, Karo-Ass auf dem Ass-Stapel -> 99er-Zug
+        // von der Ablage (Bewertung konsistent zu Hand/Dreizehner)
+        game.foundations[0].cards.add(card(Suit.KARO, 1, 1))
+        game.wastes[1].cards.add(card(Suit.KARO, 2))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.wastes[1], action.from)
+        assertSame(game.foundations[0], action.to)
+    }
+
+    @Test
+    fun testWasteRule_AiPlaysWasteCardOntoTableau() {
+        game.rules = GameRules(wasteCardsPlayable = true)
+        // Herz-5 vom Waste auf Pik-6 im Tableau (70-Punkte-Bauzug)
+        game.tableau[0].cards.add(card(Suit.PIK, 6, 0))
+        game.wastes[1].cards.add(card(Suit.HERZ, 5))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.wastes[1], action.from)
+        assertSame(game.tableau[0], action.to)
+    }
+
+    @Test
+    fun testWasteRule_Disabled_WasteIsNoAiCandidate() {
+        // Ohne die Hausregel ist der Waste keine Quelle: Die KI kann die
+        // Karo-2 nicht ausspielen und wendet die Ablage stattdessen auf
+        // die Hand zurück (TapHand).
+        game.foundations[0].cards.add(card(Suit.KARO, 1, 1))
+        game.wastes[1].cards.add(card(Suit.KARO, 2))
+        val action = ai.chooseAction(game)
+        assertTrue("Ohne Hausregel bleibt nur die Ablage wenden", action is AiAction.TapHand)
     }
 }

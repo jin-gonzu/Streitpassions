@@ -1,6 +1,7 @@
 package com.example.streitpatience
 
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * Konfigurierbare Hausregeln (aus der Einstellungen-Aktivität).
@@ -16,16 +17,23 @@ data class GameRules(
     val handCardRule: HandCardRuleOption = HandCardRuleOption.FREE,
     /** Kartenfolgen verschieben: Eine gültige Reihe im Tableau darf gemeinsam gezogen werden. */
     val sequenceMovesEnabled: Boolean = true,
+    /**
+     * Hausregel: Die oberste aufgedeckte Karte des eigenen Waste (Ablage) darf
+     * jederzeit als Zug-Quelle genommen und gelegt werden (Foundation, Tableau,
+     * gegnerische Stapel – nicht auf den eigenen Waste). Standard false =
+     * Vollregeln, in denen der Waste nur über das Wenden auf die Hand zurückkommt.
+     */
+    val wasteCardsPlayable: Boolean = false,
 ) {
     /**
      * Hausregel-Prüfung, die zusätzlich zu Game.baseCanMove() läuft.
      * Nutzt bewusst nur baseCanMove() (nie canMove()), damit keine Rekursion entsteht.
      */
     fun allowsMove(game: Game, from: Pile, to: Pile): Boolean {
-        if (movePriorityEnforced && hasHigherPriorityMove(game, from, to)) return false
+        if (movePriorityEnforced && MovePrioritizer.hasHigherPriorityBaseMove(game, from, to)) return false
         if (handCardRule == HandCardRuleOption.MUST_PLAY) {
             val hand = game.hands[game.currentPlayer]
-            if (handCardMustBePlayed(game)) {
+            if (game.mustPlayHandCard()) {
                 // Solange die aufgedeckte Handkarte spielbar ist, darf nur diese
                 // Karte gespielt werden – und nicht auf den eigenen Waste gelegt
                 // werden (die Ablage beendet den Zug und ist nur bei unspielbarer
@@ -35,50 +43,6 @@ data class GameRules(
             }
         }
         return true
-    }
-
-    /**
-     * true, wenn es neben dem Kandidatenzug (from → to) einen Basis-zulässigen
-     * Zug mit höherer Priorität gibt (Dreizehner → Ass-Stapel → Tableau → Waste).
-     */
-    private fun hasHigherPriorityMove(game: Game, from: Pile, to: Pile): Boolean {
-        val candidate = priorityOf(from, to) ?: return false
-        for (source in game.allPiles) {
-            if (!game.isSource(source)) continue
-            for (target in game.allPiles) {
-                if (target === source || !game.baseCanMove(source, target)) continue
-                val priority = priorityOf(source, target) ?: continue
-                if (priority.order < candidate.order) return true
-            }
-        }
-        return false
-    }
-
-    /** Klassifiziert die Zugpriorität analog zu Game.movePriority (ohne Gültigkeitsprüfung). */
-    private fun priorityOf(from: Pile, to: Pile): MovePriority? {
-        val card = from.top ?: return null
-        return when {
-            card.rank == 13 -> MovePriority.DREIZEHNER
-            to.type == PileType.FOUNDATION -> MovePriority.ASS_STAPEL
-            to.type == PileType.TABLEAU -> MovePriority.TABLEAU
-            else -> MovePriority.WASTE
-        }
-    }
-
-    /**
-     * true, wenn die oberste, aufgedeckte Handkarte des aktuellen Spielers einen
-     * Basis-zulässigen Zug auf ein echtes Ziel hat. Die Ablage auf den eigenen
-     * Waste zählt dabei nicht als "spielen" – sonst wäre die Methode immer true,
-     * sobald eine Handkarte offen liegt.
-     */
-    private fun handCardMustBePlayed(game: Game): Boolean {
-        val player = game.currentPlayer
-        val hand = game.hands[player]
-        val card = hand.top ?: return false
-        if (!card.faceUp) return false
-        return game.allPiles.any {
-            it !== hand && it !== game.wastes[player] && game.baseCanMove(hand, it)
-        }
     }
 
     /**
@@ -93,6 +57,7 @@ data class GameRules(
         .put("movePriorityEnforced", movePriorityEnforced)
         .put("handCardRule", handCardRule.name)
         .put("sequenceMovesEnabled", sequenceMovesEnabled)
+        .put("wasteCardsPlayable", wasteCardsPlayable)
 
     companion object {
         /**
@@ -105,21 +70,25 @@ data class GameRules(
          * - Fehlt "v" oder ist es 1, werden die bekannten Felder gelesen;
          *   einzelne fehlende Felder fallen über die opt*-Defaults auf die
          *   Standardwerte zurück, ein unbekannter "handCardRule"-Name wird wie
-         *   in GameSettings.load() als FREE gelesen.
-         * - Eine neuere Version (v > 1, zukünftiges Format) wird bewusst als
-         *   Standard-GameRules gelesen, statt Felder fehlzuinterpretieren.
-         *   Sollte sich das Format je ändern, muss zusätzlich
-         *   MultiplayerProtocol.VERSION hochgezählt werden, damit gemischte
-         *   App-Versionen schon am hello-Handshake abgewiesen werden.
+         *   in GameSettings.load() als FREE gelesen. Version 1 kennt
+         *   "wasteCardsPlayable" noch nicht – der opt-Default false erhält
+         *   das Vollregel-Verhalten.
+         * - Version 2 fügt "wasteCardsPlayable" hinzu (Hausregel: oberste
+         *   Waste-Karte als Zug-Quelle).
+         * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
+         *   wird bewusst als Standard-GameRules gelesen, statt Felder
+         *   fehlzuinterpretieren. Sollte sich das Format je ändern, muss
+         *   zusätzlich MultiplayerProtocol.VERSION hochgezählt werden, damit
+         *   gemischte App-Versionen schon am hello-Handshake abgewiesen werden.
          *   Umgekehrt brechen neue Serialisierungen alte App-Versionen nicht:
          *   org.json ignoriert das unbekannte Feld "rules" einfach.
          */
-        const val RULES_JSON_VERSION = 1
+        const val RULES_JSON_VERSION = 2
 
         /** Liest Hausregeln; fehlendes Objekt → Standard-GameRules. */
         fun fromJson(json: JSONObject?): GameRules {
             if (json == null) return GameRules()
-            if (json.optInt("v", RULES_JSON_VERSION) != RULES_JSON_VERSION) return GameRules()
+            if (json.optInt("v", RULES_JSON_VERSION) !in 1..RULES_JSON_VERSION) return GameRules()
             return GameRules(
                 stoppRuleEnabled = json.optBoolean("stoppRuleEnabled", true),
                 movePriorityEnforced = json.optBoolean("movePriorityEnforced", false),
@@ -128,7 +97,8 @@ data class GameRules(
                     // enumOrDefault fällt dafür auf FREE zurück
                     json.optString("handCardRule"), HandCardRuleOption.FREE
                 ),
-                sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true)
+                sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true),
+                wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", false)
             )
         }
 
@@ -151,4 +121,75 @@ enum class HandCardRuleOption {
      * darf sie auf den eigenen Waste gelegt werden (Zug endet).
      */
     MUST_PLAY
+}
+
+// ========== Basis-Regel-Validierung (aus Game.kt ausgelagert) ==========
+
+/**
+ * Prüft, ob ein Stapel im aktuellen Spielzustand als Zug-Quelle in Frage
+ * kommt (Basis-Spielregeln): Tableau-Stapel grundsätzlich, Hand- und
+ * Dreizehner-Stapel nur beim Spieler am Zug – jeweils nur mit offener
+ * oberster Karte und nur, solange das Spiel läuft.
+ *
+ * Hausregel wasteCardsPlayable: Der eigene Waste (Ablage) wird zusätzlich
+ * als Quelle zugelassen – ebenfalls nur die oberste, aufgedeckte Karte des
+ * Spielers am Zug. Die möglichen Ziele bestimmt weiterhin baseCanMove()
+ * (Foundation, Tableau, gegnerische Stapel; der eigene Waste bleibt als
+ * Ziel der Hand vorbehalten).
+ */
+fun Game.isSource(pile: Pile): Boolean {
+    if (winner != null || pile.top?.faceUp != true) return false
+    return when (pile.type) {
+        PileType.TABLEAU -> true
+        PileType.HAND, PileType.RESERVE -> pile.owner == currentPlayer
+        PileType.WASTE -> pile.owner == currentPlayer && rules.wasteCardsPlayable
+        else -> false
+    }
+}
+
+/** Zug-Validierung nach den Basis-Spielregeln (ohne Hausregeln). */
+internal fun Game.baseCanMove(from: Pile, to: Pile): Boolean {
+    if (from === to || !isSource(from)) return false
+    val card = from.top ?: return false
+    val target = to.top
+    return when (to.type) {
+        PileType.FOUNDATION ->
+            if (target == null) card.rank == 1
+            else card.suit == target.suit && card.rank == target.rank + 1
+        PileType.TABLEAU ->
+            target == null ||
+                (card.suit.isRed != target.suit.isRed && card.rank == target.rank - 1)
+        PileType.WASTE ->
+            if (to.owner == currentPlayer) from.type == PileType.HAND
+            else fitsOpponent(card, target)
+        PileType.RESERVE -> to.owner != currentPlayer && fitsOpponent(card, target)
+        PileType.HAND -> false
+    }
+}
+
+/** Passt [card] auf die offene Karte [target] eines Gegner-Stapels (gleiche Farbe, Rang ±1)? */
+private fun fitsOpponent(card: Card, target: Card?) =
+    target != null && target.faceUp && card.suit == target.suit &&
+        abs(card.rank - target.rank) == 1
+
+/**
+ * Prüft, ob die aufgedeckte Handkarte des aktuellen Spielers sofort
+ * gespielt werden muss.
+ *
+ * Regel (Streitpatience/Crapette): Eine durch tapHand() aufgedeckte
+ * Handkarte muss sofort gespielt werden, wenn sie einen gültigen Zug
+ * auf ein echtes Ziel hat. Die Ablage auf den eigenen Waste zählt nicht
+ * als "spielen" – sie ist nur zulässig, wenn die Karte nirgendwo sonst
+ * spielbar ist (und beendet dann den Zug).
+ *
+ * @return true, wenn die offene Handkarte einen Pflichtzug (echten Zug) hat
+ */
+fun Game.mustPlayHandCard(): Boolean {
+    val hand = hands[currentPlayer]
+    if (hand.top?.faceUp != true) return false
+    // Eigener Waste zählt nicht als Ziel – sonst wäre das Ergebnis immer
+    // true, sobald eine Handkarte offen liegt.
+    return allPiles.any {
+        it !== hand && it !== wastes[currentPlayer] && baseCanMove(hand, it)
+    }
 }

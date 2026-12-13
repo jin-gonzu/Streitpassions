@@ -27,6 +27,7 @@ class SettingsActivity : Activity() {
     private lateinit var handFree: RadioButton
     private lateinit var handMustPlay: RadioButton
     private lateinit var sequenceSwitch: Switch
+    private lateinit var wasteSwitch: Switch
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
     private lateinit var layoutExtra: RadioButton
@@ -70,6 +71,10 @@ class SettingsActivity : Activity() {
         sequenceSwitch = Switch(this).apply {
             text = getString(R.string.settings_sequence_moves)
             isChecked = rules.sequenceMovesEnabled
+        }
+        wasteSwitch = Switch(this).apply {
+            text = getString(R.string.settings_waste_cards)
+            isChecked = rules.wasteCardsPlayable
         }
         layoutClassic = RadioButton(this).apply {
             id = View.generateViewId()
@@ -188,6 +193,8 @@ class SettingsActivity : Activity() {
             addView(handGroup)
             addView(sequenceSwitch)
             addView(description(R.string.settings_sequence_desc))
+            addView(wasteSwitch)
+            addView(description(R.string.settings_waste_desc))
             addView(buttonRow)
             addView(debugSection)
         }
@@ -202,7 +209,8 @@ class SettingsActivity : Activity() {
                 movePriorityEnforced = priorityEnforced.isChecked,
                 handCardRule = if (handMustPlay.isChecked) HandCardRuleOption.MUST_PLAY
                 else HandCardRuleOption.FREE,
-                sequenceMovesEnabled = sequenceSwitch.isChecked
+                sequenceMovesEnabled = sequenceSwitch.isChecked,
+                wasteCardsPlayable = wasteSwitch.isChecked
             )
         )
         layoutSettings.save(

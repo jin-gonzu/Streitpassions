@@ -4,7 +4,6 @@ import android.os.Parcel
 import android.os.Parcelable
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
 
 enum class Suit(val symbol: String, val isRed: Boolean) {
     HERZ("♥", true), KARO("♦", true), KREUZ("♣", false), PIK("♠", false)
@@ -41,22 +40,6 @@ class Card(val suit: Suit, val rank: Int, val owner: Int, var faceUp: Boolean = 
 
 enum class PileType { HAND, WASTE, RESERVE, TABLEAU, FOUNDATION }
 
-/**
- * Priorisierung von Zügen: DREIZEHNER → ASS_STAPEL → TABLEAU → WASTE.
- * Ein Zug mit niedrigerem [order] muss bevorzugt werden.
- * DREIZEHNER: Zug mit einer Dreizehner-Karte (König, Rang 13).
- * ASS_STAPEL: Zug auf einen Ass-Stapel (Foundation).
- * TABLEAU: Zug auf ein Tableau-Feld.
- * WASTE: Ablage auf den eigenen Waste sowie alle übrigen Ziele
- * (z. B. Gegner-Waste und Gegner-Reserve).
- */
-enum class MovePriority(val order: Int) {
-    DREIZEHNER(0),
-    ASS_STAPEL(1),
-    TABLEAU(2),
-    WASTE(3)
-}
-
 class Pile(val type: PileType, val owner: Int = -1) : Parcelable {
     val cards = mutableListOf<Card>()
     val top get() = cards.lastOrNull()
@@ -85,7 +68,7 @@ class Pile(val type: PileType, val owner: Int = -1) : Parcelable {
     }
 }
 
-class Game : Parcelable {
+class Game private constructor(skipNewGame: Boolean) : Parcelable {
     val hands = List(2) { Pile(PileType.HAND, it) }
     val wastes = List(2) { Pile(PileType.WASTE, it) }
     val reserves = List(2) { Pile(PileType.RESERVE, it) }   // Dreizehner-Stapel
@@ -111,13 +94,15 @@ class Game : Parcelable {
     /**
      * Spieler, der nach seinem Ablegen noch einen Pflichtzug (Karte auf den
      * Ass-Stapel) hatte. Dessen Gegner darf sofort "Stopp!" rufen.
+     * Setter internal: Die Undo-Logik in MoveHistory.kt stellt den Stand
+     * vor dem Zug wieder her.
      */
     var stoppClaimableFor: Int? = null
-        private set
+        internal set
 
     /** Zeigt an, dass "Stopp!" gerufen wurde und der säumige Spieler den Pflichtzug nun ausführen muss. */
     var stoppHint: Boolean = false
-        private set
+        internal set
 
     /** Details zum zuletzt gerufenen "Stopp!" – für den Fehler-Dialog nach dem Ruf. */
     var lastStopp: StoppInfo? = null
@@ -125,7 +110,7 @@ class Game : Parcelable {
 
     /** Konkreter Pflichtzug (Ass-Stapel), der den Stopp-Anspruch ausgelöst hat – für den Fehler-Dialog. */
     var stoppClaimableMove: Triple<Pile, Card, Pile>? = null
-        private set
+        internal set
 
     /** True, wenn Spieler 1 (Schwarz) im Einzelspieler-Modus vom Computergegner gespielt wird. */
     var vsAi: Boolean = false
@@ -138,7 +123,12 @@ class Game : Parcelable {
     // Parcel-Roundtrip einzeln prüfen können (Issue #20)
     internal val moveHistory = mutableListOf<MoveHistory>()
 
-    init { newGame() }
+    // Ruft newGame() auf, außer der Zustand wird ohnehin sofort per
+    // deserialize() gefüllt (Zustandsklon für die KI, siehe emptyState()).
+    init { if (!skipNewGame) newGame() }
+
+    /** Standard-Konstruktor: neues, gemischtes Spiel (bisheriges Verhalten). */
+    constructor() : this(skipNewGame = false)
 
     fun newGame() {
         allPiles.forEach { it.cards.clear() }
@@ -180,41 +170,11 @@ class Game : Parcelable {
         else -> if (kotlin.random.Random.nextBoolean()) 1 else 0
     }
 
-    fun isSource(pile: Pile): Boolean {
-        if (winner != null || pile.top?.faceUp != true) return false
-        return when (pile.type) {
-            PileType.TABLEAU -> true
-            PileType.HAND, PileType.RESERVE -> pile.owner == currentPlayer
-            else -> false
-        }
-    }
-
     fun canMove(from: Pile, to: Pile): Boolean =
         baseCanMove(from, to) && rules.allowsMove(this, from, to)
-
-    /** Zug-Validierung nach den Basis-Spielregeln (ohne Hausregeln). */
-    internal fun baseCanMove(from: Pile, to: Pile): Boolean {
-        if (from === to || !isSource(from)) return false
-        val card = from.top ?: return false
-        val target = to.top
-        return when (to.type) {
-            PileType.FOUNDATION ->
-                if (target == null) card.rank == 1
-                else card.suit == target.suit && card.rank == target.rank + 1
-            PileType.TABLEAU ->
-                target == null ||
-                    (card.suit.isRed != target.suit.isRed && card.rank == target.rank - 1)
-            PileType.WASTE ->
-                if (to.owner == currentPlayer) from.type == PileType.HAND
-                else fitsOpponent(card, target)
-            PileType.RESERVE -> to.owner != currentPlayer && fitsOpponent(card, target)
-            PileType.HAND -> false
-        }
-    }
-
-    private fun fitsOpponent(card: Card, target: Card?) =
-        target != null && target.faceUp && card.suit == target.suit &&
-            abs(card.rank - target.rank) == 1
+    // isSource()/baseCanMove() (Basis-Regel-Validierung) und
+    // mustPlayHandCard() sind als Erweiterungen nach GameRules.kt
+    // ausgelagert; die Aufrufe hier und in Views/Tests bleiben gleich.
 
     /**
      * Kartenfolgen verschieben (Hausregel): Prüft, ob die Karten ab [startIndex]
@@ -274,6 +234,9 @@ class Game : Parcelable {
     }
 
     // ========== Zugpriorisierung: Dreizehner → Ass-Stapel → Tableau → Waste ==========
+    // Heuristiken (Priorisierung, bester Zug, Stopp-Grundlage) sind als
+    // MovePrioritizer nach AiPlayer.kt ausgelagert; Game behält die
+    // öffentliche API als dünne Delegaten (Views, Unit-Tests).
 
     /**
      * Bestimmt die Priorität eines möglichen Zugs des aktuellen Spielers.
@@ -281,55 +244,28 @@ class Game : Parcelable {
      *
      * @return Priorität des Zugs oder null, wenn der Zug aktuell nicht zulässig ist.
      */
-    fun movePriority(from: Pile, to: Pile): MovePriority? {
-        if (!canMove(from, to)) return null
-        val card = from.top ?: return null
-        return when {
-            card.rank == 13 -> MovePriority.DREIZEHNER
-            to.type == PileType.FOUNDATION -> MovePriority.ASS_STAPEL
-            to.type == PileType.TABLEAU -> MovePriority.TABLEAU
-            else -> MovePriority.WASTE
-        }
-    }
+    fun movePriority(from: Pile, to: Pile): MovePriority? =
+        MovePrioritizer.movePriority(this, from, to)
 
     /**
      * Alle aktuell gültigen Züge des aktuellen Spielers, nach Priorität
      * sortiert (Dreizehner → Ass-Stapel → Tableau → Waste).
      */
-    fun prioritizedMoves(): List<Pair<Pile, Pile>> {
-        val moves = mutableListOf<Pair<Pile, Pile>>()
-        for (from in allPiles) {
-            if (!isSource(from)) continue
-            for (to in allPiles) {
-                if (to !== from && movePriority(from, to) != null) moves.add(from to to)
-            }
-        }
-        return moves.sortedBy { movePriority(it.first, it.second)!!.order }
-    }
+    fun prioritizedMoves(): List<Pair<Pile, Pile>> = MovePrioritizer.prioritizedMoves(this)
 
     /**
      * Der aktuell gültige Zug des aktuellen Spielers mit der höchsten
      * Priorität, oder null, wenn kein Zug möglich ist.
      */
-    fun bestMove(): Pair<Pile, Pile>? = prioritizedMoves().firstOrNull()
+    fun bestMove(): Pair<Pile, Pile>? = MovePrioritizer.bestMove(this)
 
     /**
      * Prüft, ob der aktuelle Spieler neben dem Kandidatenzug (from → to)
      * einen gültigen Zug mit höherer Priorität hat.
      * Grundlage für die "Stopp!"-Regel und Zug-Hinweise.
      */
-    fun hasHigherPriorityMove(from: Pile, to: Pile): Boolean {
-        val candidate = movePriority(from, to) ?: return false
-        for (source in allPiles) {
-            if (!isSource(source)) continue
-            for (target in allPiles) {
-                if (target === source) continue
-                val priority = movePriority(source, target) ?: continue
-                if (priority.order < candidate.order) return true
-            }
-        }
-        return false
-    }
+    fun hasHigherPriorityMove(from: Pile, to: Pile): Boolean =
+        MovePrioritizer.hasHigherPriorityMove(this, from, to)
 
     fun move(from: Pile, to: Pile): Boolean {
         if (!canMove(from, to)) return false
@@ -347,7 +283,7 @@ class Game : Parcelable {
         // Stopp-Anspruch wegen eines erst dadurch freigeschalteten Pflichtzugs
         // (z. B. ♦2 erst nach ♦A) erzeugen – dieser Zug war dann korrekt.
         val preTableauMove = if (rules.stoppRuleEnabled) findFoundationMoveFrom(currentPlayer, PileType.TABLEAU) else null
-        val preReserveMove = if (rules.stoppRuleEnabled) findFoundationMoveFrom(currentPlayer, PileType.RESERVE) else null
+        val preOwnMove = if (rules.stoppRuleEnabled) findOwnPileFoundationMove(currentPlayer) else null
 
         to.cards.add(from.cards.removeAt(from.cards.lastIndex))
         if (from.type == PileType.RESERVE) from.top?.faceUp = true
@@ -371,7 +307,7 @@ class Game : Parcelable {
         // Stopp-Anspruch direkt nach dem Ablegen prüfen (nicht erst beim Zugwechsel):
         // Hat der ziehende Spieler danach noch einen Pflichtzug (Ass-Stapel) von
         // Tableau oder eigenem Stapel, darf der Gegner sofort "Stopp!" rufen.
-        val stoppMove = computeStoppClaimableFor(from, to, preTableauMove, preReserveMove)
+        val stoppMove = computeStoppClaimableFor(from, to, preTableauMove, preOwnMove)
         stoppClaimableFor = if (stoppMove != null) currentPlayer else null
         stoppClaimableMove = stoppMove
         if (endsTurn) {
@@ -619,23 +555,28 @@ class Game : Parcelable {
     }
 
     /**
-     * Prüft, ob der Spieler [player] einen Pflichtzug hat: Eine seiner offenen
-     * Karten (Tableau oder Dreizehner-Stapel) könnte auf einen Ass-Stapel
-     * gelegt werden. Solche Züge sind Pflicht; bleibt einer nach dem Ablegen
-     * möglich, darf der Gegner "Stopp!" rufen.
+     * Prüft, ob der Spieler [player] einen Pflichtzug hat (Ass-Stapel), in zwei
+     * Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer Pflicht, Vorrang vor
+     * allem); P2 = beliebiger eigener Stapel (Dreizehner/Waste/Hand) →
+     * Ass-Stapel, Pflicht nur wenn P1 nicht möglich. Bleibt ein Pflichtzug
+     * nach dem Ablegen möglich, darf der Gegner "Stopp!" rufen.
      */
     fun hasFoundationMove(player: Int): Boolean = findFoundationMove(player) != null
 
     fun hasFoundationMoveFrom(player: Int, sourceType: PileType): Boolean =
         findFoundationMoveFrom(player, sourceType) != null
 
-    /** Erster möglicher Pflichtzug (Ass-Stapel) von Tableau oder Dreizehner-Stapel des Spielers [player]. */
+    /**
+     * Erster möglicher Pflichtzug (Ass-Stapel) des Spielers [player] in zwei
+     * Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer Pflicht und Vorrang
+     * vor allem), sonst P2 = eigener Stapel (Dreizehner/Waste/Hand) → Ass-Stapel.
+     */
     private fun findFoundationMove(player: Int): Triple<Pile, Card, Pile>? =
-        findFoundationMoveFrom(player, PileType.TABLEAU) ?: findFoundationMoveFrom(player, PileType.RESERVE)
+        findFoundationMoveFrom(player, PileType.TABLEAU) ?: findOwnPileFoundationMove(player)
 
     /**
      * Sucht einen möglichen Pflichtzug (Ass-Stapel) von einer Quelle des Typs [sourceType]
-     * (Tableau oder eigener Dreizehner-Stapel) des Spielers [player].
+     * des Spielers [player].
      */
     private fun findFoundationMoveFrom(player: Int, sourceType: PileType): Triple<Pile, Card, Pile>? {
         val originalPlayer = currentPlayer
@@ -656,31 +597,79 @@ class Game : Parcelable {
     }
 
     /**
+     * Sucht einen möglichen Pflichtzug der Stufe P2 (Ass-Stapel) von einem
+     * eigenen Stapel (Dreizehner, Waste oder Hand) des Spielers [player].
+     * P2 ist nur Pflicht, wenn kein Tableau-Pflichtzug (P1) möglich ist –
+     * von welchem eigenen Stapel die Karte dabei kommt, ist egal.
+     *
+     * Waste-Handhabung der Hausregel wasteCardsPlayable: Mit aktivem Flag ist
+     * der eigene Waste in isSource() eine gültige Quelle und wird wie die
+     * übrigen Stapel über canMove() geprüft. Mit deaktiviertem Flag bleibt der
+     * Waste als normale Zug-Quelle gesperrt – die Pflichtzug-Prüfung erfolgt
+     * hier direkt nach der Foundation-Regel (Ass auf leeren Stapel, sonst
+     * gleiche Farbe und Rang genau eins höher).
+     */
+    private fun findOwnPileFoundationMove(player: Int): Triple<Pile, Card, Pile>? {
+        val originalPlayer = currentPlayer
+        return try {
+            currentPlayer = player
+            for (from in listOf(reserves[player], wastes[player], hands[player])) {
+                val card = from.top ?: continue
+                if (card.owner != player) continue
+                if (from.type == PileType.WASTE && !rules.wasteCardsPlayable) {
+                    // Hausregel aus: Waste ist in isSource() keine gültige
+                    // Quelle – Foundation-Regel direkt prüfen.
+                    if (!card.faceUp || winner != null) continue
+                    for (to in foundations) {
+                        val target = to.top
+                        val fits = if (target == null) {
+                            card.rank == 1
+                        } else {
+                            card.suit == target.suit && card.rank == target.rank + 1
+                        }
+                        if (fits) return Triple(from, card, to)
+                    }
+                } else if (isSource(from)) {
+                    for (to in foundations) {
+                        if (canMove(from, to)) return Triple(from, card, to)
+                    }
+                }
+            }
+            null
+        } finally {
+            currentPlayer = originalPlayer
+        }
+    }
+
+    /**
      * Stopp-Anspruch direkt nach einem Ablegen von [from] nach [to] – als konkreter
      * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!").
      * Maßstab sind ausschließlich die VOR dem Zug erfassten Pflichtzüge
-     * ([preTableauMove]/[preReserveMove]): Nur die schon offene oberste Karte war
+     * ([preTableauMove]/[preOwnMove]): Nur die schon offene oberste Karte war
      * spielbar – ein erst durch den Zug aufgedeckter Pflichtzug (z. B. die Karte
      * unter der vom Dreizehner-Stapel genommenen Karte oder ♦2 erst nach ♦A)
      * kann nicht übersehen worden sein.
-     * - Tableau → Ass-Stapel ist der Pflichtzug selbst: kein Anspruch.
-     * - Stapel (Reserve) → Ass-Stapel: Der Stapel-Pflichtzug wurde gerade ausgeführt;
-     *   nur ein bereits möglicher Tableau-Pflichtzug bleibt anrechenbar.
-     * - Jeder andere Zug: Anspruch nur, wenn schon VOR dem Zug ein Tableau- oder
-     *   Stapel-Pflichtzug möglich war.
+     * Pflichtzüge in zwei Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer
+     * Pflicht und Vorrang vor allem); P2 = beliebiger eigener Stapel
+     * (Dreizehner/Waste/Hand) → Ass-Stapel, Pflicht nur wenn P1 nicht möglich.
+     * - Tableau → Ass-Stapel ist der Pflichtzug P1 selbst: kein Anspruch.
+     * - Eigener Stapel → Ass-Stapel: Der Pflichtzug P2 wurde gerade erfüllt
+     *   (egal von welchem eigenen Stapel die Karte kam); nur ein bereits
+     *   möglicher Tableau-Pflichtzug (P1) bleibt anrechenbar.
+     * - Jeder andere Zug: Anspruch nur, wenn schon VOR dem Zug ein Tableau-
+     *   (P1) oder Stapel-Pflichtzug (P2) möglich war.
      */
     private fun computeStoppClaimableFor(
         from: Pile,
         to: Pile,
         preTableauMove: Triple<Pile, Card, Pile>?,
-        preReserveMove: Triple<Pile, Card, Pile>?
+        preOwnMove: Triple<Pile, Card, Pile>?
     ): Triple<Pile, Card, Pile>? {
         if (!rules.stoppRuleEnabled || winner != null) return null
         return when {
             to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU -> null
-            to.type == PileType.FOUNDATION && from.type == PileType.RESERVE -> preTableauMove
-            to.type == PileType.FOUNDATION -> preTableauMove ?: preReserveMove
-            else -> preTableauMove ?: preReserveMove
+            to.type == PileType.FOUNDATION -> preTableauMove
+            else -> preTableauMove ?: preOwnMove
         }
     }
 
@@ -769,99 +758,11 @@ class Game : Parcelable {
     /**
      * Macht den letzten Eintrag der Zug-Historie rückgängig (auch den
      * spielentscheidenden Zug; seit Issue #14 auch tapHand-Aktionen wie
-     * Aufdecken, Ablage-Wenden und Passen).
+     * Aufdecken, Ablage-Wenden und Passen). Die Mechanik liegt in
+     * MoveHistory.kt (undoLastMove).
      * @return true, wenn der Zug erfolgreich rückgängig gemacht wurde
      */
-    fun undo(): Boolean {
-        if (moveHistory.isEmpty()) return false
-
-        val lastMove = moveHistory.removeAt(moveHistory.lastIndex)
-
-        // Sicherheitsprüfung: Die Karte(n) muss/müssen noch auf dem Ziel-Stapel
-        // liegen. Passen verschiebt keine Karten; beim Aufdecken/Wenden muss
-        // die betroffene Karte noch oben auf der Hand liegen.
-        val stillOnTarget = when (lastMove.kind) {
-            MoveKind.PASS -> true
-            MoveKind.REVEAL_HAND ->
-                lastMove.to.cards.lastOrNull() === lastMove.card
-            MoveKind.WASTE_TO_HAND ->
-                // Die gewendeten Karten liegen unverändert unten auf der Hand;
-                // die alte Waste-Top-Karte ist die erste davon (die Hand wird
-                // ja umgekehrt befüllt).
-                lastMove.to.cards.size >= lastMove.cardCount &&
-                    lastMove.to.cards.getOrNull(lastMove.to.cards.size - lastMove.cardCount) === lastMove.card
-            else -> if (lastMove.cardCount > 1) {
-                lastMove.to.cards.size >= lastMove.cardCount
-            } else {
-                lastMove.to.cards.lastOrNull() === lastMove.card
-            }
-        }
-        if (!stillOnTarget) {
-            // Zustand hat sich unerwartet geändert (z. B. Restore): Zug nicht zurücknehmen
-            moveHistory.add(lastMove)
-            return false
-        }
-
-        // Setze den Spielzustand auf den Stand vor dem Zug zurück.
-        // Vor einem aufgezeichneten Zug war das Spiel nie beendet, deshalb
-        // werden Gewinner/Unentschieden hier zurückgesetzt.
-        currentPlayer = lastMove.previousCurrentPlayer
-        winner = null
-        isDraw = false
-        endedAtMs = 0L
-        if (lastMove.kind == MoveKind.MOVE) {
-            // move() zeichnet den Stopp-Stand vor dem Zug auf
-            stoppClaimableFor = lastMove.previousStoppClaimableFor
-            stoppClaimableMove = null
-            stoppHint = lastMove.previousStoppHint
-        } else {
-            // tapHand-Aktionen verändern den Stopp-Status nicht – der Stand
-            // vor der Aktion wird wiederhergestellt
-            stoppClaimableFor = lastMove.previousStoppClaimableFor
-            stoppHint = lastMove.previousStoppHint
-        }
-
-        when (lastMove.kind) {
-            MoveKind.PASS -> return true
-            MoveKind.REVEAL_HAND -> {
-                // Aufgedeckte Handkarte wieder zudecken
-                lastMove.card?.faceUp = lastMove.fromWasFaceUp ?: false
-                return true
-            }
-            MoveKind.WASTE_TO_HAND -> {
-                // Gewendete Karten zurück auf die Ablage legen: umgekehrte
-                // Hand-Reihenfolge = ursprüngliche Ablage-Reihenfolge, Karten
-                // wieder offen
-                val fromIndex = lastMove.to.cards.size - lastMove.cardCount
-                val moved = lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).toList()
-                lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).clear()
-                lastMove.from.cards.addAll(moved.asReversed())
-                moved.forEach { it.faceUp = true }
-                return true
-            }
-            MoveKind.MOVE -> { /* normale Kartenbewegung: unten weiter */ }
-        }
-
-        if (lastMove.cardCount > 1 && lastMove.insertIndex >= 0) {
-            // Kartenfolgen-Zug: gesamte Folge zurückverschieben
-            val fromIndex = lastMove.to.cards.size - lastMove.cardCount
-            val moved = lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).toList()
-            lastMove.to.cards.subList(fromIndex, lastMove.to.cards.size).clear()
-            lastMove.from.cards.addAll(lastMove.insertIndex, moved)
-            return true
-        }
-
-        // Entferne die Karte aus dem Ziel-Stapel und lege sie zurück auf den Quell-Stapel
-        lastMove.from.cards.add(lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex))
-
-        // Stelle den Face-Up-Status der freigelegten Reserve-Karte wieder her
-        if (lastMove.from.type == PileType.RESERVE && lastMove.fromWasFaceUp != null) {
-            lastMove.from.cards.getOrNull(lastMove.from.cards.lastIndex - 1)
-                ?.faceUp = lastMove.fromWasFaceUp
-        }
-
-        return true
-    }
+    fun undo(): Boolean = undoLastMove()
 
     /**
      * Gibt zurück, ob ein Rückgängig möglich ist.
@@ -903,28 +804,6 @@ class Game : Parcelable {
         winner = null
         isDraw = false
         endedAtMs = 0L
-    }
-
-    /**
-     * Prüft, ob die aufgedeckte Handkarte des aktuellen Spielers sofort
-     * gespielt werden muss.
-     *
-     * Regel (Streitpatience/Crapette): Eine durch tapHand() aufgedeckte
-     * Handkarte muss sofort gespielt werden, wenn sie einen gültigen Zug
-     * auf ein echtes Ziel hat. Die Ablage auf den eigenen Waste zählt nicht
-     * als "spielen" – sie ist nur zulässig, wenn die Karte nirgendwo sonst
-     * spielbar ist (und beendet dann den Zug).
-     *
-     * @return true, wenn die offene Handkarte einen Pflichtzug (echten Zug) hat
-     */
-    fun mustPlayHandCard(): Boolean {
-        val hand = hands[currentPlayer]
-        if (hand.top?.faceUp != true) return false
-        // Eigener Waste zählt nicht als Ziel – sonst wäre das Ergebnis immer
-        // true, sobald eine Handkarte offen liegt.
-        return allPiles.any {
-            it !== hand && it !== wastes[currentPlayer] && baseCanMove(hand, it)
-        }
     }
 
     /**
@@ -1058,27 +937,12 @@ class Game : Parcelable {
         dest.writeInt(if (rules.movePriorityEnforced) 1 else 0)
         dest.writeInt(rules.handCardRule.ordinal)
         dest.writeInt(if (rules.sequenceMovesEnabled) 1 else 0)
+        dest.writeInt(if (rules.wasteCardsPlayable) 1 else 0)
         // Stapel in fester Reihenfolge von allPiles (Hände, Wastes, Reserven, Tableau, Fundamente)
         dest.writeTypedList(allPiles)
         // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
-        dest.writeInt(moveHistory.size)
-        for (m in moveHistory) {
-            dest.writeInt(allPiles.indexOf(m.from))
-            dest.writeInt(allPiles.indexOf(m.to))
-            dest.writeTypedObject(m.card, flags)
-            // kind direkt nach card: Die Schreibreihenfolge muss exakt der
-            // Lese-Reihenfolge in readFromParcel() entsprechen (Issue #20)
-            dest.writeInt(m.kind.ordinal)
-            dest.writeInt(m.previousFromSize)
-            dest.writeInt(m.previousToSize)
-            dest.writeInt(when (m.fromWasFaceUp) { null -> -1; false -> 0; true -> 1 })
-            dest.writeInt(m.previousCurrentPlayer)
-            dest.writeInt(if (m.wasEndsTurn) 1 else 0)
-            dest.writeInt(m.cardCount)
-            dest.writeInt(m.insertIndex)
-            dest.writeInt(m.previousStoppClaimableFor ?: -1)
-            dest.writeInt(if (m.previousStoppHint) 1 else 0)
-        }
+        // (Schreiben/Lesen in MoveHistory.kt)
+        writeMoveHistory(dest, moveHistory, allPiles, flags)
     }
 
     override fun describeContents() = 0
@@ -1104,7 +968,8 @@ class Game : Parcelable {
             movePriorityEnforced = src.readInt() == 1,
             handCardRule = HandCardRuleOption.values().getOrNull(src.readInt())
                 ?: HandCardRuleOption.FREE,
-            sequenceMovesEnabled = src.readInt() == 1
+            sequenceMovesEnabled = src.readInt() == 1,
+            wasteCardsPlayable = src.readInt() == 1
         )
         val saved = ArrayList<Pile>()
         src.readTypedList(saved, Pile.CREATOR)
@@ -1116,29 +981,9 @@ class Game : Parcelable {
             pile.cards.addAll(saved[i].cards)
         }
         moveHistory.clear()
-        repeat(src.readInt()) {
-            val from = allPiles.getOrNull(src.readInt()) ?: return@repeat
-            val to = allPiles.getOrNull(src.readInt()) ?: return@repeat
-            val card = src.readTypedObject(Card.CREATOR)
-            val kind = MoveKind.values().getOrNull(src.readInt()) ?: MoveKind.MOVE
-            // Nur Passen (Issue #14) ist ein Eintrag ohne Karte
-            if (card == null && kind != MoveKind.PASS) return@repeat
-            moveHistory.add(MoveHistory(
-                from = from,
-                to = to,
-                card = card,
-                previousFromSize = src.readInt(),
-                previousToSize = src.readInt(),
-                fromWasFaceUp = src.readInt().let { v -> if (v < 0) null else v == 1 },
-                previousCurrentPlayer = src.readInt(),
-                wasEndsTurn = src.readInt() == 1,
-                cardCount = src.readInt(),
-                insertIndex = src.readInt(),
-                kind = kind,
-                previousStoppClaimableFor = src.readInt().takeIf { it >= 0 },
-                previousStoppHint = src.readInt() == 1
-            ))
-        }
+        // Zug-Historie über Stapel-Indizes wiederherstellen (MoveHistory.kt),
+        // sodass Rückgängig auch nach dem Wiederherstellen funktioniert.
+        moveHistory.addAll(readMoveHistory(src, allPiles))
     }
 
     /**
@@ -1168,14 +1013,18 @@ class Game : Parcelable {
             pile.cards.addAll(other.allPiles[i].cards)
         }
         moveHistory.clear()
-        for (m in other.moveHistory) {
-            val from = allPiles.getOrNull(other.allPiles.indexOf(m.from)) ?: continue
-            val to = allPiles.getOrNull(other.allPiles.indexOf(m.to)) ?: continue
-            moveHistory.add(m.copy(from = from, to = to))
-        }
+        moveHistory.addAll(remapMoveHistory(other.moveHistory, other.allPiles, allPiles))
     }
 
     companion object {
+        /**
+         * Leeres Spiel-Objekt OHNE newGame()-Initialisierung (Issue #31):
+         * Für Zustandsklone, die sofort per deserialize() aus serialize()
+         * gefüllt werden – ohne die Debug-Log zu leeren und ohne nutzlos
+         * Kartenstapel zu mischen. Das serialize()-Format bleibt unangetastet.
+         */
+        internal fun emptyState(): Game = Game(skipNewGame = true)
+
         @JvmField
         val CREATOR: Parcelable.Creator<Game> = object : Parcelable.Creator<Game> {
             override fun createFromParcel(src: Parcel): Game {
