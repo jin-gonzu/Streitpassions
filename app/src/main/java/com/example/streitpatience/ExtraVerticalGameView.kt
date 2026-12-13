@@ -78,14 +78,9 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
 
     override fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
         // Untere Interaktionszeile (Issue #29b): einziger Button „Klopfen“
-        // („Stopp!“-Ruf, Issue #23) – nur sichtbar, solange der lokale Spieler
-        // den offenen Stopp-Anspruch als Gegner des Säumigen einlösen darf
-        // (auch mitten im Zug des Säumigen); sonst keine Touch-Fläche.
-        if (isStoppClaimable() && stoppClaimAllowed()) {
-            drawKnockPill(canvas, rect, u)
-        } else {
-            knockRect.setEmpty()
-        }
+        // („Stopp!“-Ruf, Issue #23) – immer sichtbar; desaturiert, solange der
+        // lokale Spieler keinen offenen Stopp-Anspruch einlösen darf.
+        drawKnockPill(canvas, rect, u, isStoppClaimable() && stoppClaimAllowed())
     }
 
     // ========== Layout-Geometrie ==========

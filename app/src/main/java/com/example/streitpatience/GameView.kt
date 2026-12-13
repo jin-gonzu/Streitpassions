@@ -85,10 +85,6 @@ class GameView(context: Context) : View(context) {
     private var dropStartW = 0f
     private var dropStartH = 0f
 
-    /** Debug-only: Button, um einen KI-Schritt rückgängig zu machen
-     *  (knapp über der unteren Interaktionszeile, rechts). */
-    private val kiUndoBtn = RectF()
-    private var downOnKiUndo = false
 
     /** Zeitpunkt (elapsedRealtime), an dem der zweite Finger aufgesetzt wurde. */
     private var twoFingerTapTime = 0L
@@ -302,11 +298,6 @@ class GameView(context: Context) : View(context) {
         val actionsH = ACTIONS_H * (h / REF_H)
         actionsRect.set(0f, h - actionsH, w.toFloat(), h.toFloat())
         relayout(w, (h - boardTop - actionsH).toInt())
-        // Debug: KI-Zurück-Button unten rechts, knapp über der Interaktionszeile
-        kiUndoBtn.set(
-            w - cardW * 2.4f, actionsRect.top - cardW * 1.15f,
-            w - cardW * 0.2f, actionsRect.top - cardW * 0.25f
-        )
     }
 
     /** Berechnet alle Stapelpositionen über BoardLayout (ggf. an der Mittelachse gespiegelt);
@@ -506,7 +497,6 @@ class GameView(context: Context) : View(context) {
         // Schattierung, einziger Button „Klopfen“, solange ein Stopp-Anspruch
         // offen ist; sonst zeigt die Zeile die Statuszeile.
         drawActionsBar(canvas)
-        if (BuildConfig.DEBUG && game.vsAi) drawKiUndoButton(canvas)
         drawInspectOverlay(canvas)
         drawEndScreen(canvas)
     }
@@ -531,31 +521,15 @@ class GameView(context: Context) : View(context) {
         canvas.drawRect(actionsRect, paint)
         paint.shader = null
 
-        if (isStoppClaimable() && stoppClaimAllowed()) {
-            drawKnockButton(canvas)
-        } else {
-            knockRect.setEmpty()
-            val status = when {
-                game.winner != null -> context.getString(R.string.end_wins, name(game.winner!!))
-                // Nach claimStopp() ist currentPlayer der Rufende – der Hinweis nennt
-                // den Säumigen, der den Pflichtzug übersehen hat (Issue #27)
-                game.stoppHint -> "Stopp! ${name(game.stoppOffender ?: game.currentPlayer)} muss den Pflichtzug ausführen"
-                // Blockade-Ende (Issue #25): isDraw statt der teuren Live-Prüfung
-                // isBlocked() (alle Stapelpaare beider Spieler je Frame) – checkWinner()
-                // pflegt isDraw nach jedem Zug; ohne Gewinner und ohne isDraw kann
-                // keine Blockade bestehen.
-                game.isDraw -> context.getString(R.string.end_draw)
-                else -> "${name(game.currentPlayer)} ist am Zug"
-            }
-            drawText(canvas, status, actionsRect.centerX(),
-                actionsRect.centerY() + cardW * 0.14f, cardW * 0.4f, Color.WHITE)
-        }
+        // Klopfen-Pille immer sichtbar; desaturiert, solange kein Stopp-Anspruch
+        // offen ist (Zugstatus steht in der HUD-Leiste oben, Stopp-Hinweis als Dialog)
+        drawKnockButton(canvas, isStoppClaimable() && stoppClaimAllowed())
     }
 
     /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile: flacher
-     *  Pill-Stil der Extra-Vorlage (Füllung ORANGE mit 35 % Deckkraft,
-     *  ORANGE-Strich, weißer Text) – identisch in allen vier Layouts. */
-    private fun drawKnockButton(canvas: Canvas) {
+     *  Pill-Stil der Extra-Vorlage – identisch in allen vier Layouts. Immer
+     *  sichtbar; [enabled] steuert nur die Sättigung. */
+    private fun drawKnockButton(canvas: Canvas, enabled: Boolean) {
         val u = width / REF_W
         val knockH = actionsRect.height() * 0.6f
         knockRect.set(
@@ -564,16 +538,16 @@ class GameView(context: Context) : View(context) {
         )
         val knockR = 8f * u
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(90, 250, 80, 15) // ORANGE #FA500F wie Extra-Vorlage
+        paint.color = Color.argb(if (enabled) 90 else 35, 250, 80, 15) // ORANGE #FA500F wie Extra-Vorlage
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * u
-        paint.color = Color.rgb(250, 80, 15)
+        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 13f * u
-        paint.color = Color.WHITE
+        paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
             "Klopfen", knockRect.centerX(),
             knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
@@ -718,29 +692,6 @@ class GameView(context: Context) : View(context) {
         }
     }
 
-    /** Debug-only: KI-Zurück-Button – pausiert die KI und macht den letzten Zug rückgängig. */
-    private fun drawKiUndoButton(canvas: Canvas) {
-        val enabled = game.canUndo()
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(if (enabled) 60 else 25, 0, 0, 160)
-        canvas.drawRoundRect(kiUndoBtn, 10f, 10f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = if (enabled) Color.argb(200, 255, 255, 255)
-        else Color.argb(80, 255, 255, 255)
-        canvas.drawRoundRect(kiUndoBtn, 10f, 10f, paint)
-        drawText(canvas, "KI-Zurück", kiUndoBtn.centerX(),
-            kiUndoBtn.centerY() + cardW * 0.11f, cardW * 0.22f,
-            if (enabled) Color.WHITE else Color.argb(100, 255, 255, 255))
-    }
-
-    /** Debug: KI pausieren, einen Schritt zurücknehmen und die KI danach wieder anstoßen. */
-    private fun performKiUndo() {
-        removeCallbacks(aiRunnable)
-        if (game.canUndo() && game.undo()) onLocalAction?.invoke()
-        invalidate()
-        scheduleAiIfTurn()
-    }
 
     /** Rückgängig ist möglich, wenn Züge in der Historie liegen und Eingaben erlaubt sind. */
     private fun undoAvailable(): Boolean =
@@ -1015,10 +966,8 @@ class GameView(context: Context) : View(context) {
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack &&
                     inspectPile == null && settingsRect.contains(x, y)
-                downOnKiUndo = BuildConfig.DEBUG && game.vsAi && !gOver && !downOnBack &&
-                    !downOnSettings && inspectPile == null && kiUndoBtn.contains(x, y)
                 twoFingerTapTime = 0L
-                if (downOnBack || downOnSettings || downOnKiUndo) {
+                if (downOnBack || downOnSettings) {
                     // Aktion folgt bei ACTION_UP
                 } else {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
@@ -1095,9 +1044,6 @@ class GameView(context: Context) : View(context) {
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
                     // Tap auf das Settings-Zahnrad: Hausregeln öffnen
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
-                    // Tap auf den Debug-KI-Zurück-Button: KI pausieren, Schritt rückgängig
-                    downOnKiUndo && kiUndoBtn.contains(x, y) &&
-                        kiUndoBtn.contains(touchStart.x, touchStart.y) -> performKiUndo()
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
                     // Klopfen („Stopp!“-Ruf) in der unteren Interaktionszeile:

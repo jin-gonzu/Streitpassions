@@ -535,11 +535,8 @@ class ZonesGameView(context: Context) : View(context) {
         canvas.drawRect(rect, paint)
         paint.shader = null
 
-        if (isStoppClaimable() && stoppClaimAllowed()) {
-            drawKnockButton(canvas, rect, u)
-        } else {
-            knockRect.setEmpty()
-        }
+        // Klopfen-Pille immer sichtbar; desaturiert, solange kein Stopp-Anspruch offen
+        drawKnockButton(canvas, rect, u, isStoppClaimable() && stoppClaimAllowed())
     }
 
     // ========== „Stopp!“-Ruf (analog GameView) ==========
@@ -559,9 +556,9 @@ class ZonesGameView(context: Context) : View(context) {
         game?.stoppClaimAllowedFor(localPlayer) ?: false
 
     /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile: flacher
-     *  Pill-Stil der Extra-Vorlage (Füllung ORANGE mit 35 % Deckkraft,
-     *  ORANGE-Strich, weißer Text) – identisch in allen vier Layouts. */
-    private fun drawKnockButton(canvas: Canvas, rect: RectF, u: Float) {
+     *  Pill-Stil der Extra-Vorlage – identisch in allen vier Layouts. Immer
+     *  sichtbar; [enabled] steuert nur die Sättigung. */
+    private fun drawKnockButton(canvas: Canvas, rect: RectF, u: Float, enabled: Boolean) {
         val knockH = rect.height() * 0.6f
         knockRect.set(
             6f * u, rect.top + (rect.height() - knockH) / 2f,
@@ -569,16 +566,16 @@ class ZonesGameView(context: Context) : View(context) {
         )
         val knockR = 8f * u
         paint.style = Paint.Style.FILL
-        paint.color = withAlpha(ORANGE, 90)
+        paint.color = withAlpha(ORANGE, if (enabled) 90 else 35)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * u
-        paint.color = ORANGE
+        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 13f * u
-        paint.color = Color.WHITE
+        paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
             "Klopfen", knockRect.centerX(),
             knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint

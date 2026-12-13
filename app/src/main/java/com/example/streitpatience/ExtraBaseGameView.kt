@@ -915,11 +915,12 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
 
     /**
      * Klopfen-Pille der unteren Interaktionszeile (Issue #29b): volle Breite
-     * mit 6u Rand, flacher Pill-Stil der Extra-Vorlage (Füllung ORANGE mit
-     * 35 % Deckkraft, ORANGE-Strich, weißer Text) – in allen vier Layouts
+     * mit 6u Rand, flacher Pill-Stil der Extra-Vorlage – in allen vier Layouts
      * identisch (gleiche Höhe: 60 % der Zeilenhöhe, gleiche Form, gleicher Text).
+     * Immer sichtbar; [enabled] steuert nur die Sättigung (desaturiert, solange
+     * kein Stopp-Anspruch offen ist).
      */
-    protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float) {
+    protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float, enabled: Boolean) {
         val knockH = rect.height() * 0.6f
         knockRect.set(
             6f * u, rect.top + (rect.height() - knockH) / 2f,
@@ -927,16 +928,16 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         )
         val knockR = 8f * u
         paint.style = Paint.Style.FILL
-        paint.color = withAlpha(ORANGE, 90)
+        paint.color = withAlpha(ORANGE, if (enabled) 90 else 35)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f * u
-        paint.color = ORANGE
+        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 13f * u
-        paint.color = Color.WHITE
+        paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
             "Klopfen", knockRect.centerX(),
             knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
