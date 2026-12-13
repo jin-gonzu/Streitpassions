@@ -14,9 +14,6 @@
 
 
 
-- [ ] **#29: Konsistenz-Check aller Layouts: EXTRA (horizontal) als Referenz – einheitliche Symbole/Icons auf allen Screens**
-  Alle vier Layouts (GameView, ZonesGameView, ExtraGameView, ExtraVerticalGameView) gegen die EXTRA-Referenz prüfen, einheitlichen Icon-/Symbol-Satz festlegen und identisch umsetzen; idealerweise gemeinsam mit dem Basisklassen-Refactoring aus #27.
-  > Empfohlenes Modell: GLM 5.3 Hoch – Abwägung über vier Views plus einheitliche Umsetzung von Symbolen und Aktionsleisten ist ein Refactor über mehrere Dateien. Niedrig reichte nicht, weil Icons, Platzierungs-Logik und dokumentierte Ausnahmen pro Layout gegeneinander abgewogen werden müssen.
 
 - [ ] **#30: KI-Verbesserung: Gegner-Karten vom eigenen 13er-Stapel nicht auf leere Tableau-Felder ablegen**
   In `AiPlayer.scoreMove()` Reserve → Tableau auf 0 abwerten, wenn `card.owner != player` und die Karte auf ihrem Vorgänger aufsetzt (Gegner stapelt sonst zurück); Ausnahme bei echtem Folgeschaden aufrechnen. Tests in `AiPlayerTest` inkl. Gegenprobe. Datei: `AiPlayer.kt`.
@@ -47,6 +44,11 @@
   > Empfohlenes Modell: GLM 5.3 Niedrig – drei klar beschriebene Kleinpunkte an wenigen Dateien. Flash reichte nicht, weil Tiebreak-Logik und Retry-Abbruch testbar korrekt sein müssen; Punkt 3 setzt #17 und #31–#35 voraus und sollte erst danach umgesetzt werden.
 
 ## Erledigt
+
+- [x] **#29: Frontend polieren: Einheitliche Top-Leiste in allen Layouts (Vorlage: EXTRA-Senkrecht)**
+  Owner-Entscheid: obere Leiste aus ExtraBaseGameView.drawHud (Zurueck-Pfeil + Settings-Zahnrad links, Timer Mitte, Zugstatus rechts) in allen vier Layouts oben; alle uebrigen Buttons verschwinden (Ausnahme spielkritisch: Undo + Stopp/Klopfen bleiben). Debug-only KI-Undo bleibt.
+  > Empfohlenes Modell: GLM 5.3 Hoch - Abwaegung ueber vier Views plus einheitliche Umsetzung ist ein Refactor ueber mehrere Dateien.
+  Erledigt (Worker GLM 5.3 Hoch): GameView: drawHud 1:1 aus der Vorlage uebernommen (weisser Balken oben, Brett darunter via boardTop, Touch downOnBack/downOnSettings -> onBackClick/onSettingsClick, End-Screen inaktiv); entfernt: Settings-Button oben rechts + settingsButtonBottom(), Gegenuebersitzen/180-Grad-Button inkl. faceToFace-Zeichnung, Menue-Button in MainActivity samt updateMenuButtonVisibility. ZonesGameView hatte die Leiste bereits 1:1 (keine Aenderung); Extra-Views als Vorlage unangetastet. MainActivity: gameView.onBackClick/onSettingsClick verdrahtet - damit alle vier Views identische Leiste. Behalten: Stopp + Undo unten (GameView), Stopp/Klopfen + Undo-FAB (Zones/Extra), Statuszeile, debug-only KI-Undo. Checks: compileDebugKotlin + compileReleaseKotlin gruen, testDebugUnitTest 243 Tests, 0 Fehler. Offen: visuelle Geraete-Pruefung (Balken/Brett-Ueberlappung, Touchflaechen, End-Screen). Nichts committet.
 
 - [x] **#28: Kartenstil: Klassische Karten nur im Debug-Modus auswaehlbar - Release nur Modern**
   `BuildConfig.DEBUG`-Gating: Spinner in `SettingsActivity` im Release nur "Modern", `MainActivity.applyCardStyles()` im Release MODERN erzwingen; Default-Falle beachten (`GameView.cardStyle` defaultet auf CLASSIC). Dateien: `SettingsActivity.kt`, `MainActivity.kt`, `GameView.kt`.

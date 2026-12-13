@@ -55,7 +55,6 @@ class MainActivity : Activity() {
     // Startmenü & Punktestand
     private val scoreStore = ScoreStore()
     private lateinit var startMenu: LinearLayout
-    private lateinit var menuButton: Button
     private lateinit var nameRedInput: EditText
     private lateinit var nameBlackInput: EditText
     private lateinit var scoreSummary: TextView
@@ -112,6 +111,10 @@ class MainActivity : Activity() {
         }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
+        // HUD-Leiste des klassischen Layouts (Issue #29): Zurück-Pfeil öffnet das
+        // Startmenü, Settings-Zahnrad die Einstellungen (wie in Zones/Extra)
+        gameView.onBackClick = { showStartMenu() }
+        gameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
         // End-Screen (Issue #4): Punktestand-Zeilen und Menü-Rückkehr in beiden Layouts
         gameView.endScreenScores = ::endScreenScoreSummary
         gameView.onEndToMenu = { showStartMenu() }
@@ -192,14 +195,6 @@ class MainActivity : Activity() {
         layoutMode = LayoutSettings(this).load()
         applyCardStyles()
 
-        // MenuButton und Startmenü vorab initialisieren, da loadSavedGame() diese (via updateMenuButtonVisibility, vsAiToggle etc.) benötigt
-        menuButton = Button(this).apply {
-            text = getString(R.string.menu_button)
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.argb(140, 0, 0, 0))
-            setOnClickListener { showStartMenu() }
-        }
-
         val startMenuView = buildStartMenu()
 
         // Gespeicherten Spielstand wiederherstellen (falls eine Partie läuft)
@@ -237,14 +232,6 @@ class MainActivity : Activity() {
                 )
             )
             addView(
-                menuButton,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END
-                ).apply { setMargins(0, 16, 16, 0) }
-            )
-            addView(
                 startMenuView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -256,18 +243,6 @@ class MainActivity : Activity() {
 
         // Layout-Umschaltung: klassisch (GameView), Zonen (ZonesGameView) oder Extra (ExtraGameView)
         applyLayoutMode()
-
-        // Menü-Button direkt unter den Einstellungs-Button oben rechts platzieren,
-        // damit sich die beiden Buttons nicht überschneiden
-        root.viewTreeObserver.addOnGlobalLayoutListener {
-            val lp = menuButton.layoutParams as? FrameLayout.LayoutParams
-                ?: return@addOnGlobalLayoutListener
-            val top = (gameView.settingsButtonBottom() + 8 * resources.displayMetrics.density).toInt()
-            if (lp.topMargin != top) {
-                lp.topMargin = top
-                menuButton.layoutParams = lp
-            }
-        }
 
         // Startmenü zeigen; Partie beginnt erst nach "Spiel starten"
         // (ein wiederhergestellter Spielstand überspringt das Menü)
@@ -315,16 +290,6 @@ class MainActivity : Activity() {
         extraGameView.visibility = if (extra) View.VISIBLE else View.GONE
         extraVerticalGameView.visibility = if (extraVertical) View.VISIBLE else View.GONE
         gameView.visibility = if (zones || extra || extraVertical) View.GONE else View.VISIBLE
-        updateMenuButtonVisibility()
-    }
-
-    /** Menü-Button nur im klassischen Layout zeigen (im Zonen-/Extra-/Extra-Senkrecht-Layout: Zurück-Pfeil in der HUD). */
-    private fun updateMenuButtonVisibility() {
-        menuButton.visibility =
-            if (startMenu.visibility == View.VISIBLE ||
-                layoutMode == LayoutMode.ZONES || layoutMode == LayoutMode.EXTRA ||
-                layoutMode == LayoutMode.EXTRA_VERTICAL) View.GONE
-            else View.VISIBLE
     }
 
     // ========== Startmenü ==========
@@ -451,7 +416,6 @@ class MainActivity : Activity() {
         gameView.pauseAi()
         refreshMenuScores()
         startMenu.visibility = View.VISIBLE
-        updateMenuButtonVisibility()
     }
 
     private fun startGame() {
@@ -470,7 +434,6 @@ class MainActivity : Activity() {
         gameView.game.newGame()
         gameStarted = true
         startMenu.visibility = View.GONE
-        updateMenuButtonVisibility()
         // KI starten, falls sie den ersten Zug hat
         gameView.kickAi()
     }
@@ -609,7 +572,6 @@ class MainActivity : Activity() {
         }
         // Laufende Partie direkt wieder aufnehmen (ohne Startmenü)
         startMenu.visibility = View.GONE
-        updateMenuButtonVisibility()
         if (vsAiToggle.isChecked != g.vsAi) vsAiToggle.isChecked = g.vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
@@ -671,7 +633,6 @@ class MainActivity : Activity() {
             extraVerticalGameView.localPlayer = localPlayer
             startMenu.visibility = View.GONE
             gameStarted = true
-            updateMenuButtonVisibility()
             if (localPlayer == 0) {
                 // Host erzeugt das Spiel und sendet es an den Gast
                 gameView.game.newGame()
@@ -901,7 +862,6 @@ class MainActivity : Activity() {
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
         gameStarted = savedInstanceState.getBoolean(KEY_GAME_STARTED, false)
         startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
-        updateMenuButtonVisibility()
         @Suppress("DEPRECATION")
         val saved = savedInstanceState.getParcelable<Game>(KEY_GAME_STATE) ?: return
         try {

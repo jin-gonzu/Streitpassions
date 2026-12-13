@@ -5,7 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.graphics.*
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -36,6 +35,25 @@ class GameView(context: Context) : View(context) {
     private val positions = HashMap<Pile, PointF>()
     private val stoppRect = RectF()
 
+    /** HUD-Leiste oben (Issue #29, 1:1 aus ExtraBaseGameView): Zurück-Pfeil,
+     *  Settings-Zahnrad, Timer, Zugstatus – Callbacks wie in Zones/Extra. */
+    var onBackClick: (() -> Unit)? = null
+    var onSettingsClick: (() -> Unit)? = null
+    private val backRect = RectF()
+    private val settingsRect = RectF()
+    private var downOnBack = false
+    private var downOnSettings = false
+
+    /** Startzeitpunkt für die Timer-Anzeige der HUD-Leiste. */
+    private var timerStartMs = 0L
+
+    /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war
+     *  (Reset bei newGame, wie ZonesGameView). */
+    private var lastGameStartMs = 0L
+
+    /** Oberkante des Spielfelds = Unterkante der HUD-Leiste (+ Lücke). */
+    private var boardTop = 0f
+
     private val highlightColor = context.getColor(R.color.highlight_valid)
 
     private var dragFrom: Pile? = null
@@ -59,15 +77,6 @@ class GameView(context: Context) : View(context) {
     /** Kartengröße bei Start der Drop-Animation (vergrößert -> normal, Issue #1). */
     private var dropStartW = 0f
     private var dropStartH = 0f
-
-    /** Gegenübersitzen: obere Spielhälfte wird um 180° gedreht gezeichnet. */
-    private var faceToFace = false
-    private val flipBtn = RectF()
-    private var downOnButton = false
-
-    /** Einstellungen-Button (Hausregeln) in der oberen rechten Ecke. */
-    private val settingsBtn = RectF()
-    private var downOnSettings = false
 
     /** Rückgängig-Button in der unteren rechten Ecke. */
     private val undoBtn = RectF()
@@ -123,6 +132,14 @@ class GameView(context: Context) : View(context) {
         /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         private const val DROP_OVERLAP_FRACTION = 0.2f
+
+        // HUD-Leiste oben (Issue #29): identische Maße wie in der Vorlage
+        // ExtraBaseGameView – Referenz 320 x 448, Höhe 38 (+ 4 Lücke darunter)
+        private const val REF_W = 320f
+        private const val REF_H = 448f
+        private const val HUD_H = 38f
+        private const val GAP_AFTER_HUD = 4f
+        private val INK = Color.parseColor("#171717")
     }
 
     /** Feuert nach jeder lokalen Aktion, die den Spielzustand geändert hat. */
@@ -263,29 +280,21 @@ class GameView(context: Context) : View(context) {
         dragFrom = null
         dragCount = 1
         positions.clear()
-        relayout(w, h)
+        // HUD-Leiste oben (Issue #29): Das Spielfeld beginnt unterhalb der Leiste
+        // (Höhe wie in der Vorlage ExtraBaseGameView: 38 von 448 Referenz-Einheiten)
+        boardTop = (HUD_H + GAP_AFTER_HUD) * (h / REF_H)
+        relayout(w, h - boardTop.toInt())
         // "Stopp!"-Button für den Gegner, unten links neben der Statuszeile
         stoppRect.set(cardW * 0.2f, h - cardW * 1.25f, cardW * 2.4f, h - cardW * 0.35f)
 
-        // Umschalt-Button "Gegenübersitzen" in der oberen linken Ecke;
-        // links daneben liegt nichts (Reserve-Stapel erst bei Spalte 0,6)
-        val flipMargin = cardW * 0.1f
-        flipBtn.set(flipMargin, flipMargin, flipMargin + cardW, flipMargin + cardW)
-        // Einstellungen-Button (Hausregeln) in der oberen rechten Ecke
-        settingsBtn.set(
-            w - flipMargin - cardW * 2.4f, flipMargin,
-            w - flipMargin, flipMargin + cardW * 0.7f
-        )
         // Rückgängig-Button in der unteren rechten Ecke (Spiegel des Stopp-Buttons)
         undoBtn.set(w - cardW * 2.4f, h - cardW * 1.25f, w - cardW * 0.2f, h - cardW * 0.35f)
         // Debug: KI-Zurück-Button links neben dem Rückgängig-Button
         kiUndoBtn.set(w - cardW * 4.8f, h - cardW * 1.25f, w - cardW * 2.6f, h - cardW * 0.35f)
     }
 
-    /** Unterkante des Einstellungs-Buttons oben rechts; MainActivity platziert seinen Menü-Button darunter. */
-    fun settingsButtonBottom(): Float = settingsBtn.bottom
-
-    /** Berechnet alle Stapelpositionen über BoardLayout (ggf. an der Mittelachse gespiegelt). */
+    /** Berechnet alle Stapelpositionen über BoardLayout (ggf. an der Mittelachse gespiegelt);
+     *  die Y-Positionen beginnen unterhalb der HUD-Leiste ([boardTop]). */
     private fun relayout(w: Int, h: Int) {
         val layout = BoardLayout(w.toFloat(), h.toFloat())
         boardLayout = layout
@@ -297,14 +306,9 @@ class GameView(context: Context) : View(context) {
         if (mirrorLayout()) {
             for (p in positions.values) p.x = w - p.x - cardW
         }
+        // HUD-Leiste oben: Spielfeld unterhalb der Leiste beginnen lassen
+        for (p in positions.values) p.y += boardTop
     }
-
-    /**
-     * Wahr, wenn ein Stapel an dieser Position zur Schwarz-Seite gehört:
-     * obere Hälfte des Hochformats.
-     */
-    private fun isTopHalf(pos: PointF): Boolean =
-        pos.y + cardH / 2f < height / 2f
 
     /** Horizontaler Versatz der Karten in den seitlichen Reihen. */
     private fun step(pile: Pile, count: Int): Float {
@@ -405,12 +409,20 @@ class GameView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.rgb(24, 92, 60))
 
+        // HUD-Leiste oben (Issue #29): identisch zur Vorlage ExtraBaseGameView
+        drawHud(canvas)
+
         // Zone des Spielers am Zug dezent hervorheben
         if (!game.isGameOver()) {
             boardLayout?.let { layout ->
                 paint.style = Paint.Style.FILL
                 paint.color = Color.argb(28, 255, 255, 255)
-                canvas.drawRoundRect(layout.zoneRect(game.currentPlayer), 12f, 12f, paint)
+                // Spielfeld beginnt unterhalb der HUD-Leiste (boardTop)
+                val zr = layout.zoneRect(game.currentPlayer)
+                canvas.drawRoundRect(
+                    RectF(zr.left, zr.top + boardTop, zr.right, zr.bottom + boardTop),
+                    12f, 12f, paint
+                )
             }
         }
 
@@ -418,7 +430,7 @@ class GameView(context: Context) : View(context) {
             val pos = positions.getValue(pile)
             drawSlot(canvas, pile, pos)
         }
-        
+
         // Visuelle Trennung: schwarze Linien zwischen mittlerer Gruppe und seitlichen Stapeln
         drawSeparationLines(canvas)
 
@@ -428,25 +440,18 @@ class GameView(context: Context) : View(context) {
                 (if (pile === dragFrom) dragCount else 0) -
                 (if (pile === snapPile) 1 else 0)
             if (count <= 0) continue
-            // Gegenübersitzen: obere Spielhälfte um 180° gedreht zeichnen
-            val flip = faceToFace && isTopHalf(pos)
             if (pile.type == PileType.TABLEAU) {
                 val s = step(pile, pile.cards.size)
                 for (i in 0 until count) {
-                    // alignRight invertieren: der sichtbare Kartenrand bleibt lesbar
+                    // alignRight: der sichtbare Kartenrand bleibt lesbar
                     drawCard(canvas, pile.cards[i], pos.x + i * s, pos.y,
-                        alignRight = (s < 0) != flip, upsideDown = flip)
+                        alignRight = s < 0)
                 }
             } else {
-                drawCard(canvas, pile.cards[count - 1], pos.x, pos.y, upsideDown = flip)
+                drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
                 if (pile.type == PileType.HAND || pile.type == PileType.RESERVE) {
-                    if (flip) {
-                        canvas.save()
-                        canvas.rotate(180f, pos.x + cardW / 2f, pos.y + cardH / 2f)
-                    }
                     drawText(canvas, "${pile.cards.size}", pos.x + cardW / 2,
                         pos.y + cardH * 0.95f, cardW * 0.28f, Color.GRAY)
-                    if (flip) canvas.restore()
                 }
             }
         }
@@ -468,21 +473,17 @@ class GameView(context: Context) : View(context) {
         // Gezogene Karte(n) behält die Ausrichtung ihres Ursprungsstapels;
         // eine von der vergrößerten Handkarte gegriffene Karte zieht in ihrer Größe
         dragFrom?.let { from ->
-            val flip = faceToFace && isTopHalf(positions.getValue(from))
             val n = from.cards.size
             for (k in 0 until dragCount) {
                 drawCardAt(canvas, from.cards[n - dragCount + k],
-                    dragPos.x, dragPos.y + k * dragH * 0.3f, dragW, upsideDown = flip)
+                    dragPos.x, dragPos.y + k * dragH * 0.3f, dragW)
             }
         }
 
         // Zurückspringende Karte mit rotem Rahmen als Hinweis auf den ungültigen Zug
         if (dragFrom == null) {
             snapCard?.let { card ->
-                val snapFlip = faceToFace && snapPile != null &&
-                    isTopHalf(positions.getValue(snapPile!!))
-                drawCardAt(canvas, card, snapPos.x, snapPos.y, snapCardW,
-                    invalid = true, upsideDown = snapFlip)
+                drawCardAt(canvas, card, snapPos.x, snapPos.y, snapCardW, invalid = true)
             }
         }
         if (isStoppClaimable() && stoppClaimAllowed()) drawStoppButton(canvas)
@@ -501,21 +502,99 @@ class GameView(context: Context) : View(context) {
         }
         drawText(canvas, status, width / 2f, height - cardW * 0.3f, cardW * 0.4f, Color.WHITE)
 
-        // Statuszeile zusätzlich gespiegelt am oberen Rand, damit der Spieler
-        // gegenüber sie aufrecht liest
-        if (faceToFace) {
-            canvas.save()
-            canvas.rotate(180f, width / 2f, height / 2f)
-            drawText(canvas, status, width / 2f, height - cardW * 0.3f, cardW * 0.4f, Color.WHITE)
-            canvas.restore()
-        }
-
-        drawFlipButton(canvas)
-        drawSettingsButton(canvas)
         drawUndoButton(canvas)
         if (BuildConfig.DEBUG && game.vsAi) drawKiUndoButton(canvas)
         drawInspectOverlay(canvas)
         drawEndScreen(canvas)
+    }
+
+    // ========== HUD-Leiste oben (Issue #29, 1:1 aus ExtraBaseGameView.drawHud) ==========
+
+    /**
+     * HUD-Leiste oben: transparent (passt sich dem Hintergrund an – im
+     * klassischen Layout grüner Tisch), mit Zurück-Pfeil (←) und
+     * Settings-Zahnrad (⚙) links, Timer mittig, Zugstatus rechts,
+     * Trennlinie unten – Maße und Icons identisch zur Vorlage
+     * ExtraBaseGameView. Tippen auf ← meldet [onBackClick], auf ⚙
+     * [onSettingsClick].
+     */
+    private fun drawHud(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val u = w / REF_W
+        val v = h / REF_H
+        val rect = RectF(0f, 0f, w, HUD_H * v)
+        val density = resources.displayMetrics.density
+        val centerY = rect.centerY()
+
+        // Kein Balken-Hintergrund: transparent, der grüne Tisch scheint durch.
+        // Icons/Text wie uebrige GameView-UI in Weiß.
+
+        // Links: Zurück (←) und Settings (⚙) – je mind. 48 dp Touchfläche
+        val touchW = kotlin.math.max(48f * density, 36f * u)
+        backRect.set(0f, 0f, touchW, rect.height())
+        settingsRect.set(touchW, 0f, touchW + touchW, rect.height())
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 2f * u
+        paint.color = Color.WHITE
+
+        // Zurück-Pfeil
+        val bx = backRect.centerX()
+        val arm = 6f * u
+        canvas.drawLine(bx - arm, centerY, bx + arm, centerY, paint)
+        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY - arm * 0.7f, paint)
+        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY + arm * 0.7f, paint)
+
+        // Settings-Zahnrad
+        val sx = settingsRect.centerX()
+        val gearR = 6.5f * u
+        canvas.drawCircle(sx, centerY, gearR, paint)
+        for (k in 0..7) {
+            val a = Math.toRadians(k * 45.0)
+            val c = Math.cos(a).toFloat()
+            val s = Math.sin(a).toFloat()
+            canvas.drawLine(
+                sx + gearR * 0.85f * c, centerY + gearR * 0.85f * s,
+                sx + gearR * 1.55f * c, centerY + gearR * 1.55f * s, paint
+            )
+        }
+
+        // Mitte: Timer – bei neuer Partie neu starten (wie ZonesGameView, Issue #16):
+        // newGame() setzt game.startedAtMs zurück; die Uhr darf nicht über Partien
+        // hinweg weiterlaufen.
+        if (game.startedAtMs != lastGameStartMs) {
+            lastGameStartMs = game.startedAtMs
+            timerStartMs = SystemClock.elapsedRealtime()
+        }
+        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
+        val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 14f * u
+        paint.color = Color.WHITE
+        canvas.drawText(timerText, rect.centerX(), rect.top + 26f * v, paint)
+
+        // Rechts: Zugstatus (wie in der Vorlage)
+        val statusRes = when {
+            game.currentPlayer == 0 -> R.string.zone_turn_player
+            game.vsAi -> R.string.zone_turn_computer
+            else -> R.string.zone_turn_opponent
+        }
+        paint.textAlign = Paint.Align.RIGHT
+        paint.textSize = 11f * u
+        paint.color = Color.argb(191, 255, 255, 255)
+        canvas.drawText(context.getString(statusRes), rect.right - 22f * u, rect.top + 25f * v, paint)
+
+        // Trennlinie
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeWidth = 1f
+        paint.color = Color.argb(77, 255, 255, 255)
+        canvas.drawLine(2f * u, rect.bottom, rect.right - 2f * u, rect.bottom, paint)
+
+        postInvalidateDelayed(1000)
     }
 
     /**
@@ -616,46 +695,6 @@ class GameView(context: Context) : View(context) {
             if (enabled) Color.WHITE else Color.argb(100, 255, 255, 255))
     }
 
-    /** Umschalt-Button "Gegenübersitzen" in der oberen linken Ecke. */
-    private fun drawFlipButton(canvas: Canvas) {
-        paint.style = Paint.Style.FILL
-        paint.color = if (faceToFace) Color.argb(80, 255, 255, 255) else Color.argb(40, 0, 0, 0)
-        canvas.drawRoundRect(flipBtn, 10f, 10f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = Color.argb(160, 255, 255, 255)
-        canvas.drawRoundRect(flipBtn, 10f, 10f, paint)
-        // Aktiviert: gedreht zeichnen, damit der Spieler oben ihn lesen und zurückstellen kann
-        if (faceToFace) {
-            canvas.save()
-            canvas.rotate(180f, flipBtn.centerX(), flipBtn.centerY())
-        }
-        drawText(canvas, "180°", flipBtn.centerX(), flipBtn.centerY() + cardW * 0.11f,
-            cardW * 0.32f, Color.WHITE)
-        if (faceToFace) canvas.restore()
-    }
-
-    /** Einstellungen-Button (Hausregeln) in der oberen rechten Ecke. */
-    private fun drawSettingsButton(canvas: Canvas) {
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(40, 0, 0, 0)
-        canvas.drawRoundRect(settingsBtn, 10f, 10f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = Color.argb(160, 255, 255, 255)
-        canvas.drawRoundRect(settingsBtn, 10f, 10f, paint)
-        drawText(canvas, context.getString(R.string.settings_open), settingsBtn.centerX(),
-            settingsBtn.centerY() + cardW * 0.11f, cardW * 0.26f, Color.WHITE)
-    }
-
-    /** Öffnet die Einstellungen (Hausregeln). */
-    private fun openSettings() {
-        context.startActivity(
-            Intent(context, SettingsActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-
     /** Der Gegner darf "Stopp!" rufen, sobald ein Pflichtzug übersehen wurde (auch mitten im Zug des Säumigen). */
     private fun isStoppClaimable(): Boolean =
         game.winner == null && game.stoppClaimableFor != null &&
@@ -696,25 +735,16 @@ class GameView(context: Context) : View(context) {
         val left = (width - totalW) / 2
         val top = (height - totalH) / 2 - h * 0.1f
 
-        // Gegenübersitzen: Karten des Oberen aufrecht für ihn zeigen
-        val flip = faceToFace && isTopHalf(positions.getValue(pile))
-
         cards.forEachIndexed { i, card ->
             val col = i % cols
             val row = i / cols
-            drawCardAt(canvas, card, left + col * (w + gap), top + row * (h + gap), w,
-                upsideDown = flip)
+            drawCardAt(canvas, card, left + col * (w + gap), top + row * (h + gap), w)
         }
 
         val hintX = width / 2f
         val hintY = top + totalH + h * 0.25f
-        if (flip) {
-            canvas.save()
-            canvas.rotate(180f, hintX, hintY)
-        }
         drawText(canvas, "${cards.size} Karten - Tippen zum Schließen",
             hintX, hintY, cardW * 0.35f, Color.WHITE)
-        if (flip) canvas.restore()
     }
 
     /** Setzt die im Startmenü eingegebenen Spielernamen. */
@@ -851,9 +881,8 @@ class GameView(context: Context) : View(context) {
         x: Float,
         y: Float,
         alignRight: Boolean = false,
-        invalid: Boolean = false,
-        upsideDown: Boolean = false
-    ) = drawCardAt(canvas, card, x, y, cardW, alignRight, invalid, upsideDown)
+        invalid: Boolean = false
+    ) = drawCardAt(canvas, card, x, y, cardW, alignRight, invalid)
 
     /** Zeichnet eine Karte mit expliziter Breite (z. B. vergrößert im Detail-Overlay). */
     private fun drawCardAt(
@@ -863,17 +892,9 @@ class GameView(context: Context) : View(context) {
         y: Float,
         w: Float,
         alignRight: Boolean = false,
-        invalid: Boolean = false,
-        upsideDown: Boolean = false
+        invalid: Boolean = false
     ) {
-        if (upsideDown) {
-            canvas.save()
-            canvas.rotate(180f, x + w / 2f, y + w * 1.45f / 2f)
-            drawCardContents(canvas, card, x, y, w, alignRight, invalid)
-            canvas.restore()
-        } else {
-            drawCardContents(canvas, card, x, y, w, alignRight, invalid)
-        }
+        drawCardContents(canvas, card, x, y, w, alignRight, invalid)
     }
 
 
@@ -944,23 +965,19 @@ class GameView(context: Context) : View(context) {
                 cancelSnapBack()
                 touchStart.set(x, y)
                 moved = false
-                // Umschalt-Button "Gegenübersitzen". Die Rotation beim Zeichnen erfolgt
-                // pro Karte um deren Mittelpunkt, sodass alle Trefferrechtecke
-                // (topRect/pileRect) erhalten bleiben und die Touch-Koordinaten
-                // unverändert direkt gegen die Rechtecke geprüft werden können.
-                downOnSettings = inspectPile == null && settingsBtn.contains(x, y)
-                downOnButton = !downOnSettings && inspectPile == null && flipBtn.contains(x, y)
-                downOnUndo = !downOnSettings && !downOnButton &&
+                // HUD-Buttons oben (Issue #29): Zurück-Pfeil und Settings-Zahnrad
+                // wie in ExtraBaseGameView; im End-Screen reagieren sie nicht.
+                val gOver = game.isGameOver()
+                downOnBack = !gOver && backRect.contains(x, y)
+                downOnSettings = !gOver && !downOnBack &&
+                    inspectPile == null && settingsRect.contains(x, y)
+                downOnUndo = !gOver && !downOnBack && !downOnSettings &&
                     inspectPile == null && undoBtn.contains(x, y)
-                downOnKiUndo = BuildConfig.DEBUG && game.vsAi && !downOnSettings &&
-                    !downOnButton && !downOnUndo &&
+                downOnKiUndo = BuildConfig.DEBUG && game.vsAi && !gOver && !downOnBack &&
+                    !downOnSettings && !downOnUndo &&
                     inspectPile == null && kiUndoBtn.contains(x, y)
                 twoFingerTapTime = 0L
-                if (downOnSettings) {
-                    // Aktion folgt bei ACTION_UP
-                } else if (downOnButton) {
-                    faceToFace = !faceToFace
-                } else if (downOnUndo) {
+                if (downOnBack || downOnSettings || downOnUndo) {
                     // Aktion folgt bei ACTION_UP
                 } else {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
@@ -1033,10 +1050,10 @@ class GameView(context: Context) : View(context) {
                     game.isGameOver() -> handleEndScreenTap(x, y)
                     // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
                     twoFingerTap && undoAvailable() -> performUndo()
-                    // Tap auf den Einstellungen-Button: Hausregeln öffnen
-                    downOnSettings -> openSettings()
-                    // Tap auf den Umschalt-Button: nur Modus wechseln, kein Spielzug
-                    downOnButton -> {}
+                    // Tap auf den Zurück-Pfeil: zum Startmenü
+                    downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
+                    // Tap auf das Settings-Zahnrad: Hausregeln öffnen
+                    downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     // Tap auf den Debug-KI-Zurück-Button: KI pausieren, Schritt rückgängig
                     downOnKiUndo && kiUndoBtn.contains(x, y) &&
                         kiUndoBtn.contains(touchStart.x, touchStart.y) -> performKiUndo()
@@ -1108,7 +1125,7 @@ class GameView(context: Context) : View(context) {
                     dragFrom = null
                     dragCount = 1
                 }
-                downOnButton = false
+                downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
                 // Übergang an die KI, wenn der Mensch seinen Zug beendet hat
@@ -1117,7 +1134,7 @@ class GameView(context: Context) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
                 dragCount = 1
-                downOnButton = false
+                downOnBack = false
                 downOnSettings = false
                 downOnUndo = false
                 twoFingerTapTime = 0L
@@ -1303,6 +1320,12 @@ class GameView(context: Context) : View(context) {
     private fun cancelDropAnimation() {
         dropAnimator?.cancel()
         cleanupDropAnimation()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Startzeitpunkt für den HUD-Timer (wie ExtraBaseGameView)
+        if (timerStartMs == 0L) timerStartMs = SystemClock.elapsedRealtime()
     }
 
     override fun onDetachedFromWindow() {
