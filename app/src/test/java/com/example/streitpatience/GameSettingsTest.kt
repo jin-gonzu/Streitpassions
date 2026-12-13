@@ -36,22 +36,22 @@ class GameSettingsTest {
     @Test
     fun testSaveLoad_WasteCardsPlayable() {
         val settings = GameSettings(InMemoryPrefs())
-        assertFalse("Default der Hausregel ist aus (Vollregeln)", settings.load().wasteCardsPlayable)
+        assertTrue("Default der Hausregel ist an (Standard des Product Owners)", settings.load().wasteCardsPlayable)
         settings.save(GameRules(wasteCardsPlayable = true))
         assertTrue(settings.load().wasteCardsPlayable)
     }
 
     @Test
-    fun testSaveLoad_OldPrefsWithoutWasteKey_ReadsFalse() {
+    fun testSaveLoad_OldPrefsWithoutWasteKey_ReadsDefaultTrue() {
         // Installationen vor der Hausregel haben den Schlüssel nicht:
-        // getBoolean-Default false erhält das Vollregel-Verhalten.
+        // getBoolean-Default true = Standard-Hausregel des Product Owners.
         val prefs = InMemoryPrefs()
         val settings = GameSettings(prefs)
         settings.save(GameRules(stoppRuleEnabled = false))
         @Suppress("UNCHECKED_CAST")
         (prefs.values as HashMap<String, Any?>).remove("waste_cards_playable")
         val loaded = settings.load()
-        assertFalse(loaded.wasteCardsPlayable)
+        assertTrue(loaded.wasteCardsPlayable)
         assertFalse(loaded.stoppRuleEnabled)
     }
 

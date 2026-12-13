@@ -563,6 +563,7 @@ class GameStoppTest {
     fun testWasteRule_Disabled_WasteFoundationMoveStillMandatoryP2() {
         game.newGame()
         clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = false)
         // Hausregel AUS: Waste bleibt als normale Zug-Quelle gesperrt, aber
         // der P2-Pflichtzug wird direkt nach der Foundation-Regel geprüft.
         val p = game.currentPlayer

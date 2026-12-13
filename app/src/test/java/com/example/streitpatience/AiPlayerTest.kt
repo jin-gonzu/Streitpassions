@@ -621,6 +621,10 @@ class AiPlayerTest {
      * dreht der Block-Bonus die Bewertung um (92 + 15 > 99).
      */
     private fun foundationVsStreitScenario() {
+        // Explizit ohne Waste-Hausregel: Die Tests sind auf die Phasen-Bewertung
+        // kalibriert; mit aktivierter Regel wäre der Gegner-Waste in der
+        // #31-Gegenzug-Simulation eine Quelle und würde die Rangfolge ändern.
+        game.rules = GameRules(wasteCardsPlayable = false)
         game.foundations[0].cards.add(card(Suit.HERZ, 3, 0))  // ♥3: Ass-Stapel-Ziel (99)
         game.hands[1].cards.add(card(Suit.HERZ, 4))           // ♥4: Kandidaten-Karte
         game.wastes[0].cards.add(card(Suit.HERZ, 5, 0))       // ♥5: Streit-Ziel (92)
@@ -871,6 +875,7 @@ class AiPlayerTest {
         // Ohne die Hausregel ist der Waste keine Quelle: Die KI kann die
         // Karo-2 nicht ausspielen und wendet die Ablage stattdessen auf
         // die Hand zurück (TapHand).
+        game.rules = GameRules(wasteCardsPlayable = false)
         game.foundations[0].cards.add(card(Suit.KARO, 1, 1))
         game.wastes[1].cards.add(card(Suit.KARO, 2))
         val action = ai.chooseAction(game)

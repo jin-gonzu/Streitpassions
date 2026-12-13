@@ -20,10 +20,11 @@ data class GameRules(
     /**
      * Hausregel: Die oberste aufgedeckte Karte des eigenen Waste (Ablage) darf
      * jederzeit als Zug-Quelle genommen und gelegt werden (Foundation, Tableau,
-     * gegnerische Stapel – nicht auf den eigenen Waste). Standard false =
-     * Vollregeln, in denen der Waste nur über das Wenden auf die Hand zurückkommt.
+     * gegnerische Stapel – nicht auf den eigenen Waste). Standard true =
+     * Hausregel des Product Owners („immer erlaubt"); false = Vollregeln, in
+     * denen der Waste nur über das Wenden auf die Hand zurückkommt.
      */
-    val wasteCardsPlayable: Boolean = false,
+    val wasteCardsPlayable: Boolean = true,
 ) {
     /**
      * Hausregel-Prüfung, die zusätzlich zu Game.baseCanMove() läuft.
@@ -71,8 +72,8 @@ data class GameRules(
          *   einzelne fehlende Felder fallen über die opt*-Defaults auf die
          *   Standardwerte zurück, ein unbekannter "handCardRule"-Name wird wie
          *   in GameSettings.load() als FREE gelesen. Version 1 kennt
-         *   "wasteCardsPlayable" noch nicht – der opt-Default false erhält
-         *   das Vollregel-Verhalten.
+         *   "wasteCardsPlayable" noch nicht – der opt-Default true entspricht
+         *   der Standard-Hausregel des Product Owners.
          * - Version 2 fügt "wasteCardsPlayable" hinzu (Hausregel: oberste
          *   Waste-Karte als Zug-Quelle).
          * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
@@ -98,7 +99,7 @@ data class GameRules(
                     json.optString("handCardRule"), HandCardRuleOption.FREE
                 ),
                 sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true),
-                wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", false)
+                wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", true)
             )
         }
 

@@ -159,9 +159,10 @@ class GameTest {
     }
 
     @Test
-    fun testIsSource_WasteIsNotSource() {
+    fun testIsSource_WasteIsNotSourceWhenRuleDisabled() {
         game.newGame()
         game.currentPlayer = 0
+        game.rules = GameRules(wasteCardsPlayable = false)
         // Wastes k√∂nnen auch Quellen sein, wenn sie Karten haben
         // Aber standardm√§√üig sind sie leer nach newGame
         // Lass uns eine Karte auf den Waste legen
@@ -170,8 +171,18 @@ class GameTest {
         
         // Jetzt sollte der Waste des aktuellen Spielers eine Quelle sein
         // Aber nur wenn er Karten hat und die oberste face-up ist
-        // Waste ist Ziel-Stapel und laut isSource() keine Quelle
+        // Hausregel aus: Waste ist Ziel-Stapel und laut isSource() keine Quelle
         assertFalse(game.isSource(game.wastes[0]))
+    }
+
+    @Test
+    fun testIsSource_WasteIsSourceByDefault() {
+        game.newGame()
+        game.currentPlayer = 0
+        // Hausregel wasteCardsPlayable ist Standard (an): oberste aufgedeckte
+        // Karte des eigenen Waste ist Zug-Quelle
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue(game.isSource(game.wastes[0]))
     }
 
     @Test
@@ -229,12 +240,21 @@ class GameTest {
     }
 
     @Test
-    fun testWasteRule_DefaultOff_WasteIsNoSource() {
+    fun testWasteRule_Disabled_WasteIsNoSource() {
         wasteRuleBoard()
-        game.rules = GameRules() // wasteCardsPlayable = false (Standard = Vollregeln)
+        game.rules = GameRules(wasteCardsPlayable = false)
         game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
-        assertFalse("Ohne Hausregel ist der Waste keine Quelle", game.isSource(game.wastes[0]))
+        assertFalse("Mit ausgeschalteter Hausregel ist der Waste keine Quelle", game.isSource(game.wastes[0]))
         assertFalse(game.canMove(game.wastes[0], game.tableau[0]))
+    }
+
+    @Test
+    fun testWasteRule_DefaultOn_WasteIsSource() {
+        wasteRuleBoard()
+        game.rules = GameRules() // wasteCardsPlayable = true (Standard-Hausregel)
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue("Standardm‰ﬂig (Hausregel an) ist der eigene Waste eine Quelle", game.isSource(game.wastes[0]))
+        assertTrue(game.canMove(game.wastes[0], game.tableau[0]))
     }
 
     @Test

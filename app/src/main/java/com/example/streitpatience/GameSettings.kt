@@ -22,7 +22,7 @@ class GameSettings internal constructor(private val prefs: SharedPreferences) {
         movePriorityEnforced = prefs.getBoolean(KEY_PRIORITY, false),
         handCardRule = enumOrDefault(prefs.getString(KEY_HAND, null), HandCardRuleOption.FREE),
         sequenceMovesEnabled = prefs.getBoolean(KEY_SEQUENCE, true),
-        wasteCardsPlayable = prefs.getBoolean(KEY_WASTE, false)
+        wasteCardsPlayable = prefs.getBoolean(KEY_WASTE, true)
     )
 
     fun save(rules: GameRules) {

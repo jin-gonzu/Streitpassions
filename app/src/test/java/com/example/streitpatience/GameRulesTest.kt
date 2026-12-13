@@ -254,14 +254,14 @@ class GameRulesTest {
     fun testWasteRule_RoundtripPreservesFlag() {
         val rules = GameRules(wasteCardsPlayable = true)
         assertEquals(rules, GameRules.fromJson(rules.toJson()))
-        // Default false bleibt false
+        // Default true bleibt true
         assertEquals(GameRules(), GameRules.fromJson(GameRules().toJson()))
     }
 
     @Test
-    fun testFromJson_V1WithoutWasteFlag_ReadsFalse() {
+    fun testFromJson_V1WithoutWasteFlag_ReadsDefaultTrue() {
         // Version-1-Format (App-Versionen vor der Hausregel): kein
-        // "wasteCardsPlayable" -> opt-Default false = Vollregel-Verhalten.
+        // "wasteCardsPlayable" -> opt-Default true = Standard-Hausregel.
         val json = GameRules(
             stoppRuleEnabled = false,
             movePriorityEnforced = true,
@@ -270,7 +270,7 @@ class GameRulesTest {
         json.put("v", 1)
         json.remove("wasteCardsPlayable")
         val rules = GameRules.fromJson(json)
-        assertFalse(rules.wasteCardsPlayable)
+        assertTrue(rules.wasteCardsPlayable)
         // Die übrigen v1-Felder werden weiter korrekt gelesen
         assertFalse(rules.stoppRuleEnabled)
         assertTrue(rules.movePriorityEnforced)

@@ -96,7 +96,7 @@ Ohne `keystore.properties` wird die Release-APK unsigniert gebaut.
 
 In den Einstellungen (Zahnrad im Spiel) lassen sich Hausregeln ein- und ausschalten. Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
 
-**Karten vom eigenen Waste spielen** (`wasteCardsPlayable`, Standard: aus)
+**Karten vom eigenen Waste spielen** (`wasteCardsPlayable`, Standard: an)
 
 Hausregel des Product Owners („In meinen Regeln darf man auch immer Karten von Waste nehmen und legen“): Die oberste aufgedeckte Karte der eigenen Ablage (Waste) darf jederzeit als Zug-Quelle genommen und gelegt werden – auf die Ass-Stapel, das Tableau oder als Streit auf gegnerische Stapel. Ein solcher Zug beendet den Zug nicht, und der eigene Waste bleibt als *Ziel* der Handkarte vorbehalten (Ablegen beendet weiterhin den Zug). Nur die oberste Karte zählt; die darunterliegenden werden erst über das Wenden der Ablage auf die Hand zurückgeholt.
 
