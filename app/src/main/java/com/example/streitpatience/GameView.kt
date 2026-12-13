@@ -326,6 +326,9 @@ class GameView(context: Context) : BaseGameView(context) {
 
         renderer.drawPileCards(canvas)
 
+        // Gegnerzug-Hervorhebung: Start-/Zielfeld des letzten gegnerischen Zuges
+        renderer.drawOpponentMoveHighlight(canvas)
+
         // Gültige Ziel-Stapel während des Ziehens hervorheben
         renderer.drawValidTargets(canvas)
 

@@ -96,6 +96,46 @@ class MultiplayerProtocolTest {
     }
 
     @Test
+    fun `Mid-turn Stopp-Anspruch bleibt nach Sync auf dem Geraet des Gegners ruefbar`() {
+        // Issue #22: Der Stopp-Anspruch entsteht direkt nach dem Ablegen, ohne
+        // Zugwechsel. Der Säumige synchronisiert seinen Zustand mitten im
+        // eigenen Zug – auf dem Gerät des Gegners muss der Stopp-Ruf genau
+        // in diesem Fenster möglich sein (Bedingung des Klopfen-Buttons).
+        val host = Game()
+        host.newGame()
+        for (pile in host.allPiles) pile.cards.clear()
+        val offender = host.currentPlayer
+        // ♦A auf dem Ass-Stapel macht die Tableau-♦2 schon VOR dem Zug zum
+        // Pflichtzug; der Spieler legt stattdessen ♥3 vom Stapel auf ein
+        // leeres Tableau-Feld – ein Zug OHNE Zugwechsel.
+        host.foundations[0].cards.add(Card(Suit.KARO, 1, offender, true))
+        host.tableau[0].cards.add(Card(Suit.KARO, 2, offender, true))
+        host.reserves[offender].cards.add(Card(Suit.KREUZ, 9, offender, false))
+        host.reserves[offender].cards.add(Card(Suit.HERZ, 3, offender, true))
+        assertTrue(host.move(host.reserves[offender], host.tableau[1]))
+        assertEquals("Anspruch entsteht mitten im Zug des Säumigen", offender, host.stoppClaimableFor)
+        assertEquals("Zug läuft noch", offender, host.currentPlayer)
+
+        // Synchronisation ans Gerät des Gegners (BT-Multiplayer-Pfad)
+        val guest = Game()
+        val msg = MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        guest.deserialize(MultiplayerProtocol.gameOf(msg)!!)
+
+        assertEquals("Anspruch überlebt die Synchronisation", offender, guest.stoppClaimableFor)
+        assertEquals("Mitten im Zug des Säumigen", offender, guest.currentPlayer)
+        // View-Bedingung des Klopfen-Buttons auf dem Gegner-Gerät
+        // (BaseGameView: winner == null && stoppClaimableFor != null &&
+        //  stoppClaimAllowedFor(localPlayer)) – Issue #22 verlangt, dass sie
+        // genau hier erfüllt ist, obwohl der Gegner nicht am Zug ist.
+        assertTrue("Stopp-Ruf muss auf dem Gerät des Gegners sofort möglich sein",
+            guest.winner == null && guest.stoppClaimAllowedFor(1 - offender))
+        assertTrue("claimStopp gelingt dem Gegner-Gerät", guest.claimStopp(1 - offender))
+        assertEquals("Nach dem Ruf ist der Rufende am Zug", 1 - offender, guest.currentPlayer)
+        assertEquals("Übersehener Pflichtzug (Tableau-♦2) wird im Stopp-Dialog genannt",
+            2, guest.lastStopp?.missedCard?.rank)
+    }
+
+    @Test
     fun `Neustart durch Host synchronisiert beide Geraete`() {
         val host = Game()
         val guest = Game()

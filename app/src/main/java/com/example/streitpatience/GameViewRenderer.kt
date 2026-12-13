@@ -430,6 +430,29 @@ internal class GameViewRenderer(private val view: GameView) {
     }
 
     /**
+     * Gegnerzug-Hervorhebung: halbtransparente Füllung plus kräftiger Rand
+     * auf Start- und Zielfeld des letzten gegnerischen Zuges – dieselbe Farbe
+     * wie in den anderen drei Layouts (colors.xml, highlight_opponent_move).
+     * Nach den Karten zeichnen, damit die Färbung auch die bewegte Karte
+     * überdeckt.
+     */
+    fun drawOpponentMoveHighlight(canvas: Canvas) {
+        val move = view.opponentMove() ?: return
+        val color = view.context.getColor(R.color.highlight_opponent_move)
+        val u = view.cardW / CARD_W
+        for (pile in listOf(move.first, move.second)) {
+            val rect = view.opponentMoveRect(pile) ?: continue
+            paint.style = Paint.Style.FILL
+            paint.color = BaseGameView.withAlpha(color, 70)
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.5f * u
+            paint.color = BaseGameView.withAlpha(color, 230)
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+        }
+    }
+
+    /**
      * Nur Debug-Builds: Zeichnet während eines Drags für jeden Ziel-Stapel das
      * exakte Rechteck, das beim Loslassen getestet wird (bei Tableau-Reihen
      * die komplette Fächerung via pileRect, sonst topRect). Grün = Stapel,

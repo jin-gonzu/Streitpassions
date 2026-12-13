@@ -118,6 +118,22 @@ Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte v
 
 EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Bluetooth-Multiplayer und alte Spielstände unverändert.
 
+## Layouts und Aktions-Buttons (Konsistenz, Issue #29)
+
+Es gibt vier Spielfeld-Layouts (klassisch, Zonen, Extra, Extra senkrecht). **Referenz für die Darstellung ist das Extra-Layout (horizontal, `ExtraGameView`)**; alle Layouts nutzen dieselben Symbole, Platzierungen und Größen für die Aktions-Buttons:
+
+- **HUD-Leiste oben** (in allen vier Layouts identisch, `BaseGameView.drawHud` bzw. `GameViewRenderer.drawHud`): Zurück-Pfeil (←) ganz links, Settings-Zahnrad (⚙) direkt daneben (je mind. 48 dp Touchfläche), Timer mittig (m:ss, startet bei jeder neuen Partie neu), Zugstatus rechts, Trennlinie unten.
+- **Aktionsleiste unten** (in allen vier Layouts identisch): einziger Button „Klopfen“ („Stopp!“-Ruf) als flache Pille über die volle Breite, desaturiert solange kein Stopp-Anspruch offen ist.
+- **End-Screen** (in allen vier Layouts dieselbe `EndScreen`-Instanz): Buttons „Neues Spiel“ (hervorgehoben) und „Zum Menü“.
+- **Einstellungen / Zurück** öffnen in allen Layouts dieselben Ziele (SettingsActivity bzw. Startmenü), verdrahtet in `MainActivity`.
+
+**Dokumentierte Ausnahmen (bewusste Alleinstellungsmerkmale):**
+
+- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Bluetooth-Multiplayer sieht Spieler 1 das Brett an der Mittelachse gespiegelt (180°-Gegenübersitzen, `GameView.mirrorLayout`); Suit-Symbole als Slot-Hintergrund; Rückgängig als **Zwei-Finger-Tap-Geste** (kein Button, `GameDragController`); Detail-Overlay per Tap auf eine lange Reihe.
+- **Zonen-Layout:** HUD-Zugstatus aus Sicht des lokalen Spielers inkl. Stopp-Hinweis.
+- **Extra-Senkrecht:** Klopfen feuert ohne Vorab-Prüfung des Stopp-Anspruchs (`stoppRequiredForKnock = false`; die Claim-Prüfung macht `MainActivity`); engere Karten-Lücken in den Blöcken; Häuser fächern horizontal.
+- **Extra-Layouts:** Accessibility-Klick (`performClick`) öffnet die Einstellungen (`ExtraBaseGameView`).
+
 ## Release-Prozess
 
 Releases laufen automatisch über GitHub Actions (`.github/workflows/release.yml`), ausgelöst durch einen **Tag-Push** (`v*`) oder manuell per `workflow_dispatch`.

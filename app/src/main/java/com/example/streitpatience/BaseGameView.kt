@@ -281,6 +281,64 @@ abstract class BaseGameView(context: Context) : View(context) {
         return g.vsAi && g.currentPlayer == 1 && !g.isGameOver()
     }
 
+    // ========== Gegnerzug-Hervorhebung ==========
+
+    /**
+     * Letzter Zug des Gegners (KI im Einzelspieler-Modus, Bluetooth-Gegner im
+     * Multiplayer) als Start-/Zielfeld-Paar – Grundlage für die farbige
+     * Markierung in allen vier Layouts. Null, wenn kein Spiel gesetzt ist, im
+     * lokalen 2-Spieler-Modus am selben Gerät gespielt wird oder der letzte
+     * Zug vom lokalen Spieler kam: Ein eigener Folgezug blendet die
+     * Markierung damit automatisch aus, ein neues Spiel ebenso
+     * ([Game.lastMove] folgt der Zug-Historie).
+     */
+    internal fun opponentMove(): Pair<Pile, Pile>? {
+        val g = game ?: return null
+        val opponent = localPlayer?.let { 1 - it } ?: if (g.vsAi) 1 else return null
+        val last = g.lastMove ?: return null
+        if (last.player != opponent) return null
+        return last.from to last.to
+    }
+
+    /**
+     * Slot-Rechteck eines Stapels für die Hervorhebung: oberste Karte (bei
+     * gefächerten Tableau-Reihen inkl. Fächer-Offset über den Geometrie-Vertrag
+     * [tableauCardRect]), sonst Basis-Slot ([baseRectOf]).
+     */
+    internal fun opponentMoveRect(pile: Pile): RectF? {
+        val topIndex = pile.cards.lastIndex
+        if (pile.type == PileType.TABLEAU && topIndex >= 0) {
+            return tableauCardRect(pile, topIndex) ?: baseRectOf(pile)
+        }
+        return baseRectOf(pile)
+    }
+
+    /**
+     * Zeichnet die Gegnerzug-Hervorhebung in allen Layouts mit derselben
+     * Farbe (colors.xml, highlight_opponent_move): halbtransparente Füllung
+     * plus kräftiger Rand auf Start- und Zielfeld des letzten gegnerischen
+     * Zuges. Nach den Karten aufrufen, damit die Färbung auch die bewegte
+     * Karte überdeckt. Das Blau ist auf beiden Brett-Hintergründen (dunkler
+     * Filz des klassischen Layouts, heller Grund der übrigen Layouts) vom
+     * grünen validTarget-Highlight und den goldene Karten-Rändern getrennt
+     * erkennbar.
+     */
+    protected fun drawOpponentMoveHighlight(canvas: Canvas, u: Float) {
+        val move = opponentMove() ?: return
+        val color = context.getColor(R.color.highlight_opponent_move)
+        val radius = CARD_RADIUS * u
+        for (pile in listOf(move.first, move.second)) {
+            val rect = opponentMoveRect(pile) ?: continue
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(color, 70)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.5f * u
+            paint.color = withAlpha(color, 230)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+        }
+    }
+
     // ========== „Stopp!“-Ruf (Issues #22/#23) ==========
 
     /** „Stopp!“ ist möglich, sobald ein Pflichtzug übersehen wurde – auch

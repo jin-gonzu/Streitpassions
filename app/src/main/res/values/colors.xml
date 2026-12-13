@@ -9,4 +9,5 @@
 
     <!-- UI -->
     <color name="highlight_valid">#8000FF00</color>  <!-- Gültiges Ziel (grün, 50% Alpha) -->
+    <color name="highlight_opponent_move">#2196F3</color>  <!-- Letzter Gegnerzug (blau; Alpha im View) -->
 </resources>

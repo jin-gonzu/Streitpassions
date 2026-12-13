@@ -124,6 +124,29 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     // Parcel-Roundtrip einzeln prüfen können (Issue #20)
     internal val moveHistory = mutableListOf<MoveHistory>()
 
+    /**
+     * Letzter über deserialize() wiederhergestellter Zug (Multiplayer-Sync):
+     * deserialize() leert die Zug-Historie; das optionale „lastMove“-Feld der
+     * Serialisierung liefert den letzten Zug für die Gegnerzug-Hervorhebung
+     * weiter. Private Datenhaltung für [lastMove], solange die Historie
+     * keinen Kartenzug enthält.
+     */
+    private var deserializedLastMove: LastMove? = null
+
+    /**
+     * Letzter ausgeführter Kartenzug (Start- und Zielfeld + ziehender
+     * Spieler) für die Gegnerzug-Hervorhebung: bevorzugt aus der Zug-Historie
+     * (lokale Züge, KI, Undo, Stopp-Ruf – diese pflegen ihn automatisch mit),
+     * sonst aus dem deserialisierten Zustand (Multiplayer-Gast). Ein eigener
+     * Folgezug oder ein neues Spiel verdrängt ihn. Nicht Teil von Parcel
+     * (flüchtiger UI-Zustand; die Hervorhebung verschwindet bis zum nächsten
+     * Zug).
+     */
+    val lastMove: LastMove?
+        get() = moveHistory.lastOrNull { it.kind == MoveKind.MOVE }
+            ?.let { LastMove(it.from, it.to, it.previousCurrentPlayer) }
+            ?: deserializedLastMove
+
     // Ruft newGame() auf, außer der Zustand wird ohnehin sofort per
     // deserialize() gefüllt (Zustandsklon für die KI, siehe emptyState()).
     init { if (!skipNewGame) newGame() }
@@ -815,29 +838,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         endedAtMs = 0L
     }
 
-    /**
-     * Spielt die aufgedeckte Handkarte automatisch: Hat sie einen gültigen
-     * Zug, wird der erste solche Zug ausgeführt (nie die Ablage auf den
-     * eigenen Waste). Nur wenn die Karte nirgendwo spielbar ist, wird sie
-     * auf den eigenen Waste gelegt (Zug endet).
-     *
-     * @return true, wenn eine Karte bewegt wurde
-     */
-    fun autoPlayHandCard(): Boolean {
-        val hand = hands[currentPlayer]
-        if (hand.top?.faceUp != true) return false
-
-        val ownWaste = wastes[currentPlayer]
-        // Zuerst echte Spielzüge suchen (eigener Waste ausgeschlossen)
-        for (to in allPiles) {
-            if (to !== hand && to !== ownWaste && canMove(hand, to)) {
-                return move(hand, to)
-            }
-        }
-        // Nirgendwo spielbar → Ablage auf den eigenen Waste
-        return canMove(hand, ownWaste) && move(hand, ownWaste)
-    }
-
     // ========== Persistenz (JSON-Serialisierung) ==========
 
     /**
@@ -859,6 +859,16 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Geräte nach ihren eigenen Einstellungen validieren (Desync).
         // Abwärtskompatibilität: siehe GameRules.fromJson().
         root.put("rules", rules.toJson())
+        // Letzter Zug für die Gegnerzug-Hervorhebung (optional; Stapel über
+        // ihren Index in allPiles). Fehlt das Feld – z. B. in Serialisierungen
+        // älterer App-Versionen oder nach newGame() –, ergibt deserialize()
+        // null.
+        lastMove?.let { lm ->
+            root.put("lastMove", JSONObject()
+                .put("from", allPiles.indexOf(lm.from))
+                .put("to", allPiles.indexOf(lm.to))
+                .put("player", lm.player))
+        }
         root.put("hands", pilesToJson(hands))
         root.put("wastes", pilesToJson(wastes))
         root.put("reserves", pilesToJson(reserves))
@@ -892,6 +902,14 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         restorePiles(tableau, root.getJSONArray("tableau"))
         restorePiles(foundations, root.getJSONArray("foundations"))
         moveHistory.clear()
+        // Letzter Zug für die Gegnerzug-Hervorhebung: optionales Feld; fehlt
+        // es, wird eine vorherige Hervorhebung explizit zurückgesetzt.
+        deserializedLastMove = root.optJSONObject("lastMove")?.let { o ->
+            val from = allPiles.getOrNull(o.optInt("from", -1))
+            val to = allPiles.getOrNull(o.optInt("to", -1))
+            val player = o.optInt("player", -1)
+            if (from != null && to != null && player in 0..1) LastMove(from, to, player) else null
+        }
     }
 
     private fun pilesToJson(piles: List<Pile>): JSONArray {

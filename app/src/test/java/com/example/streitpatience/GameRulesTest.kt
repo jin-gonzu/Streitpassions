@@ -180,7 +180,7 @@ class GameRulesTest {
         assertTrue(game.canMove(game.hands[0], game.wastes[0]))
     }
 
-    // ========== mustPlayHandCard() / autoPlayHandCard() ==========
+    // ========== mustPlayHandCard() ==========
 
     @Test
     fun testMustPlayHandCard_TrueWhenPlayable() {
@@ -202,38 +202,6 @@ class GameRulesTest {
         game.hands[0].cards.add(Card(Suit.HERZ, 13, 0, true))
         game.tableau.forEach { it.cards.add(Card(Suit.KARO, 2, 0, true)) }
         assertFalse(game.mustPlayHandCard())
-    }
-
-    @Test
-    fun testAutoPlayHandCard_PlaysToRealTargetInsteadOfWaste() {
-        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
-        assertTrue(game.mustPlayHandCard())
-        assertTrue(game.autoPlayHandCard())
-        // 5♥ landet auf dem ersten echten Ziel (Tableau 1), nicht auf dem Waste
-        assertEquals(0, game.wastes[0].cards.size)
-        assertEquals(1, game.tableau[1].cards.size)
-        assertEquals(0, game.hands[0].cards.size)
-        assertEquals("Tableau-Zug beendet den Zug nicht", 0, game.currentPlayer)
-    }
-
-    @Test
-    fun testAutoPlayHandCard_DumpsUnplayableCardToWaste() {
-        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
-        game.allPiles.forEach { it.cards.clear() }
-        game.currentPlayer = 0
-        game.hands[0].cards.add(Card(Suit.HERZ, 13, 0, true))
-        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 2, 0, true)) }
-        assertTrue(game.autoPlayHandCard())
-        assertEquals(1, game.wastes[0].cards.size)
-        assertEquals("Ablage beendet den Zug", 1, game.currentPlayer)
-    }
-
-    @Test
-    fun testAutoPlayHandCard_FaceDownHandDoesNothing() {
-        game.hands[0].cards.clear()
-        game.hands[0].cards.add(Card(Suit.HERZ, 1, 0, false))
-        assertFalse(game.autoPlayHandCard())
-        assertEquals(1, game.hands[0].cards.size)
     }
 
     // ========== JSON-Serialisierung (Issue #24: Hausregeln im Spielzustand) ==========

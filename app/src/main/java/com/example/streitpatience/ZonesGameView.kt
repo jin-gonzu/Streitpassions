@@ -14,7 +14,8 @@ import android.os.SystemClock
  * aus der View-Größe skaliert (u = width / 320, v = height / 448).
  *
  * Aufbau von oben nach unten (Mockup-y-Koordinaten):
- * 1. HUD-Leiste (0..38): ☰ links, Timer mittig, Zugstatus rechts, Trennlinie unten
+ * 1. HUD-Leiste (0..38): Zurück-Pfeil (←) und Settings-Zahnrad (⚙) links
+ *    (wie in der EXTRA-Referenz, Issue #29), Timer mittig, Zugstatus rechts, Trennlinie unten
  * 2. Computer-Zone (58..182, blau #2A9AF0): oben am Rand Talon (Badge), Ablage,
  *    Dreizehner (Reserve); unten am Rand 4 Auslagereihen (Fächer nach oben)
  * 3. Ass-Stapel (190..298, orange #FA500F): 8 Slots 2x4 (Slot = Kartengröße 40x46),
@@ -142,6 +143,8 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
         drawAcesZone(canvas, aces, u, v)
         drawZoneFrame(canvas, player, GREEN, playerActive, u)
         drawPlayerZone(canvas, player, u, v)
+        // Gegnerzug-Hervorhebung: Start-/Zielfeld des letzten gegnerischen Zuges
+        drawOpponentMoveHighlight(canvas, u)
         drawActionsBar(canvas, actions, u, v)
 
         // Gezogene Karte(n) als Geist oben aufzeichnen (Computer-Zone kopfüber)

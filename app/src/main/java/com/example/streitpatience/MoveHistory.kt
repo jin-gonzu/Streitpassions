@@ -12,6 +12,15 @@ import android.os.Parcel
 enum class MoveKind { MOVE, REVEAL_HAND, WASTE_TO_HAND, PASS }
 
 /**
+ * Letzter ausgeführter Kartenzug für die Gegnerzug-Hervorhebung (TODO
+ * „Gegnerzug-Highlight“): Start- und Zielfeld sowie der ziehende Spieler.
+ * Wird bevorzugt aus der Zug-Historie abgeleitet ([Game.lastMove]) und beim
+ * Multiplayer-Sync über das optionale serialize()-Feld „lastMove“
+ * mitgeführt, da deserialize() die Historie leert.
+ */
+data class LastMove(val from: Pile, val to: Pile, val player: Int)
+
+/**
  * Speichert einen Spielzug bzw. eine tapHand-Aktion für die
  * Rückgängig-Funktion.
  * Enthält alle Informationen, die benötigt werden, um eine Aktion rückgängig zu machen.
