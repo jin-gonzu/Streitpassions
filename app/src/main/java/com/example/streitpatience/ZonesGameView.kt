@@ -359,7 +359,10 @@ class ZonesGameView(context: Context) : View(context) {
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 14f * u
         paint.color = INK
-        canvas.drawText(timerText, rect.centerX(), rect.top + 26f * v, paint)
+        canvas.drawText(
+            timerText, rect.centerX(),
+            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
 
         // Rechts: Zugstatus (aus Sicht des lokalen Spielers)
         val g = game
@@ -378,7 +381,10 @@ class ZonesGameView(context: Context) : View(context) {
             paint.textAlign = Paint.Align.RIGHT
             paint.textSize = 11f * u
             paint.color = if (g.stoppHint) Color.rgb(165, 32, 40) else withAlpha(INK, 191) // Stopp / 75 %
-            canvas.drawText(statusText, rect.right - 22f * u, rect.top + 25f * v, paint)
+            canvas.drawText(
+                statusText, rect.right - 22f * u,
+                rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+            )
         }
 
         // Trennlinie nach unten

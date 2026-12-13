@@ -610,7 +610,10 @@ class GameView(context: Context) : View(context) {
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 14f * u
         paint.color = Color.WHITE
-        canvas.drawText(timerText, rect.centerX(), rect.top + 26f * v, paint)
+        canvas.drawText(
+            timerText, rect.centerX(),
+            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
 
         // Rechts: Zugstatus (wie in der Vorlage)
         val statusRes = when {
@@ -621,7 +624,10 @@ class GameView(context: Context) : View(context) {
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 11f * u
         paint.color = Color.argb(191, 255, 255, 255)
-        canvas.drawText(context.getString(statusRes), rect.right - 22f * u, rect.top + 25f * v, paint)
+        canvas.drawText(
+            context.getString(statusRes), rect.right - 22f * u,
+            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
 
         // Trennlinie
         paint.style = Paint.Style.STROKE

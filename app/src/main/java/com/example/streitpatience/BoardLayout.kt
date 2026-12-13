@@ -7,7 +7,7 @@ import kotlin.math.min
 // Shared layout dimensions and reference constants
 const val REF_W = 320f
 const val REF_H = 448f
-const val HUD_H = 38f
+const val HUD_H = 25f
 const val GAP_AFTER_HUD = 4f
 const val ACTIONS_H = 48f
 const val ZONE_MARGIN = 4f
