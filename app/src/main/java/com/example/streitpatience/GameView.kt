@@ -133,16 +133,9 @@ class GameView(context: Context) : View(context) {
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         private const val DROP_OVERLAP_FRACTION = 0.2f
 
-        // HUD-Leiste oben (Issue #29): identische Maße wie in der Vorlage
-        // ExtraBaseGameView – Referenz 320 x 448, Höhe 38 (+ 4 Lücke darunter)
         private const val REF_W = 320f
         private const val REF_H = 448f
-        private const val HUD_H = 38f
-        private const val GAP_AFTER_HUD = 4f
 
-        // Untere Interaktionszeile (Issue #29b): gleiche Referenz 320 x 448,
-        // Höhe 48 wie die Aktionsleiste der Extra-/Zonen-Layouts
-        private const val ACTIONS_H = 48f
         private val INK = Color.parseColor("#171717")
     }
 

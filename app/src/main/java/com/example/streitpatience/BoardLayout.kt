@@ -4,6 +4,11 @@ import android.graphics.PointF
 import android.graphics.RectF
 import kotlin.math.min
 
+// Shared layout dimensions
+const val HUD_H = 38f
+const val GAP_AFTER_HUD = 4f
+const val ACTIONS_H = 48f
+
 /**
  * Berechnet alle Positionen des Spielfelds.
  * width/height = Größe des GameView (Buttons liegen NICHT darin, sondern in eigenen Leisten).

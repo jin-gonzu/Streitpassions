@@ -135,11 +135,8 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
         private const val REF_H = 448f
 
         // Vertikale Abschnitte (Block-Reihen und Häuser werden dynamisch berechnet)
-        private const val HUD_H = 38f
-        private const val GAP_AFTER_HUD = 4f
         private const val GAP_AFTER_TOP = 8f
         private const val GAP_AFTER_HOUSES = 8f
-        private const val ACTIONS_H = 48f   // Aktionsleiste
 
         // Zonen
         private const val ZONE_MARGIN = 4f

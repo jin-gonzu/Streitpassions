@@ -175,8 +175,6 @@ class ZonesGameView(context: Context) : View(context) {
         private const val REF_H = 448f
 
         // Vertikale Abschnitte (Mockup-Einheiten)
-        private const val HUD_H = 38f
-        private const val GAP_AFTER_HUD = 4f
         private const val COMPUTER_H = 124f
         private const val GAP_AFTER_COMPUTER = 8f
         private const val ACES_H = 108f
