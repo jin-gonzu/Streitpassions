@@ -4,6 +4,7 @@ import android.os.Parcel
 import android.os.Parcelable
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 enum class Suit(val symbol: String, val isRed: Boolean) {
     HERZ("♥", true), KARO("♦", true), KREUZ("♣", false), PIK("♠", false)
@@ -130,7 +131,11 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     /** Standard-Konstruktor: neues, gemischtes Spiel (bisheriges Verhalten). */
     constructor() : this(skipNewGame = false)
 
-    fun newGame() {
+    /**
+     * Mischt und teilt ein neues Spiel aus. [rng] erlaubt deterministische
+     * Tests (fester Seed); Standard ist der globale Zufall (bisheriges Verhalten).
+     */
+    fun newGame(rng: Random = Random.Default) {
         allPiles.forEach { it.cards.clear() }
         moveHistory.clear()
         if (BuildConfig.DEBUG) GameLog.clear()
@@ -143,7 +148,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         for (p in 0..1) {
             val deck = Suit.values()
                 .flatMap { s -> (1..13).map { Card(s, it, p) } }
-                .shuffled().toMutableList()
+                .shuffled(rng).toMutableList()
             repeat(13) { reserves[p].cards.add(deck.removeAt(0)) }
             reserves[p].top?.faceUp = true
             val firstRow = if (p == 0) 4 else 0
@@ -153,7 +158,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             hands[p].cards.addAll(deck)
         }
         // Höhere offene Dreizehner-Karte beginnt
-        currentPlayer = determineStartPlayer(reserves[0].top!!, reserves[1].top!!)
+        currentPlayer = determineStartPlayer(reserves[0].top!!, reserves[1].top!!, rng)
     }
 
     /**
@@ -162,12 +167,16 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * 2. Bei gleichem Rang gewinnt die rote Farbe (Herz/Karo vor Kreuz/Pik).
      * 3. Bei gleichem Rang und gleicher Farbe entscheidet der Zufall.
      */
-    internal fun determineStartPlayer(card0: Card, card1: Card): Int = when {
+    internal fun determineStartPlayer(card0: Card, card1: Card): Int =
+        determineStartPlayer(card0, card1, Random.Default)
+
+    /** Wie [determineStartPlayer], aber mit seedbarem Zufall für deterministische Tests. */
+    internal fun determineStartPlayer(card0: Card, card1: Card, rng: Random): Int = when {
         card1.rank > card0.rank -> 1
         card0.rank > card1.rank -> 0
         card1.suit.isRed && !card0.suit.isRed -> 1
         card0.suit.isRed && !card1.suit.isRed -> 0
-        else -> if (kotlin.random.Random.nextBoolean()) 1 else 0
+        else -> if (rng.nextBoolean()) 1 else 0
     }
 
     fun canMove(from: Pile, to: Pile): Boolean =

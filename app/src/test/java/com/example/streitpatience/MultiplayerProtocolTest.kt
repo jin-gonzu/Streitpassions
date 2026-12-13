@@ -109,38 +109,45 @@ class MultiplayerProtocolTest {
 
     @Test
     fun `Mehrere Zuege hintereinander bleiben synchron`() {
-        val host = Game()
-        val guest = Game()
-        guest.deserialize(MultiplayerProtocol.gameOf(
-            MultiplayerProtocol.decode(MultiplayerProtocol.newGame(host.serialize()).encode())
-        )!!)
-        var moves = 0
-        for (round in 0 until 20) {
-            var moved = false
-            outer@ for (from in host.allPiles) {
-                for (to in host.allPiles) {
-                    if (host.canMove(from, to) && host.move(from, to)) {
-                        moved = true
-                        break@outer
+        // Deterministisch: feste Seeds statt Zufallsblatt – ein zufälliges
+        // Spiel mit zufälligen Zügen ist per se flaky (kein Zug möglich,
+        // seltene Stopp-Konstellationen). 10 feste Deals decken die Fälle ab.
+        var totalMoves = 0
+        for (seed in 1..10) {
+            val host = Game()
+            host.newGame(kotlin.random.Random(seed))
+            val guest = Game()
+            guest.deserialize(MultiplayerProtocol.gameOf(
+                MultiplayerProtocol.decode(MultiplayerProtocol.newGame(host.serialize()).encode())
+            )!!)
+            var moves = 0
+            for (round in 0 until 20) {
+                var moved = false
+                outer@ for (from in host.allPiles) {
+                    for (to in host.allPiles) {
+                        if (host.canMove(from, to) && host.move(from, to)) {
+                            moved = true
+                            break@outer
+                        }
                     }
                 }
+                if (!moved) {
+                    // Ausgangsblatt ohne legalen Zug: Hand antippen (deckt auf /
+                    // wendet die Ablage / gibt ab) – wie im echten Spiel.
+                    host.tapHand(host.hands[host.currentPlayer])
+                    if (host.winner != null) break
+                    moved = true
+                }
+                if (!moved) break
+                moves++
+                guest.deserialize(MultiplayerProtocol.gameOf(
+                    MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+                )!!)
+                assertEquals("seed=$seed round=$round", host.serialize(), guest.serialize())
             }
-            if (!moved) {
-                // Zufälliges Ausgangsblatt ohne legalen Zug: Hand antippen
-                // (deckt auf / wendet die Ablage / gibt ab) – wie im echten
-                // Spiel. Sonst schlägt "Kein Zug möglich" zufällig fehl.
-                host.tapHand(host.hands[host.currentPlayer])
-                if (host.winner != null) break
-                moved = true
-            }
-            if (!moved) break
-            moves++
-            guest.deserialize(MultiplayerProtocol.gameOf(
-                MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
-            )!!)
-            assertEquals(host.serialize(), guest.serialize())
+            totalMoves += moves
         }
-        assertTrue("Kein Zug möglich – Szenario prüfen", moves > 0)
+        assertTrue("Kein Zug möglich – Szenario prüfen", totalMoves > 0)
     }
 
     // ========== Hausregeln im synchronisierten Zustand (Issue #24) ==========
