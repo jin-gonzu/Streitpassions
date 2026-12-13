@@ -2,9 +2,108 @@
 
 ## Offen
 
-## Offen
+- [ ] **#17: KI-Gegner: Schwierigkeitsgrade (Leicht / Mittel / Schwer) zum Erlernen des Spiels**
+  Drei KI-Stufen (Leicht = absichtlich suboptimal mit seeded Random, Mittel = teils Zufallszug, Schwer = heutige Logik); Auswahl vor Spielstart, Persistenz, Anzeige im Spiel, Unit-Tests, README-Abschnitt. Dateien: `Game.kt`, `GameView.kt`, `MainActivity.kt`, AiPlayer, Settings.
+  > Empfohlenes Modell: GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien: KI-Zugauswahl (Strategy-Pattern), Einstellungs-UI, Persistenz, Spielanzeige, Doku und Tests müssen konsistent zusammengebracht werden. Niedrig reichte nicht, weil Zugauswahl-Strategien und deterministische Testbarkeit über Logik und UI hinweg gemeinsam entworfen werden müssen.
+
+
+
+
+
+
+
+
+
+- [ ] **#29: Konsistenz-Check aller Layouts: EXTRA (horizontal) als Referenz – einheitliche Symbole/Icons auf allen Screens**
+  Alle vier Layouts (GameView, ZonesGameView, ExtraGameView, ExtraVerticalGameView) gegen die EXTRA-Referenz prüfen, einheitlichen Icon-/Symbol-Satz festlegen und identisch umsetzen; idealerweise gemeinsam mit dem Basisklassen-Refactoring aus #27.
+  > Empfohlenes Modell: GLM 5.3 Hoch – Abwägung über vier Views plus einheitliche Umsetzung von Symbolen und Aktionsleisten ist ein Refactor über mehrere Dateien. Niedrig reichte nicht, weil Icons, Platzierungs-Logik und dokumentierte Ausnahmen pro Layout gegeneinander abgewogen werden müssen.
+
+- [ ] **#30: KI-Verbesserung: Gegner-Karten vom eigenen 13er-Stapel nicht auf leere Tableau-Felder ablegen**
+  In `AiPlayer.scoreMove()` Reserve → Tableau auf 0 abwerten, wenn `card.owner != player` und die Karte auf ihrem Vorgänger aufsetzt (Gegner stapelt sonst zurück); Ausnahme bei echtem Folgeschaden aufrechnen. Tests in `AiPlayerTest` inkl. Gegenprobe. Datei: `AiPlayer.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – klar spezifizierte Bewertungsanpassung in einer Datei inklusive Tests und Gegenprobe. Flash reichte nicht, weil Stapel-, Owner- und Anschluss-Bedingungen samt Ausnahme spielerisch korrekt sein müssen.
+
+- [ ] **#31: KI: 1-Ply-Gegenzug-Bewertung – Züge bestrafen, die dem Gegner den besten Zug schenken**
+  In `bestMove()` Top-N-Kandidaten auf einer Zustandskopie (via serialize/deserialize) simulieren und besten Gegnerzug abziehen (Minimax-lite, Faktor tunen); löst #30 generalisiert. Tests in `AiPlayerTest`.
+  > Empfohlenes Modell: GLM 5.3 Hoch – mehrstufige algorithmische Feature-Arbeit an der KI-Kernbewertung: Zustandsklon, Kandidaten-Pruning, Score-Kombination, Performance-Budget. Niedrig reichte nicht, weil Simulation und Bewertung mehrschichtig ineinandergreifen und Debugging bei Fehlverhalten aufwendig ist.
+
+- [ ] **#32: KI: Streit-Zielbewertung – wohin und mit welcher Karte angreifen**
+  In `scoreMove()` für `ownSource && toOpponent` differenzieren: Ablage Bonus (92), Reserve bei foundation-fertiger oder sofort tableau-fähiger Karte stark abwerten. Tests: Ablage wird gewählt, foundation-fertige Karte nicht auf die Reserve. Datei: `AiPlayer.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – konditionale Bewertungsregel in einer Datei, Tests und Grenzwerte sind vorgegeben. Flash reichte nicht, weil die differenzierten Bedingungen korrekt auf die Spielregeln abgebildet werden müssen.
+
+- [ ] **#33: KI: Kartenfolgen (Sequenz-Züge) nutzen, wenn die Hausregel aktiviert ist**
+  Sequenz-Kandidaten in `bestMove()` aufnehmen (isRun/canMoveSequence, Scoring ~75 mit Bonus/Abzug), `AiAction` um Sequenz-Fall erweitern und `game.moveSequence()` in `executeNext()` ausführen; Tests inkl. Gegenprobe bei `sequenceMovesEnabled == false`. Dateien: `AiPlayer.kt`, ggf. `Game.kt`.
+  > Empfohlenes Modell: GLM 5.3 Hoch – erweitert Kandidatengenerierung, Scoring und das Aktions-Modell der KI über mehrere Bereiche; Hausregel-Abhängigkeit und Ausführungspfad (moveSequence) müssen sauber zusammenarbeiten. Niedrig reichte nicht, weil das Action-Modell angefasst und gegen Regeln und Tests abgesichert werden muss.
+
+- [ ] **#34: KI: Leeres Tableau-Feld nur erzeugen, wenn die KI im selben Zug eine Folgekarte dort ablegen kann**
+  Bei der 80-Punkte-Bewertung prüfen, ob danach eine eigene spielbare Karte (Hand-Top aufgedeckt oder Reserve-Top) auf ein leeres Tableau darf; sonst abwerten. Zwei Tests in `AiPlayerTest`. Datei: `AiPlayer.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – statische Prüfung in einer Bewertung mit vorgegebenen Tests; klar umrissen. Flash reichte nicht, weil die Folgekarten-Bedingung korrekt gegen canMove/baseCanMove geprüft werden muss.
+
+- [ ] **#35: KI: Phasen-/Rennbewertung – bei Führung Tempo spielen, bei Rückstand blockieren**
+  Verhältnis der Restkarten (hand + waste + reserve) bestimmen und als Modus-Faktoren in `scoreMove()` umsetzen (Führung → Tempo, Rückstand → Blockieren, sonst Status quo); Schwellwerte konfigurierbar für #17. Tests mit konstruierten Lagen in `AiPlayerTest`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – Entwurf ist vorgegeben und betrifft im Kern eine Datei mit Tests; die Faktor-Abstimmung erfordert Spiellagen-Verständnis. Flash reichte nicht, weil die Bewertungszweige und Schwellwerte spielerisch korrekt abgebildet werden müssen; Hoch ist nicht nötig, da kein Risiko- oder Architekturpfad berührt wird.
+
+- [ ] **#36: KI: Kleinere Verbesserungen (Reserve-vs-Hand-Tiebreak, Fehler-Robustheit, Schwierigkeitsgrade-Mapping)**
+  1) 99er-Tiebreak: Reserve vor Hand, wenn die aufgedeckte Reserve-Karte sofort spielbar ist; 2) wiederholte Exceptions in `GameView.aiStep()` nach Schwellwert abbrechen statt Endlos-Retry; 3) Schwierigkeitsgrade aus #17 mit den Heuristiken #31–#35 befüllen. Tests in `AiPlayerTest`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – drei klar beschriebene Kleinpunkte an wenigen Dateien. Flash reichte nicht, weil Tiebreak-Logik und Retry-Abbruch testbar korrekt sein müssen; Punkt 3 setzt #17 und #31–#35 voraus und sollte erst danach umgesetzt werden.
 
 ## Erledigt
+
+- [x] **#28: Kartenstil: Klassische Karten nur im Debug-Modus auswaehlbar - Release nur Modern**
+  `BuildConfig.DEBUG`-Gating: Spinner in `SettingsActivity` im Release nur "Modern", `MainActivity.applyCardStyles()` im Release MODERN erzwingen; Default-Falle beachten (`GameView.cardStyle` defaultet auf CLASSIC). Dateien: `SettingsActivity.kt`, `MainActivity.kt`, `GameView.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig - kleine, klar beschriebene Aenderung an wenigen Stellen. Flash reichte nicht, weil gespeicherte Alt-Werte, der CLASSIC-Default und Release-/Debug-Pfade mitgedacht werden muessen.
+  Erledigt (Worker GLM 5.3 Niedrig): `MainActivity.applyCardStyles()`: Helper `styleFor(mode)` erzwingt im Release MODERN fuer alle vier Layouts. `SettingsActivity`: Spinner-Eintraege + setSelection nur im Debug mit beiden Optionen; `saveAndFinish()` speichert im Release nie CLASSIC. Default-Falle geschlossen: `GameView.cardStyle` defaultet jetzt auf MODERN im Release (Zones/ExtraBase hatten bereits MODERN); LayoutSettings unangetastet. Im Release werden keine PNG-Bitmaps geladen (cardArt lazy). Checks: compileDebugKotlin + compileReleaseKotlin gruen, testDebugUnitTest 243 Tests, 0 Fehler. Nichts committet.
+
+- [x] **#27: [Minor] Aufraeumarbeiten aus QA-Review (toter Code, Duplikate, ProGuard, VersionCode, Kleinigkeiten)**
+  Toter Code verifiziert entfernen; ExtraGameView/ExtraVerticalGameView in Basisklasse extrahieren; ProGuard-Regeln reduzieren; VersionCode-Schema absichern; Kleinigkeiten. Abnahme: compileDebugKotlin, testDebugUnitTest, lintDebug gruen.
+  > Empfohlenes Modell: GLM 5.3 Hoch - breites Paket mit riskanten Anteilen: Dead-Code muss Kandidat fuer Kandidat gegen die Tests verifiziert werden, ProGuard-Aenderungen duerfen den Release-Build nicht brechen, und die View-Deduplizierung ist ein Architektur-Refactor. Niedrig reichte nicht, weil hier mehrere nicht-mechanische Entscheidungen zusammenkommen.
+  Erledigt (Worker GLM 5.3 Hoch): if(false)-Gerueste entfernt; ungenutzte isOpponentPile/isPlayerPile geloescht; Game.kt-Kandidatenfunktionen BEWUSST BEBEHALTEN (alle von GameRulesTest/GameTest getestet, Issue-Vorgabe "nur wirklich Ungenutztes"); aiStep-Sicherheitsnetz setzt faceUp nicht mehr ohne Historien-Eintrag. Neue Basisklasse `ExtraBaseGameView.kt` (HUD, Touch/Drop, End-Screen); Extra-Views nur noch Geometrie/Aktionsleiste; Verhalten identisch. ProGuard blanket-keeps entfernt, assembleRelease verifiziert (R8 greift, CREATOR/Enums im DEX, APK 1,9 MB). release.yml: Validierung Minor/Patch < 100 gegen VersionCode-Kollision; AGENTS.md-Doku konsistent aktualisiert (Nutzer-Zeilen unangetastet). Kleinigkeiten: CardArt-Cache-Key mit Hoehe + clearCache via onLowMemory, BLUETOOTH_CONNECT neverForLocation, Stopp-Statuszeile nennt Offender (neue getestete Eigenschaft `Game.stoppOffender`, 3 Tests), Doc-Kommentar-Typo, verwerfen-Typo, buildFeatures zusammengefuehrt. Checks: compileDebugKotlin + compileReleaseKotlin gruen, testDebugUnitTest 243 Tests 0 Fehler, lintDebug 0 Errors (84 vorbestehende Warnings), assembleRelease gruen. Offen: Game.kt-Kandidaten nur mit Test-Anpassung entfernbar (separater Entscheid); Zones/Extra-Duplikate nicht extrahiert (Semantik-Unterschiede, kein risikofreier Move).
+
+- [x] **#26: [Minor] .gitignore: defekte Ignore-Muster mit literalen 
+-Zeichen**
+  Vier Zeilen um das literale `
+` (Backslash + r) kuermen: `*.class`, `*.jar`, `!gradle/wrapper/gradle-wrapper.jar`, `*.log`; Pruefung mit `git check-ignore -v`.
+  > Empfohlenes Modell: GLM 5.3 Flash - Mini-Aenderung an einer Datei mit einfachem Check; nichts Komplexeres noetig.
+  Erledigt (Worker GLM 5.3 Flash): Die vier Muster um das literale Backslash-r gekuerzt, byteweise verifiziert (nur exakt 8 Bytes entfernt, Anzahl echter CR-Bytes unveraendert bei 68, CRLF-Zeilenenden erhalten). Checks: `git check-ignore -v` matcht `*.class`/`*.log` direkt (Zeile 23/26), `build/` matcht weiterhin, Negation fuer gradle-wrapper.jar greift (Exit 1, Datei getrackt). Nichts committet.
+
+- [x] **#25: [Major] isBlocked() wird mehrfach pro Frame in onDraw berechnet (Performance)**
+  `game.isBlocked()` in Statuszeile/End-Screen durch `game.isDraw` ersetzen und aus Draw-/Touch-Pfaden entfernen; betrifft GameView, ZonesGameView, ExtraGameView, ExtraVerticalGameView. Kein Verhaltenstest noetig; compileDebugKotlin plus bestehende Tests gruen.
+  > Empfohlenes Modell: GLM 5.3 Niedrig - mechanischer Austausch ueber vier Views, praezise mit Zeilennummern beschrieben. Flash reichte nicht, weil Draw- und Touch-Pfade an mehreren Stellen sicher angefasst werden muessen, ohne Verhalten zu aendern.
+  Erledigt (Worker GLM 5.3 Niedrig): Alle isBlocked()-Aufrufe aus onDraw (Statuszeile, End-Screen) und den Touch-Pfaden der vier Views entfernt bzw. durch O(1)-Pruefungen (isDraw/isGameOver) ersetzt; HUD-Timer-Redraw in ZonesGameView entfaellt die Blockadepruefung. Aequivalenz je Stelle als Code-Kommentar begruendet (Invariante: ohne Spielende keine Blockade, da checkWinner() nach jedem Zug laeuft und undo/claimStopp/Restore konsistent zurueckstellen). Game.isBlocked() selbst unveraendert (weiterhin fuer checkWinner/Tests). Checks: `compileDebugKotlin` gruen, komplettes `testDebugUnitTest` 240 Tests, 0 Fehler. Randnotiz: Hausregel-Wechsel mitten in einer Partie koennte theoretisch eine Blockade ohne checkWinner-Lauf erzeugen (alter Code haette sofort End-Screen gezeigt; jetzt bleibt die Partie stehen) - bei Bedarf checkWinner()-Aufruf in onResume() nach Regelwechsel ergaenzen.
+
+- [x] **#24: [Major] Hausregeln werden im Multiplayer nicht synchronisiert - abweichende Regeln = Desync**
+  `rules` in `Game.serialize()/deserialize()` aufnehmen (inkl. Versionsfeld) oder im hello-Handshake des MultiplayerProtocol austauschen; Roundtrip-Test in `MultiplayerProtocolTest` mit nicht-Default-GameRules.
+  > Empfohlenes Modell: GLM 5.3 Hoch - Serialisierungs-/Protokoll-Aenderung mit Abwaertskompatibilitaets-Entscheidung. Niedrig reichte nicht: Desync-Fehler im Bluetooth-Multiplayer sind teuer, nur manuell testbar und die Versions-/Handshake-Wahl muss abgewogen werden.
+  Erledigt (Worker GLM 5.3 Hoch): Option 1: `GameRules.toJson()/fromJson()` mit Versionsfeld ergaenzt; `serialize()` fuehrt `rules` mit, `deserialize()` uebernimmt sie; Parcelable sichert die Regeln als Flags/Ordinal; `restoreFrom()` kopiert sie; `MainActivity.onResume()` ueberschreibt Regeln im laufenden Multiplayer nicht mehr. MultiplayerProtocol unveraendert (regeln fliessen im Zustands-String). Abwaertskompatibilitaet: fehlendes rules-Feld -> Default-GameRules, unbekannte Version -> Default, alte Apps ignorieren das Feld (getestet). 7 neue Tests (MultiplayerProtocolTest 12, GameRulesTest, GameTest-Parcel/restoreFrom). Checks: `testDebugUnitTest` 240 Tests, 0 Fehler; `compileDebugKotlin` gruen. Offen: manueller Zwei-Geraete-Test (Desync-Fall, onResume, Neustart, Rotation/Prozess-Tod).
+
+- [x] **#23: [Major] EXTRA-Layout: keine Moeglichkeit, "Stopp!" zu rufen**
+  Klopfen-/Stopp-Ausloesung analog `ExtraVerticalGameView` ergaenzen (onKnockClick-Callback plus Button, in `MainActivity` auf showStoppDialog/claimStopp verdrahten). Dateien: `ExtraGameView.kt`, `MainActivity.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig - Muster aus der nahezu identischen Schwester-View uebertragen und verdrahten; klar beschrieben, wenige Dateien. Flash reichte nicht, weil Touch-Pfad und Callback-Verdrahtung in der bestehenden View verstanden werden muessen.
+  Erledigt (Worker GLM 5.3 Niedrig): `ExtraGameView.kt`: onKnockClick-Callback, Klopfen-Pille in der Aktionsleiste (Sichtbarkeit ueber `isStoppClaimable()` inkl. vsAi-Guard plus gemeinsames `Game.stoppClaimAllowedFor()` aus #22, mid-turn-faehig), Touch-Handling (ACTION_DOWN blockiert Kartengriff, UP mit Re-Check, CANCEL-Reset). `MainActivity.kt`: Verdrahtung 1:1 wie ExtraVerticalGameView (claimStopp(caller), showStoppDialog, Invalidierung aller Views, onLocalAction fuer Multiplayer-Propagation). Kein neuer Unit-Test noetig (Kernlogik bereits getestet; View ohne Robolectric nicht testbar). Checks: `compileDebugKotlin` gruen, komplettes `testDebugUnitTest` 233 Tests, 0 Fehler. Offen: manueller Geraete-Check (vs. KI, lokaler 2-Spieler, Bluetooth, Optik/Kollisionen).
+
+- [x] **#22: [Major] "Stopp!" im Bluetooth-Multiplayer mitten im gegnerischen Zug unmoeglich**
+  Stopp-Eingabe vom Zug-Input entkoppeln: erlaubt, wenn `stoppClaimableFor != null && != localPlayer`, unabhaengig vom `currentPlayer`; Anpassung in `GameView` und `ZonesGameView` (ExtraVerticalGameView ist korrekt). Test manuell mit zwei Geraeten.
+  > Empfohlenes Modell: GLM 5.3 Hoch - Turn-/Zeitfenster-Semantik im Multiplayer ueber mehrere Views hinweg aendern. Niedrig reichte nicht: das Fehlerfenster ist schwer reproduzierbar, Tests sind nur manuell moeglich, und ein Fehler bliebe lange unentdeckt - ein Fehlschlag waere teurer als der Aufpreis.
+  Erledigt (Worker GLM 5.3 Hoch): Neue gemeinsame Funktion `Game.stoppClaimAllowedFor(localPlayer)` entkoppelt die Stopp-Eingabe vom `currentPlayer` (unit-testbar, von allen Views nutzbar). `GameView.stoppClaimAllowed()` und `ZonesGameView` umgestellt; Zones-Touch-Pfad ruft jetzt `claimStopp(1 - offender)` statt `claimStopp(currentPlayer)`; Zones blendet den Button im vsAi-Spiegelfall korrekt aus. Keine Protokoll-Aenderung noetig: `claimStopp()` propagiert wie jeder Zug ueber `serialize()`/`onLocalAction`. 4 neue Unit-Tests (`GameStoppTest`), u. a. Kernregression Mid-Turn-Ruf und Nicht-Saeumiger-Ansicht. Checks: `compileDebugKotlin` gruen, komplettes `testDebugUnitTest` 233 Tests, 0 Fehler. Offen: manueller Zwei-Geraete-Test. Randnotizen: Zones zeigt nach wie vor keinen Stopp-Fehler-Dialog (bestehende Luecke, Folgepunkt); Drag-Drop-Fenster bei mid-turn-Ruf (praexistente Schwaeche, Folgeissue).
+
+- [x] **#21: [Major] KI startet nach Prozess-Tod nicht: loadSavedGame() ruft kickAi() nicht auf**
+  In `MainActivity.loadSavedGame()` nach `gameStarted = true` ergänzen: `if (g.vsAi) gameView.kickAi()`; manueller Check ausreichend.
+  > Empfohlenes Modell: GLM 5.3 Flash - klare Ein-Datei-Mini-Aenderung (ein Guard plus ein Aufruf), nichts Komplexeres noetig.
+  Erledigt (Worker GLM 5.3 Flash): In `MainActivity.loadSavedGame()` direkt nach `gameStarted = true` ergaenzt: `if (g.vsAi) gameView.kickAi()` (mit Kurzbegruendung im Kommentar). Check `compileDebugKotlin` gruen. Offen: manueller Geraete-Check (Prozess-Kill, vsAi-Partie, KI zieht sofort ohne Touch).
+
+- [x] **#20: [Blocker] Parcelable: Feldreihenfolge der Zug-Historie in readFromParcel() verschoben - Undo nach Rotation beschaedigt Spielzustand**
+  Lese-Reihenfolge an Schreibreihenfolge angleichen (`kind` direkt nach `card` in beiden Methoden); Roundtrip-Test in `GameTest.kt` ueber MOVE, REVEAL_HAND, WASTE_TO_HAND, PASS und Kartenfolgen-Eintrag mit Feldvergleich. Datei: `Game.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig - mechanisch praeszise beschriebene Korrektur an einer Datei, abgesichert durch den geforderten Roundtrip-Test. Flash reichte nicht, weil alle 13 Historien-Felder korrekt gepaart und im Test vollstaendig geprueft werden muessen; ein stiller Fehler hier beschaedigt Undo nach Rotation.
+  Erledigt (Worker GLM 5.3 Niedrig): Fix-Variante 2: `kind` steht in `writeToParcel()` jetzt direkt nach `card` (readFromParcel las es bereits dort), Schreib-/Lese-Reihenfolge damit feldweise identisch; `moveHistory` fuer den Test auf `internal` gesetzt. Neuer Roundtrip-Test `testParcelableRoundtrip_PreservesEveryHistoryField` in `GameTest.kt` prueft alle 13 Historien-Felder pro Eintrag (MOVE, REVEAL_HAND, WASTE_TO_HAND, Kartenfolge, PASS) plus Gesamtzustand; dafuer zwei Test-Only-Hilfsdateien (JVM-`Parcel`-Stub und `ParcelTestHelper`), da `Parcel.obtain()` auf der JVM nicht gemockt ist (Robolectric bewusst vermieden). Rot-Gruen-Beweis: ohne Fix schlaegt der Test exakt mit der Issue-Korruption fehl. Checks: `testDebugUnitTest --tests *GameTest*` 120 Tests gruen, komplettes `testDebugUnitTest` 229 Tests, 0 Fehler.
+
+- [x] **#19: Stopp-Erkennung meldet unmöglichen Pflichtzug (erst durch Zug aufgedeckte 13er-Karte)**
+  Fix Option A: im `else`-Zweig von `computeStoppClaimableFor()` die vor dem Zug erfassten Pflichtzüge verwenden (`preTableauMove ?: preReserveMove`); bestehenden Test in `GameStoppTest.kt` invertieren, Regressionstest ergänzen. Datei: `Game.kt`.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – präzise diagnostizierter Logik-Fix in einer Datei plus Testanpassung. Flash reichte nicht, weil das Stopp-Regelwerk und die Inversion des vorhandenen Tests verstanden sein müssen; Hoch wäre unverhältnismäßig, da die Lösung konkret vorgegeben ist.
+  Erledigt (Worker GLM 5.3 Niedrig): In `Game.kt` den `else`-Zweig von `computeStoppClaimableFor()` auf `preTableauMove ?: preReserveMove` umgestellt (Stopp-Anspruch nur aus vor dem Zug offen spielbaren Pflichtzügen), Doc-Kommentar angepasst und ungenutzt gewordene Variable entfernt. In `GameStoppTest.kt`: alten Test invertiert (`testStopp_ReserveMoveUncoversAce_NotClaimable`), neuen Regressionstest für das Issue-Szenario ergänzt sowie Rückgriff-Test, dass vor dem Zug mögliche Tableau-Pflichtzüge anrechenbar bleiben. Checks: `testDebugUnitTest --tests *GameStoppTest*` 22/22 grün, komplettes `testDebugUnitTest` 228 Tests, 0 Fehler.
+
+- [x] **#18: Die Klassischen Karten sehen auf modernem Grund noch nicht richtig aus**
+  Teilweise transparente PNGs im klassischen Kartenstil; Ursache und betroffene Assets erst identifizieren.
+  > Empfohlenes Modell: GLM 5.3 Niedrig – Ursache-Suche in den PNG-Assets plus gezielter Fix (Alpha/Untergrund korrigieren), danach Sichtprüfung über die Layouts. Flash reichte nicht, weil die defekten Assets erst gefunden und gegen alle Ansichten geprüft werden müssen, statt nur eine Zeile zu ändern.
+  Erledigt (Worker GLM 5.3 Niedrig): Alle 56 Karten-PNGs als voll deckend geprüft (Alpha 255 auf jedem Pixel, Python + Pillow) – Ursache lag im Zeichnen-Code: das geteilte Paint-Objekt hat Alpha < 255 (GameView.drawSeparationLines leakt alpha=180; Zones/Extra/ExtraVertical setzen alpha=160 fürs MODERN-Fading), und die CLASSIC-Bitmap-Pfade erbten das. Fix: `paint.alpha = 255` vor `canvas.drawBitmap` an allen 7 CLASSIC-Zeichenstellen (GameView, ZonesGameView, ExtraGameView, ExtraVerticalGameView); MODERN unverändert, keine PNGs angetastet. Check `compileDebugKotlin` grün. Offen: visuelle Kontrolle auf dem Gerät; `drawSeparationLines()` leakt weiterhin alpha=180 (aktuell harmlos, möglicher Folgepunkt).
 
 - [x] **#16: [Minor] Aufräumarbeiten aus QA-Review (Animation, Doku-Drift, Build-Config, Manifest)**
   Gesammelte Minor-Funde aus dem QA-Review.

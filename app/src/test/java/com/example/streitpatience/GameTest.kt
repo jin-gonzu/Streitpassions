@@ -1477,6 +1477,130 @@ class GameTest {
         assertEquals(before, snapshot(target))
     }
 
+    // ========== PARCELABLE-ROUNDTRIP: Zug-Historie über Rotation (Issue #20) ==========
+
+    @Test
+    fun testParcelableRoundtrip_PreservesEveryHistoryField() {
+        // Deterministisches Brett: je einen Eintrag jeder über writeToParcel()/
+        // readFromParcel() serialisierten Historien-Art erzeugen – MOVE,
+        // REVEAL_HAND, WASTE_TO_HAND, Kartenfolge (cardCount > 1) und PASS –,
+        // dann wie in onSaveInstanceState()/onRestoreInstanceState() über
+        // Parcel schreiben und neu auslesen.
+        for (pile in game.allPiles) pile.cards.clear()
+        game.currentPlayer = 0
+
+        // 1) MOVE: Reserve-Ass auf den Ass-Stapel; die Karte darunter war
+        //    bereits offen (fromWasFaceUp == true, Face-Up-Restore der Reserve)
+        game.reserves[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        game.reserves[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+
+        // 2) REVEAL_HAND: verdeckte Handkarte aufdecken (fromWasFaceUp == false)
+        val hidden = Card(Suit.KARO, 3, 0, false)
+        game.hands[0].cards.add(hidden)
+        game.tapHand(game.hands[0])
+        assertTrue(hidden.faceUp)
+
+        // 3) WASTE_TO_HAND: leere Hand, Ablage mit zwei Karten wenden
+        game.hands[0].cards.clear()
+        game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.wastes[0].cards.add(Card(Suit.KREUZ, 7, 0, true))
+        game.tapHand(game.hands[0])
+
+        // 4) Kartenfolgen-Zug: MOVE mit cardCount == 2 und insertIndex == 0
+        game.tableau[0].cards.add(Card(Suit.HERZ, 13, 0, true))
+        game.tableau[0].cards.add(Card(Suit.KREUZ, 12, 0, true))
+        assertTrue(game.moveSequence(game.tableau[0], 0, game.tableau[1]))
+
+        // 5) PASS: Spieler 1 mit leerer Hand und leerer Ablage gibt ab
+        game.currentPlayer = 1
+        game.tapHand(game.hands[1])
+
+        assertEquals(
+            listOf(MoveKind.MOVE, MoveKind.REVEAL_HAND, MoveKind.WASTE_TO_HAND, MoveKind.MOVE, MoveKind.PASS),
+            game.moveHistory.map { it.kind }
+        )
+        val original = game.moveHistory.map { it.copy() }
+        fun board(g: Game) = g.allPiles.map { pile ->
+            pile.cards.map { listOf(it.suit, it.rank, it.owner, it.faceUp) }
+        }
+
+        // Parcel-Roundtrip wie in MainActivity.onSaveInstanceState()/
+        // onRestoreInstanceState(): writeToParcel() -> CREATOR.createFromParcel().
+        // (Die Parcel-Mechanik steckt im Java-Helper, weil der mockable
+        // android.jar auf der JVM keine funktionsfähigen Parcel-Stubs liefert.)
+        val restored = ParcelTestHelper.roundtrip(game)
+
+        // Spielzustand insgesamt überlebt den Roundtrip
+        assertEquals(game.currentPlayer, restored.currentPlayer)
+        assertEquals(game.winner, restored.winner)
+        assertEquals(game.isDraw, restored.isDraw)
+        assertEquals(game.stoppClaimableFor, restored.stoppClaimableFor)
+        assertEquals(game.stoppHint, restored.stoppHint)
+        assertEquals(game.startedAtMs, restored.startedAtMs)
+        assertEquals(game.endedAtMs, restored.endedAtMs)
+        assertEquals(game.getMoveCount(), restored.getMoveCount())
+        assertEquals(board(game), board(restored))
+
+        // JEDES Historien-Feld muss am selben Platz wieder ankommen
+        // (Issue #20: verschobene Felder ließen undo() den falschen Spieler
+        // setzen, mit falschen Indizes crashen und PASS-Einträge droppen)
+        assertEquals(original.size, restored.moveHistory.size)
+        original.zip(restored.moveHistory).forEachIndexed { i, (o, r) ->
+            assertEquals("from[$i]", game.allPiles.indexOf(o.from), restored.allPiles.indexOf(r.from))
+            assertEquals("to[$i]", game.allPiles.indexOf(o.to), restored.allPiles.indexOf(r.to))
+            assertEquals("kind[$i]", o.kind, r.kind)
+            assertEquals("card[$i] suit", o.card?.suit, r.card?.suit)
+            assertEquals("card[$i] rank", o.card?.rank, r.card?.rank)
+            assertEquals("card[$i] owner", o.card?.owner, r.card?.owner)
+            assertEquals("card[$i] faceUp", o.card?.faceUp, r.card?.faceUp)
+            assertEquals("previousFromSize[$i]", o.previousFromSize, r.previousFromSize)
+            assertEquals("previousToSize[$i]", o.previousToSize, r.previousToSize)
+            assertEquals("fromWasFaceUp[$i]", o.fromWasFaceUp, r.fromWasFaceUp)
+            assertEquals("previousCurrentPlayer[$i]", o.previousCurrentPlayer, r.previousCurrentPlayer)
+            assertEquals("wasEndsTurn[$i]", o.wasEndsTurn, r.wasEndsTurn)
+            assertEquals("cardCount[$i]", o.cardCount, r.cardCount)
+            assertEquals("insertIndex[$i]", o.insertIndex, r.insertIndex)
+            assertEquals("previousStoppClaimableFor[$i]", o.previousStoppClaimableFor, r.previousStoppClaimableFor)
+            assertEquals("previousStoppHint[$i]", o.previousStoppHint, r.previousStoppHint)
+        }
+    }
+
+    // ========== PARCELABLE-ROUNDTRIP: Hausregeln (Issue #24) ==========
+
+    @Test
+    fun testParcelableRoundtrip_PreservesRules() {
+        // Rotation/Prozess-Tod während einer (Multiplayer-)Partie: Das
+        // wiederhergestellte Spiel muss mit denselben Hausregeln
+        // weiter validieren wie vorher.
+        game.rules = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        )
+        val restored = ParcelTestHelper.roundtrip(game)
+        assertEquals(game.rules, restored.rules)
+    }
+
+    @Test
+    fun testRestoreFrom_CopiesRules() {
+        // onRestoreInstanceState() übernimmt den Parcel-Stand per
+        // restoreFrom(): Die Hausregeln müssen dabei mit übernommen werden,
+        // sonst gingen sie nach dem Roundtrip verloren.
+        val other = Game()
+        other.rules = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        )
+        val target = Game()
+        target.rules = GameRules(stoppRuleEnabled = false, sequenceMovesEnabled = false)
+        target.restoreFrom(other)
+        assertEquals(other.rules, target.rules)
+    }
+
     // ========== TESTS FÜR undo() NACH tapHand() (Issue #14) ==========
 
     @Test

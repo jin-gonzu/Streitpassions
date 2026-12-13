@@ -65,6 +65,14 @@ jobs:
           VERSION=$(echo "$TAG" | sed 's/^v//; s/-.*//')
           VERSION_CODE=$(echo "$VERSION" | awk -F. '{ printf "%d%02d%02d", $1, $2, ($3 == "" ? 0 : $3) }')
           VERSION_CODE=$((10#$VERSION_CODE))
+          # Version-Code-Schema Major*10000 + Minor*100 + Patch ist nur für
+          # Minor < 100 und Patch < 100 eindeutig (Issue #27): v1.0.100 und
+          # v1.1.0 wuerden beide 10100 ergeben. Bereichsüberschreitende Tags
+          # werden bewusst abgewiesen, statt still kollidieren zu lassen.
+          if ! echo "$VERSION" | awk -F. '{ ok = ($2 < 100 && ($3 == "" || $3 < 100)); exit ok ? 0 : 1 }'; then
+            echo "::error::Ungültiger Release-Tag '$TAG': Minor und Patch müssen < 100 sein (Version-Code-Schema Major*10000 + Minor*100 + Patch, vgl. AGENTS.md)."
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"

@@ -165,8 +165,12 @@ class GameView(context: Context) : View(context) {
             requestLayout()
         }
 
-    /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
-    var cardStyle: CardStyle = CardStyle.CLASSIC
+    /**
+     * Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout).
+     * Issue #28: Default im Release MODERN – CLASSIC ist nur im Debug wählbar
+     * (Fallback, bis applyCardStyles() den gespeicherten Stil geladen hat).
+     */
+    var cardStyle: CardStyle = if (BuildConfig.DEBUG) CardStyle.CLASSIC else CardStyle.MODERN
 
     private val cardArt by lazy { CardArt(context) }
 
@@ -228,9 +232,12 @@ class GameView(context: Context) : View(context) {
             }
         } else {
             if (BuildConfig.DEBUG) GameLog.add("aiStep: maxAiStepsPerTurn erreicht, Sicherheitsnetz")
-            // Sicherheitsnetz: Zug der KI notfalls erzwingen (ablegen oder abgeben)
+            // Sicherheitsnetz: Zug der KI notfalls erzwingen (ablegen oder abgeben).
+            // Die oberste Handkarte wird NICHT direkt per faceUp aufgedeckt: Ohne
+            // Historien-Eintrag ließe undo() sie aufgedeckt (Issue #27). tapHand()
+            // deckt sie beim folgenden Schritt regulär auf (Issue #14); erst dann
+            // nimmt move() sie auf die Ablage an.
             val hand = game.hands[1]
-            hand.top?.faceUp = true
             if (!game.move(hand, game.wastes[1])) game.tapHand(hand)
         }
         invalidate()
@@ -241,8 +248,12 @@ class GameView(context: Context) : View(context) {
         onLocalAction?.invoke()
     }
 
-    /** "Stopp!" ruft im Multiplayer nur der lokale Spieler, wenn er am Zug ist. */
-    private fun stoppClaimAllowed(): Boolean = inputAllowed()
+    /**
+     * "Stopp!" ist vom Zug-Input entkoppelt (Issue #22): Der Anspruch entsteht
+     * direkt nach dem Ablegen des Gegners, also mitten in dessen Zug – der lokale
+     * Spieler darf ihn sofort einlösen, solange er nicht selbst der Säumige ist.
+     */
+    private fun stoppClaimAllowed(): Boolean = game.stoppClaimAllowedFor(localPlayer)
 
     private fun mirrorLayout(): Boolean = localPlayer == 1
 
@@ -478,8 +489,14 @@ class GameView(context: Context) : View(context) {
 
         val status = when {
             game.winner != null -> context.getString(R.string.end_wins, name(game.winner!!))
-            game.stoppHint -> "Stopp! ${name(game.currentPlayer)} muss den Pflichtzug ausführen"
-            game.isBlocked() -> context.getString(R.string.end_draw)
+            // Nach claimStopp() ist currentPlayer der Rufende – der Hinweis nennt
+            // den Säumigen, der den Pflichtzug übersehen hat (Issue #27)
+            game.stoppHint -> "Stopp! ${name(game.stoppOffender ?: game.currentPlayer)} muss den Pflichtzug ausführen"
+            // Blockade-Ende (Issue #25): isDraw statt der teuren Live-Prüfung
+            // isBlocked() (alle Stapelpaare beider Spieler je Frame) – checkWinner()
+            // pflegt isDraw nach jedem Zug; ohne Gewinner und ohne isDraw kann
+            // keine Blockade bestehen.
+            game.isDraw -> context.getString(R.string.end_draw)
             else -> "${name(game.currentPlayer)} ist am Zug"
         }
         drawText(canvas, status, width / 2f, height - cardW * 0.3f, cardW * 0.4f, Color.WHITE)
@@ -506,7 +523,12 @@ class GameView(context: Context) : View(context) {
      * Punktestand) und die Buttons "Neues Spiel" / "Zum Menü" über dem Brett.
      */
     private fun drawEndScreen(canvas: Canvas) {
-        if (!game.isGameOver() && !game.isBlocked()) return
+        // Issue #25: isGameOver() (winner != null || isDraw) deckt das Blockade-Ende
+        // ab. Die zusätzliche Live-Prüfung isBlocked() ist redundant und teuer: Eine
+        // Blockade entsteht nur durch Züge selbst, und deren checkWinner() setzt
+        // isDraw – im laufenden Spiel (winner == null && !isDraw) ist isBlocked()
+        // folglich immer falsch.
+        if (!game.isGameOver()) return
         endScreen.draw(
             canvas,
             game.winner,
@@ -702,6 +724,13 @@ class GameView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Gibt den Bitmap-Cache der Kartenbilder frei (aufgerufen aus
+     *  MainActivity.onLowMemory); der Cache füllt sich beim nächsten Zeichnen
+     *  erneut on demand. */
+    fun clearCardArtCache() {
+        cardArt.clearCache()
+    }
+
     private fun name(player: Int) = playerNames[player]
 
     private fun drawSlot(canvas: Canvas, pile: Pile, pos: PointF) {
@@ -860,6 +889,9 @@ class GameView(context: Context) : View(context) {
         val h = w * 1.45f
         if (cardStyle == CardStyle.CLASSIC) {
             val bitmap = cardArt.bitmap(card, w, h)
+            // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
+            // aus vorherigen Zeichenoperationen (z. B. Trennlinien) auf die Bitmap übertragen
+            paint.alpha = 255
             canvas.drawBitmap(bitmap, x, y, paint)
         } else {
             drawFaceCanvas(canvas, card, x, y, w, h, alignRight)
@@ -934,8 +966,12 @@ class GameView(context: Context) : View(context) {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
                     // wird die gültige Folge ab der gegriffenen Karte (Hausregel),
                     // ansonsten nur die oberste Karte.
+                    // Issue #25: !game.isBlocked() entfällt – !game.isGameOver()
+                    // schließt die Blockade mit ein: checkWinner() pflegt isDraw
+                    // nach jedem Zug, eine frische Blockade ohne Spielende kann
+                    // im laufenden Spiel nicht bestehen.
                     val pile = game.allPiles
-                        .takeIf { inspectPile == null && !game.isBlocked() && !game.isGameOver() && inputAllowed() }
+                        .takeIf { inspectPile == null && !game.isGameOver() && inputAllowed() }
                         ?.firstOrNull { p ->
                             game.isSource(p) &&
                                 (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
@@ -991,8 +1027,10 @@ class GameView(context: Context) : View(context) {
                     SystemClock.elapsedRealtime() - twoFingerTapTime < TWO_FINGER_TAP_MS
                 twoFingerTapTime = 0L
                 when {
-                    // End-Screen (Issue #4): nur seine beiden Buttons reagieren
-                    game.isGameOver() || game.isBlocked() -> handleEndScreenTap(x, y)
+                    // End-Screen (Issue #4): nur seine beiden Buttons reagieren.
+                    // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw)
+                    // mit ab – checkWinner() pflegt isDraw nach jedem Zug.
+                    game.isGameOver() -> handleEndScreenTap(x, y)
                     // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
                     twoFingerTap && undoAvailable() -> performUndo()
                     // Tap auf den Einstellungen-Button: Hausregeln öffnen

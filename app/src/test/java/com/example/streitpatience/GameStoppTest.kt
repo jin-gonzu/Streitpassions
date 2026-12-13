@@ -228,7 +228,7 @@ class GameStoppTest {
     }
 
     @Test
-    fun testStopp_ReserveMoveUncoversAce_MissedMoveStillShownInDialog() {
+    fun testStopp_ReserveMoveUncoversAce_NotClaimable() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
@@ -237,18 +237,69 @@ class GameStoppTest {
         game.reserves[p].cards.add(Card(Suit.PIK, 6, p, true))
         // A legt die Pik 6 vom Stapel aufs leere Tableau; dadurch wird das Ass aufgedeckt
         assertTrue(game.move(game.reserves[p], game.tableau[0]))
-        assertEquals(p, game.stoppClaimableFor)
+        // Das Ass war VOR dem Zug verdeckt und damit nicht spielbar: Ein erst durch
+        // den Zug aufgedeckter Pflichtzug kann nicht übersehen worden sein (Issue #19).
+        assertNull("Aufgedecktes Ass erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse("Gegner darf nicht stoppen", game.claimStopp(1 - p))
+        assertNull("Kein Stopp-Dialog", game.lastStopp)
+        // Der Zug bleibt gültig: Pik 6 auf dem Tableau, Ass offen auf dem Stapel
+        assertEquals(6, game.tableau[0].top?.rank)
+        assertEquals(1, game.reserves[p].top?.rank)
+        assertTrue(game.reserves[p].top!!.faceUp)
+    }
+
+    @Test
+    fun testStopp_ReserveToTableauUncoversFittingCard_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Ass-Stapel Herz trägt bereits ♥A und ♥2 – eine aufgedeckte ♥3 würde passen.
+        game.foundations[0].cards.add(Card(Suit.HERZ, 1, p, true))
+        game.foundations[0].cards.add(Card(Suit.HERZ, 2, p, true))
+        // Reserve: unten verdeckte ♥3, oben offene ♣5 (passt auf keinen Ass-Stapel)
+        game.reserves[p].cards.add(Card(Suit.HERZ, 3, p, false))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 5, p, true))
+        // ♣5 vom Dreizehner-Stapel aufs leere Tableau legt die ♥3 frei
+        assertTrue(game.move(game.reserves[p], game.tableau[0]))
+        // Die ♥3 war VOR dem Zug verdeckt: Der erst durch den Zug freigelegte
+        // Pflichtzug kann nicht übersehen worden sein (Issue #19).
+        assertNull("Freigelegte ♥3 erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse("Gegner darf nicht stoppen", game.claimStopp(1 - p))
+        assertNull("Kein Stopp-Dialog", game.lastStopp)
+        // Der Zug bleibt gültig: ♣5 auf dem Tableau, ♥3 offen auf dem Stapel
+        assertEquals(5, game.tableau[0].top?.rank)
+        assertEquals(3, game.reserves[p].top?.rank)
+        assertTrue(game.reserves[p].top!!.faceUp)
+    }
+
+    @Test
+    fun testStopp_ReserveToTableau_WithPreExistingTableauMove_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // ♦A liegt bereits auf dem Ass-Stapel; die Tableau-♦2 ist damit schon VOR
+        // dem Zug ein Pflichtzug. Der Spieler legt stattdessen ♥3 vom Stapel
+        // (passt auf keinen Ass-Stapel) auf ein leeres Tableau-Feld.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        game.reserves[p].cards.add(Card(Suit.HERZ, 3, p, true))
+        assertTrue(game.move(game.reserves[p], game.tableau[1]))
+        assertEquals("Bereits möglicher Tableau-Pflichtzug bleibt Stopp-Grund", p, game.stoppClaimableFor)
         assertTrue(game.claimStopp(1 - p))
         val info = game.lastStopp!!
-        // gemachter Fehler: Pik 6 vom Stapel
-        assertEquals(6, info.playedCard?.rank)
+        // gemachter Fehler: ♥3 vom Stapel aufs Tableau
+        assertEquals(3, info.playedCard?.rank)
         assertEquals(PileType.RESERVE, info.playedFrom?.type)
-        // übersehener Pflichtzug ist das aufgedeckte Ass – nicht "?"
-        assertEquals(1, info.missedCard?.rank)
-        assertEquals(PileType.RESERVE, info.missedFrom?.type)
+        assertEquals(PileType.TABLEAU, info.playedTo?.type)
+        // übersehener Pflichtzug: ♦2 vom Tableau auf den Ass-Stapel
+        assertEquals(2, info.missedCard?.rank)
+        assertEquals(PileType.TABLEAU, info.missedFrom?.type)
         assertEquals(PileType.FOUNDATION, info.missedTo?.type)
-        // Reserve wieder im Zustand vor dem Zug: 6 oben aufgedeckt, Ass darunter verdeckt
-        assertEquals(6, game.reserves[p].top?.rank)
+        // Reserve wieder im Zustand vor dem Zug: ♥3 oben, ♣9 darunter verdeckt
+        assertEquals(3, game.reserves[p].top?.rank)
         assertTrue(game.reserves[p].top!!.faceUp)
         assertFalse(game.reserves[p].cards[0].faceUp)
     }
@@ -347,5 +398,119 @@ class GameStoppTest {
         val info = game.lastStopp!!
         assertEquals(2, info.missedCard?.rank)
         assertEquals(PileType.TABLEAU, info.missedFrom?.type)
+    }
+
+    // ========== Stopp-Eingabe entkoppelt vom Zug-Input (Issue #22) ==========
+
+    /** Legt einen mid-turn-Ablegezug an, der einen schon vorher möglichen
+     *  Pflichtzug übersieht: Der Anspruch entsteht, ohne dass der Zug wechselt. */
+    private fun midTurnClaimSetup(): Int {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // ♦A liegt auf dem Ass-Stapel; die Tableau-♦2 ist damit schon VOR dem Zug
+        // ein Pflichtzug. Der Spieler legt stattdessen ♥3 vom Stapel auf ein
+        // leeres Tableau-Feld – ein Zug OHNE Zugwechsel.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        game.reserves[p].cards.add(Card(Suit.HERZ, 3, p, true))
+        assertTrue(game.move(game.reserves[p], game.tableau[1]))
+        return p
+    }
+
+    @Test
+    fun testStopp_ClaimAllowedMidTurn_ForOpponent() {
+        val p = midTurnClaimSetup()
+        assertEquals("Anspruch zeigt auf den Säumigen", p, game.stoppClaimableFor)
+        assertEquals("Zug läuft noch: Der Säumige ist weiterhin am Zug", p, game.currentPlayer)
+        // Issue #22: Die Stopp-Eingabe ist vom Zug-Input entkoppelt – die alte
+        // View-Bedingung inputAllowed() (currentPlayer == localPlayer) verwehrte
+        // dem Gegner den Ruf genau in diesem mid-turn-Fenster.
+        assertTrue("Gegner darf mitten im Zug des Säumigen rufen",
+            game.stoppClaimAllowedFor(1 - p))
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Stopp-Rufer ist am Zug", 1 - p, game.currentPlayer)
+    }
+
+    @Test
+    fun testStopp_ClaimNotAllowedForOffenderHisOwnView() {
+        val p = midTurnClaimSetup()
+        assertFalse("Auf dem Gerät des Säumigen bleibt der Ruf verwehrt",
+            game.stoppClaimAllowedFor(p))
+        assertFalse(game.claimStopp(p))
+    }
+
+    @Test
+    fun testStopp_ClaimAllowedOnSharedDevice() {
+        midTurnClaimSetup()
+        // Lokaler 2-Spieler-Modus (localPlayer == null): Der Gegner des Säumigen
+        // ruft am selben Gerät – auch mitten in dessen Zug.
+        assertTrue("Am selben Gerät darf der Gegner des Säumigen rufen",
+            game.stoppClaimAllowedFor(null))
+    }
+
+    @Test
+    fun testStopp_ClaimNotAllowedWithoutOpenClaim() {
+        game.newGame()
+        assertNull("Kein offener Anspruch", game.stoppClaimableFor)
+        assertFalse(game.stoppClaimAllowedFor(null))
+        assertFalse(game.stoppClaimAllowedFor(0))
+        assertFalse(game.stoppClaimAllowedFor(1))
+    }
+
+    // ========== Säumiger im Stopp-Hinweis (Issue #27: Statuszeile nennt den Offender) ==========
+
+    /** Legt einen claimbaren Zustand an und ruft "Stopp!": Der Rufende ist
+     *  danach am Zug – der Hinweis (stoppHint) muss trotzdem den Säumigen
+     *  liefern, damit die Statuszeile ihn nennen kann. */
+    private fun claimAndHint(): Int {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        reserveAce(p) // Pflichtzug: Ass auf dem Dreizehner-Stapel
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertTrue(game.claimStopp(1 - p))
+        return p
+    }
+
+    @Test
+    fun testStopp_OffenderNamedWhileHintActive() {
+        val p = claimAndHint()
+        assertTrue("Hinweis aktiv nach dem Ruf", game.stoppHint)
+        assertEquals("Rufender ist am Zug", 1 - p, game.currentPlayer)
+        assertEquals(
+            "Hinweis nennt den Säumigen, nicht den am Zug befindlichen Rufenden",
+            p, game.stoppOffender
+        )
+    }
+
+    @Test
+    fun testStopp_OffenderNullWithoutHint() {
+        assertNull("Ohne Stopp-Hinweis gibt es keinen Säumigen", game.stoppOffender)
+        claimAndHint()
+        // Nächster Zug (des Rufenden) beendet den Hinweis
+        val caller = game.currentPlayer
+        game.hands[caller].cards.add(Card(Suit.KREUZ, 9, caller, true))
+        assertTrue(game.move(game.hands[caller], game.tableau[0]))
+        assertFalse(game.stoppHint)
+        assertNull("Nach dem Zug ist der Hinweis verbraucht", game.stoppOffender)
+    }
+
+    @Test
+    fun testStopp_OffenderSurvivesRestore() {
+        val p = claimAndHint()
+        // lastStopp wird weder serialisiert noch geparcelt – auf dem
+        // Multiplayer-Gast bzw. nach Wiederherstellung muss sich der Säumige
+        // aus dem Rufenden (currentPlayer) ableiten lassen.
+        val restored = Game()
+        restored.deserialize(game.serialize())
+        assertTrue("Hinweis gehört zum serialisierten Zustand", restored.stoppHint)
+        assertEquals("currentPlayer ist der Rufende", 1 - p, restored.currentPlayer)
+        assertEquals(
+            "Säumiger wird auch ohne lastStopp korrekt abgeleitet",
+            p, restored.stoppOffender
+        )
     }
 }

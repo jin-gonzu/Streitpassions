@@ -1,6 +1,7 @@
 package com.example.streitpatience
 
 import com.example.streitpatience.multiplayer.MultiplayerProtocol
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -132,5 +133,50 @@ class MultiplayerProtocolTest {
             assertEquals(host.serialize(), guest.serialize())
         }
         assertTrue("Kein Zug möglich – Szenario prüfen", moves > 0)
+    }
+
+    // ========== Hausregeln im synchronisierten Zustand (Issue #24) ==========
+
+    @Test
+    fun `Serialize-Deserialize-Roundtrip mit nicht-Default-GameRules haelt rules fest`() {
+        val host = Game()
+        host.rules = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        )
+        // Gast startet mit eigenen, davon abweichenden Hausregeln
+        val guest = Game()
+        guest.rules = GameRules(stoppRuleEnabled = true, movePriorityEnforced = true)
+
+        val msg = MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        guest.deserialize(MultiplayerProtocol.gameOf(msg)!!)
+
+        assertEquals(host.rules, guest.rules)
+        // Beide Geräte serialisieren identisch -> gleiche Regelbasis für die
+        // Zug-Validierung auf beiden Geräten
+        assertEquals(host.serialize(), guest.serialize())
+    }
+
+    @Test
+    fun `Serialisierung ohne rules-Feld faellt auf Default-GameRules zurueck`() {
+        // Altes Format (App-Versionen vor Issue #24): serialize() ohne
+        // rules-Objekt. Der Empfänger muss die Standardregeln übernehmen,
+        // statt seine eigenen Hausregeln beizubehalten.
+        val game = Game()
+        val root = JSONObject(game.serialize())
+        assertTrue("Voraussetzung: rules ist Teil der Serialisierung", root.has("rules"))
+        root.remove("rules")
+
+        game.rules = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        )
+        game.deserialize(root.toString())
+
+        assertEquals(GameRules(), game.rules)
     }
 }

@@ -20,10 +20,10 @@ keystore.properties
 *.pem
 
 # Java/Kotlin
-*.class\r
-*.jar\r
-!gradle/wrapper/gradle-wrapper.jar\r
-*.log\r
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.log
 bin/
 
 # Android specific

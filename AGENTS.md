@@ -350,9 +350,9 @@ dependencies {
 ## 🔄 Self-Update-System (inspiriert von jin-gonzu/Sodoku-App)
 
 ### Versionierungsschema
-- **Tag-Format:** `v<Major>.<Minor>.<Patch>` (z. B. `v1.0.0`)
-- **Version-Code:** `Major * 10000 + Minor * 100 + Patch` (z. B. `v1.2.3` → `10203`)
-- **Version-Name:** `Major.Minor.Patch` (z. B. `1.0.0`)
+- **Tag-Format:** `v<Major>.<Minor>.<Patch>` oder `v<Major>.<Minor>` (z. B. `v1.0.0`, `v0.1`); Suffix erlaubt (`v0.1-rc1`). Fehlt der Patch, zählt er als 0.
+- **Version-Code:** `Major * 10000 + Minor * 100 + Patch` (z. B. `v1.2.3` → `10203`, `v0.1` → `100`); nur für Minor < 100 und Patch < 100 eindeutig – die CI weist solche Tags ab (Issue #27)
+- **Version-Name:** `Major.Minor[.Patch]` (z. B. `1.0.0`, `0.1`)
 
 ### GitHub Actions Workflow (`.github/workflows/release.yml`)
 ```yaml
@@ -364,7 +364,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag/Ref des Releases (z. B. v1.0.0)'
+        description: 'Tag/Ref des Releases (z. B. v1.0.0 oder v0.1)'
         required: false
         type: string
         default: ''
@@ -929,14 +929,14 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 - ✅ `configChanges` für rotation in Manifest
 
 ### 3. **Versionierung**
-- Version-Code: `Major * 10000 + Minor * 100 + Patch`
-- Beispiel: `v1.2.3` → `10203`
-- Git-Tags: `v1.0.0`, `v1.0.1`, etc.
+- Version-Code: `Major * 10000 + Minor * 100 + Patch` (fehlender Patch zählt als 0); Minor und Patch müssen < 100 sein – die CI weist Tags mit Minor/Patch >= 100 ab, da die Codes sonst kollidieren würden (Issue #27)
+- Beispiele: `v1.2.3` → `10203`, `v0.1` → `100`
+- Git-Tags: `v0.1`, `v1.0.0`, `v1.0.1`, etc. (Format `vX.Y` oder `vX.Y.Z`)
 
 ### 4. **Proguard/R8**
 - Für Release-Builds aktiviert
 - Standard-Regeln für AndroidX und Kotlin
-- Alle eigenen Klassen behalten (kein Shrinking für Game-Logik)
+- Eigene Regeln bewusst minimal (Issue #27): keine blanket-keeps mehr – die Standard-Regeln decken Manifest-Komponenten, Parcelable-CREATOR und Enums ab; die App nutzt keine Reflection (vgl. `app/proguard-rules.pro`)
 
 ### 5. **Abhängigkeiten**
 - **Kotlin:** 1.9.22
@@ -975,6 +975,7 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 | [Datum] | Self-Update-System integriert | Mistral Vibe |
 | [Datum] | Hochformat festlegen | Mistral Vibe |
 | [Datum] | minSdk = 26 festlegen | Mistral Vibe |
+| 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
 
 ---
 
@@ -988,4 +989,4 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 ---
 
 *Erstellt von: Mistral Vibe*
-*Letzte Aktualisierung: [Datum]*
+*Letzte Aktualisierung: 2026-12-12*

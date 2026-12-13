@@ -138,6 +138,24 @@ class MainActivity : Activity() {
         }
         extraGameView.endScreenScores = ::endScreenScoreSummary
         extraGameView.onEndToMenu = { showStartMenu() }
+        // Klopfen-Button (Stopp) im Extra-Layout (Issue #23): gleiche Logik wie
+        // ExtraVerticalGameView – ruft Stopp für den Nicht-Offender, sobald ein
+        // übersehener Pflichtzug vorliegt (auch mitten im Zug des Säumigen)
+        extraGameView.onKnockClick = {
+            val g = gameView.game
+            val offender = g.stoppClaimableFor
+            if (offender != null) {
+                val caller = extraGameView.localPlayer?.takeIf { it != offender } ?: (1 - offender)
+                if (g.claimStopp(caller)) {
+                    g.lastStopp?.let { showStoppDialog(it) }
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                    gameView.onLocalAction?.invoke()
+                }
+            }
+        }
         // ExtraVerticalGameView-Callbacks: gleiche Logik wie ExtraGameView (ohne Rückgängig-Button)
         extraVerticalGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
         extraVerticalGameView.onBackClick = { showStartMenu() }
@@ -273,16 +291,22 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
-    /** Lädt den gespeicherten Kartenstil pro Layout in die Views. */
+    /**
+     * Lädt den gespeicherten Kartenstil pro Layout in die Views.
+     * Issue #28: Release-Builds erzwingen MODERN – ein gespeicherter
+     * CLASSIC-Wert (z. B. aus einer älteren Installation) greift dort nicht.
+     */
     private fun applyCardStyles() {
         val ls = LayoutSettings(this)
-        gameView.cardStyle = ls.loadCardStyle(LayoutMode.CLASSIC)
-        zonesGameView.cardStyle = ls.loadCardStyle(LayoutMode.ZONES)
-        extraGameView.cardStyle = ls.loadCardStyle(LayoutMode.EXTRA)
-        extraVerticalGameView.cardStyle = ls.loadCardStyle(LayoutMode.EXTRA_VERTICAL)
+        fun styleFor(mode: LayoutMode): CardStyle =
+            if (BuildConfig.DEBUG) ls.loadCardStyle(mode) else CardStyle.MODERN
+        gameView.cardStyle = styleFor(LayoutMode.CLASSIC)
+        zonesGameView.cardStyle = styleFor(LayoutMode.ZONES)
+        extraGameView.cardStyle = styleFor(LayoutMode.EXTRA)
+        extraVerticalGameView.cardStyle = styleFor(LayoutMode.EXTRA_VERTICAL)
     }
 
+    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
     private fun applyLayoutMode() {
         val zones = layoutMode == LayoutMode.ZONES
         val extra = layoutMode == LayoutMode.EXTRA
@@ -395,16 +419,19 @@ class MainActivity : Activity() {
             setOnClickListener { startGame() }
         }, wrapLP())
 
-        // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich
-        startMenu.addView(Button(this).apply {
-            text = getString(R.string.mp_menu_host)
-            setOnClickListener { startBluetoothHosting() }
-        }, wrapLP().apply { topMargin = pad })
+        // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
+        // Im Release ausgeblendet (nur Debug/testbar), Code bleibt erhalten.
+        if (BuildConfig.DEBUG) {
+            startMenu.addView(Button(this).apply {
+                text = getString(R.string.mp_menu_host)
+                setOnClickListener { startBluetoothHosting() }
+            }, wrapLP().apply { topMargin = pad })
 
-        startMenu.addView(Button(this).apply {
-            text = getString(R.string.mp_menu_join)
-            setOnClickListener { startBluetoothJoin() }
-        }, wrapLP().apply { topMargin = pad / 2 })
+            startMenu.addView(Button(this).apply {
+                text = getString(R.string.mp_menu_join)
+                setOnClickListener { startBluetoothJoin() }
+            }, wrapLP().apply { topMargin = pad / 2 })
+        }
 
         startMenu.addView(TextView(this).apply {
             text = getString(R.string.menu_highscores)
@@ -571,7 +598,7 @@ class MainActivity : Activity() {
         try {
             g.deserialize(json)
         } catch (e: Exception) {
-            // Defekte Daten: verwerfen,Menu mit neuem Spiel starten
+            // Defekte Daten: verwerfen, Menü mit neuem Spiel starten
             prefs().edit().remove(KEY_SAVED_GAME).apply()
             return false
         }
@@ -593,6 +620,9 @@ class MainActivity : Activity() {
         extraGameView.invalidate()
         extraVerticalGameView.invalidate()
         gameStarted = true
+        // Nach Prozess-Tod muss die KI wieder anziehen, wenn sie am Zug ist
+        // (kickAi wird sonst nur bei Konfigurationswechseln/Rotation aufgerufen)
+        if (g.vsAi) gameView.kickAi()
         return true
     }
 
@@ -615,6 +645,19 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         saveGameState()
+    }
+
+    /**
+     * Speicherdruck (Issue #27): Bitmap-Caches der Kartenbilder in allen
+     * Layout-Views freigeben – gemeinsam mehrere MB an ARGB-Bitmaps; sie
+     * werden beim nächsten Zeichnen on demand neu dekodiert.
+     */
+    override fun onLowMemory() {
+        super.onLowMemory()
+        gameView.clearCardArtCache()
+        zonesGameView.clearCardArtCache()
+        extraGameView.clearCardArtCache()
+        extraVerticalGameView.clearCardArtCache()
     }
 
     // ========== Bluetooth-Multiplayer ==========
@@ -881,8 +924,14 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // Hausregeln aus den Einstellungen auf das laufende Spiel anwenden
-        // (auch nach Rückkehr aus der SettingsActivity)
-        gameView.game.rules = GameSettings(this).load()
+        // (auch nach Rückkehr aus der SettingsActivity) – aber nicht in einer
+        // laufenden Bluetooth-Partie: Dort ist das Regelwerk des Hosts Teil des
+        // synchronisierten Spielzustands (Game.serialize, Issue #24). Lokales
+        // Überschreiben ließe beide Geräte nach abweichenden Regeln
+        // validieren -> Desync.
+        if (multiplayerManager.state.value !is MultiplayerManager.UiState.Playing) {
+            gameView.game.rules = GameSettings(this).load()
+        }
         // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch, Zonen und Extra)
         layoutMode = LayoutSettings(this).load()
         applyCardStyles()

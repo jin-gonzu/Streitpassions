@@ -120,19 +120,22 @@ class SettingsActivity : Activity() {
             addView(layoutExtra)
             addView(layoutExtraVertical)
         }
-        // Kartenstil pro Layout wählbar
+        // Kartenstil pro Layout wählbar; Issue #28: Klassische PNG-Karten sind
+        // nur im Debug-Build wählbar, der Release bietet ausschließlich Modern an.
         cardStyleSpinners = LayoutMode.entries.associateWith { mode ->
             Spinner(this).apply {
-                val styles = listOf(
+                val styles = if (BuildConfig.DEBUG) listOf(
                     getString(R.string.card_style_modern),
                     getString(R.string.card_style_classic)
-                )
+                ) else listOf(getString(R.string.card_style_modern))
                 adapter = ArrayAdapter(
                     this@SettingsActivity,
                     android.R.layout.simple_spinner_dropdown_item,
                     styles
                 )
-                setSelection(if (layoutSettings.loadCardStyle(mode) == CardStyle.CLASSIC) 1 else 0)
+                setSelection(
+                    if (BuildConfig.DEBUG && layoutSettings.loadCardStyle(mode) == CardStyle.CLASSIC) 1 else 0
+                )
             }
         }
 
@@ -237,7 +240,9 @@ class SettingsActivity : Activity() {
         for ((mode, spinner) in cardStyleSpinners) {
             layoutSettings.saveCardStyle(
                 mode,
-                if (spinner.selectedItemPosition == 1) CardStyle.CLASSIC else CardStyle.MODERN
+                // Issue #28: Im Release wird nie CLASSIC gespeichert (Spinner bietet nur Modern)
+                if (BuildConfig.DEBUG && spinner.selectedItemPosition == 1) CardStyle.CLASSIC
+                else CardStyle.MODERN
             )
         }
         finish()

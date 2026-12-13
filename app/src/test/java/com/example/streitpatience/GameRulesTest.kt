@@ -235,4 +235,36 @@ class GameRulesTest {
         assertFalse(game.autoPlayHandCard())
         assertEquals(1, game.hands[0].cards.size)
     }
+
+    // ========== JSON-Serialisierung (Issue #24: Hausregeln im Spielzustand) ==========
+
+    @Test
+    fun testToJsonFromJson_RoundtripPreservesRules() {
+        val rules = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        )
+        assertEquals(rules, GameRules.fromJson(rules.toJson()))
+    }
+
+    @Test
+    fun testFromJson_NullFallsBackToDefaultRules() {
+        // Serialisierungen vor Issue #24 enthalten kein rules-Objekt
+        assertEquals(GameRules(), GameRules.fromJson(null))
+    }
+
+    @Test
+    fun testFromJson_UnknownVersionFallsBackToDefaultRules() {
+        val json = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            sequenceMovesEnabled = false
+        ).toJson()
+        json.put("v", GameRules.RULES_JSON_VERSION + 1)
+        // Zukünftiges/unbekanntes Format: Standardregeln statt Fehlinterpretation
+        assertEquals(GameRules(), GameRules.fromJson(json))
+    }
 }

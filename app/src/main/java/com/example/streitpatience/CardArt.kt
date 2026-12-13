@@ -87,17 +87,23 @@ class CardArt(private val context: Context) {
 
     fun backResourceKey(owner: Int): String = "back_${if (owner == 0) "red" else "black"}"
 
-    /** Bitmap zur Karte in Zielgröße [w] x [h]; bei fehlender Ressource eine leere Bitmap. */
+    /** Bitmap zur Karte in Zielgröße [w] x [h]; bei fehlender Ressource eine leere Bitmap.
+     *  Der Cache-Schlüssel enthält Breite UND Höhe (Issue #27): Die Layouts
+     *  mischen Kartenformate (z. B. Block-Karten hochkant, Häuser-Karten im
+     *  Senkrecht-Layout quer), gleiche Breite darf keine falsch skalierte
+     *  Bitmap aus dem Cache liefern. */
     fun bitmap(resourceKey: String, w: Float, h: Float): Bitmap {
-        val key = "${resourceKey}_${w.toInt()}"
+        val key = "${resourceKey}_${w.toInt()}x${h.toInt()}"
         bitmapCache[key]?.let { return it }
         val empty = Bitmap.createBitmap(
             w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888
         )
         val resourceId = cardDrawableIds[resourceKey] ?: 0
         if (resourceId == 0) return empty.also { bitmapCache[key] = it }
+        // inMutable bewusst weggelassen (Issue #27): Die Bitmaps werden nur
+        // gezeichnet, nie pixelweise verändert – mutable Bitmaps bräuchten
+        // nur zusätzlichen Speicher.
         val options = BitmapFactory.Options().apply {
-            inMutable = true
             inScaled = true
         }
         val source = BitmapFactory.decodeResource(context.resources, resourceId, options)

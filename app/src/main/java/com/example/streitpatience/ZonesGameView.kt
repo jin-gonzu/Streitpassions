@@ -152,6 +152,13 @@ class ZonesGameView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Gibt den Bitmap-Cache der Kartenbilder frei (aufgerufen aus
+     *  MainActivity.onLowMemory); der Cache füllt sich beim nächsten Zeichnen
+     *  erneut on demand. */
+    fun clearCardArtCache() {
+        cardArt.clearCache()
+    }
+
     companion object {
         // Farben aus dem Design-Mockup
         private val INK = Color.parseColor("#171717")
@@ -265,9 +272,13 @@ class ZonesGameView(context: Context) : View(context) {
             }
         }
 
-        // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem
+        // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem.
+        // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab – die teure
+        // Live-Prüfung isBlocked() ist redundant: Eine Blockade entsteht nur durch
+        // Züge selbst, und deren checkWinner() setzt isDraw; im laufenden Spiel
+        // (winner == null && !isDraw) ist isBlocked() folglich immer falsch.
         val endG = game
-        if (endG != null && (endG.isGameOver() || endG.isBlocked())) {
+        if (endG != null && endG.isGameOver()) {
             endScreen.draw(
                 canvas,
                 endG.winner,
@@ -376,8 +387,10 @@ class ZonesGameView(context: Context) : View(context) {
                 g.vsAi -> R.string.zone_turn_computer
                 else -> R.string.zone_turn_opponent
             }
+            // Nach claimStopp() ist currentPlayer der Rufende – der Hinweis
+            // nennt den Säumigen, der den Pflichtzug übersehen hat (Issue #27)
             val statusText = if (g.stoppHint)
-                "Stopp! ${playerNames[g.currentPlayer]} muss den Pflichtzug ausführen"
+                "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen"
             else context.getString(statusRes)
             paint.textAlign = Paint.Align.RIGHT
             paint.textSize = 11f * u
@@ -395,7 +408,10 @@ class ZonesGameView(context: Context) : View(context) {
         // Nächste Timer-Aktualisierung nur anstoßen, solange eine Partie läuft
         // (Issue #16) – keine Dauerninvalidierung im End-Screen oder ohne Spiel;
         // dort friert die Anzeige bzw. aktualisieren allein die Touch-Events.
-        if (g != null && !g.isGameOver() && !g.isBlocked()) postInvalidateDelayed(1000)
+        // Issue #25: !isGameOver() genügt – auch das Blockade-Ende steckt in
+        // isDraw (O(1), von checkWinner() gepflegt); die teure isBlocked()-
+        // Prüfung im Sekunden-Tick entfällt.
+        if (g != null && !g.isGameOver()) postInvalidateDelayed(1000)
     }
 
     // ========== Zonen-Rahmen ==========
@@ -564,15 +580,19 @@ class ZonesGameView(context: Context) : View(context) {
 
     // ========== „Stopp!“-Ruf (analog GameView) ==========
 
-    /** Der Gegner darf „Stopp!“ rufen, wenn der aktuelle Spieler einen Pflichtzug übersehen hat. */
+    /** „Stopp!“ ist möglich, sobald ein Pflichtzug übersehen wurde – auch
+     *  mitten im Zug des Säumigen (Issue #22, analog GameView). */
     private fun isStoppClaimable(): Boolean {
         val g = game ?: return false
         return g.winner == null && g.stoppClaimableFor != null &&
-            g.stoppClaimableFor != g.currentPlayer
+            !(g.vsAi && g.stoppClaimableFor == 0) // gegen den Menschen klopft die KI selbst (kickAi)
     }
 
-    /** „Stopp!“ ruft im Multiplayer nur der lokale Spieler, wenn er am Zug ist. */
-    private fun stoppClaimAllowed(): Boolean = inputAllowed()
+    /** „Stopp!“ ist vom Zug-Input entkoppelt (Issue #22): Der lokale Spieler
+     *  darf rufen, sobald der Gegner der Säumige ist – unabhängig davon, wer
+     *  gerade am Zug ist. */
+    private fun stoppClaimAllowed(): Boolean =
+        game?.stoppClaimAllowedFor(localPlayer) ?: false
 
     /** „Stopp!“-Button wie in GameView: rote Fläche mit weißem „STOPP!“-Text. */
     private fun drawStoppButton(canvas: Canvas, u: Float) {
@@ -718,6 +738,9 @@ class ZonesGameView(context: Context) : View(context) {
         }
         if (cardStyle == CardStyle.CLASSIC && owner >= 0) {
             val bmp = cardArt.bitmap(cardArt.backResourceKey(owner), rect.width(), rect.height())
+            // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
+            // aus vorherigen Zeichenoperationen (z. B. Karten-Fading) auf die Bitmap übertragen
+            paint.alpha = 255
             canvas.drawBitmap(bmp, null, rect, paint)
             if (upsideDown) canvas.restore()
             return
@@ -743,6 +766,9 @@ class ZonesGameView(context: Context) : View(context) {
         }
         if (cardStyle == CardStyle.CLASSIC) {
             val bmp = cardArt.bitmap(card, rect.width(), rect.height())
+            // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
+            // aus vorherigen Zeichenoperationen (z. B. Karten-Fading) auf die Bitmap übertragen
+            paint.alpha = 255
             canvas.drawBitmap(bmp, null, rect, paint)
             if (highlighted) {
                 paint.style = Paint.Style.STROKE
@@ -919,42 +945,44 @@ class ZonesGameView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 touchStart.set(x, y)
                 moved = false
-                // End-Screen offen (Issue #4): HUD-Buttons und Zonen reagieren nicht
-                val gOver = game?.let { it.isGameOver() || it.isBlocked() } == true
+                // End-Screen offen (Issue #4): HUD-Buttons und Zonen reagieren nicht.
+                // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab.
+                val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
                 downOnUndo = !gOver && !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
                 if (!downOnBack && !downOnSettings && !downOnUndo) {
                     val g = game
-                    if (g != null && !gOver && inputAllowed() && !g.isBlocked() && g.winner == null) {
-                        {
-                            // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
-                            val pile = g.allPiles.firstOrNull { p ->
-                                g.isSource(p) &&
-                                    (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
-                                    else baseRectOf(p)?.contains(x, y) == true)
+                    // Issue #25: !g.isBlocked() entfällt – gOver prüft bereits
+                    // isGameOver(); ohne Spielende kann keine Blockade bestehen
+                    // (checkWinner() pflegt isDraw nach jedem Zug).
+                    if (g != null && !gOver && inputAllowed() && g.winner == null) {
+                        // Kartenfolge greifen: im Tableau jede Karte, sonst nur die oberste
+                        val pile = g.allPiles.firstOrNull { p ->
+                            g.isSource(p) &&
+                                (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
+                                else baseRectOf(p)?.contains(x, y) == true)
+                        }
+                        if (pile != null) {
+                            val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
+                            else pile.cards.lastIndex
+                            val count = when {
+                                pile.type != PileType.TABLEAU -> 1
+                                !g.rules.sequenceMovesEnabled ->
+                                    if (index == pile.cards.lastIndex) 1 else 0
+                                g.isRun(pile, index) -> pile.cards.size - index
+                                index == pile.cards.lastIndex -> 1
+                                else -> 0
                             }
-                            if (pile != null) {
-                                val index = if (pile.type == PileType.TABLEAU) hitCardIndex(pile, x, y)
-                                else pile.cards.lastIndex
-                                val count = when {
-                                    pile.type != PileType.TABLEAU -> 1
-                                    !g.rules.sequenceMovesEnabled ->
-                                        if (index == pile.cards.lastIndex) 1 else 0
-                                    g.isRun(pile, index) -> pile.cards.size - index
-                                    index == pile.cards.lastIndex -> 1
-                                    else -> 0
-                                }
-                                if (count > 0) {
-                                    val rect = if (pile.type == PileType.TABLEAU) tableauCardRect(pile, index)!!
-                                    else baseRectOf(pile)!!
-                                    grabOffset.set(x - rect.left, y - rect.top)
-                                    dragPos.set(rect.left, rect.top)
-                                    dragFrom = pile
-                                    dragCount = count
-                                    dragW = CARD_W * scaleU
-                                    dragH = CARD_H * scaleV
-                                }
+                            if (count > 0) {
+                                val rect = if (pile.type == PileType.TABLEAU) tableauCardRect(pile, index)!!
+                                else baseRectOf(pile)!!
+                                grabOffset.set(x - rect.left, y - rect.top)
+                                dragPos.set(rect.left, rect.top)
+                                dragFrom = pile
+                                dragCount = count
+                                dragW = CARD_W * scaleU
+                                dragH = CARD_H * scaleV
                             }
                         }
                     }
@@ -970,43 +998,46 @@ class ZonesGameView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 when {
-                    // End-Screen offen (Issue #4): nur seine beiden Buttons reagieren
-                    game?.let { it.isGameOver() || it.isBlocked() } == true -> handleEndScreenTap(x, y)
+                    // End-Screen offen (Issue #4): nur seine beiden Buttons reagieren.
+                    // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab.
+                    game?.let { it.isGameOver() } == true -> handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     downOnUndo && undoFabRect.contains(x, y) &&
                         undoFabRect.contains(touchStart.x, touchStart.y) -> onUndoClick?.invoke()
-                    // „Stopp!“ rufen: nur der Spieler am Zug, wenn der Gegner einen
-                    // Pflichtzug übersehen hat (analog GameView)
+                    // „Stopp!“ rufen: der lokale Spieler als Gegner des Säumigen –
+                    // auch mitten in dessen Zug (Issue #22, analog GameView);
+                    // mid-turn ist g.currentPlayer der Säumige selbst, deshalb
+                    // ruft grundsätzlich der Nicht-Säumige (1 - offender)
                     dragFrom == null && isStoppClaimable() && stoppClaimAllowed() &&
                         stoppRect.contains(x, y) && stoppRect.contains(touchStart.x, touchStart.y)
                     -> {
                         val g = game
-                        if (g != null && g.claimStopp(g.currentPlayer)) onLocalAction?.invoke()
+                        val offender = g?.stoppClaimableFor
+                        if (g != null && offender != null && g.claimStopp(1 - offender)) {
+                            onLocalAction?.invoke()
+                        }
                     }
                     else -> {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null) {
-                            if (false) {
-                            } else {
-                                // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
-                                val cx = dragPos.x + dragW / 2f
-                                val cy = dragPos.y + dragH / 2f
-                                val start = from.cards.size - dragCount
-                                val target = g.allPiles
-                                    .filter { it !== from && pileAreaRect(it)?.contains(cx, cy) == true }
-                                    .firstOrNull {
-                                        if (dragCount > 1) g.canMoveSequence(from, start, it)
-                                        else g.canMove(from, it)
-                                    }
-                                if (target != null) {
-                                    val ok = if (dragCount > 1) g.moveSequence(from, start, target)
-                                    else g.move(from, target)
-                                    if (ok) {
-                                        onLocalAction?.invoke()
-                                        onAfterAction?.invoke()
-                                    }
+                            // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
+                            val cx = dragPos.x + dragW / 2f
+                            val cy = dragPos.y + dragH / 2f
+                            val start = from.cards.size - dragCount
+                            val target = g.allPiles
+                                .filter { it !== from && pileAreaRect(it)?.contains(cx, cy) == true }
+                                .firstOrNull {
+                                    if (dragCount > 1) g.canMoveSequence(from, start, it)
+                                    else g.canMove(from, it)
+                                }
+                            if (target != null) {
+                                val ok = if (dragCount > 1) g.moveSequence(from, start, target)
+                                else g.move(from, target)
+                                if (ok) {
+                                    onLocalAction?.invoke()
+                                    onAfterAction?.invoke()
                                 }
                             }
                         } else if (g != null) {
@@ -1017,15 +1048,12 @@ class ZonesGameView(context: Context) : View(context) {
                                 if (rect != null && rect.contains(x, y) &&
                                     rect.contains(touchStart.x, touchStart.y)
                                 ) {
-                                    if (false) {
-                                    } else {
-                                        val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                        g.tapHand(hand)
-                                        val after = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
-                                        if (before != after) {
-                                            onLocalAction?.invoke()
-                                            onAfterAction?.invoke()
-                                        }
+                                    val before = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
+                                    g.tapHand(hand)
+                                    val after = g.currentPlayer to (hand.cards.size to hand.top?.faceUp)
+                                    if (before != after) {
+                                        onLocalAction?.invoke()
+                                        onAfterAction?.invoke()
                                     }
                                 }
                             }

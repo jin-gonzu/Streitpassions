@@ -22,6 +22,8 @@ android {
 
     buildFeatures {
         viewBinding = false  // Wir verwenden keine ViewBinding (programmatische UI)
+        // Self-Update: FileProvider für APK-Installation
+        buildConfig = true
     }
 
     compileOptions {
@@ -61,11 +63,6 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-    }
-
-    // Self-Update: FileProvider für APK-Installation
-    buildFeatures {
-        buildConfig = true
     }
 }
 

@@ -1,5 +1,7 @@
 package com.example.streitpatience
 
+import org.json.JSONObject
+
 /**
  * Konfigurierbare Hausregeln (aus der Einstellungen-Aktivität).
  * Standardwerte entsprechen dem Verhalten der Vollregeln:
@@ -77,6 +79,63 @@ data class GameRules(
         return game.allPiles.any {
             it !== hand && it !== game.wastes[player] && game.baseCanMove(hand, it)
         }
+    }
+
+    /**
+     * Serialisiert die Hausregeln als JSON-Objekt, inkl. Formatversion "v"
+     * (Issue #24: Synchronisation im Bluetooth-Multiplayer über
+     * Game.serialize()). Spätere Formatänderungen werden beim Lesen über die
+     * Version erkannt – siehe [RULES_JSON_VERSION].
+     */
+    fun toJson(): JSONObject = JSONObject()
+        .put("v", RULES_JSON_VERSION)
+        .put("stoppRuleEnabled", stoppRuleEnabled)
+        .put("movePriorityEnforced", movePriorityEnforced)
+        .put("handCardRule", handCardRule.name)
+        .put("sequenceMovesEnabled", sequenceMovesEnabled)
+
+    companion object {
+        /**
+         * Formatversion des rules-JSON ("v" in toJson()).
+         *
+         * Abwärtskompatibilität (Issue #24):
+         * - Serialisierungen vor diesem Issue enthalten gar kein "rules"-Objekt:
+         *   fromJson(null) liefert die Standard-GameRules (gleiche Werte wie
+         *   GameSettings.load() ohne gespeicherte Einstellungen).
+         * - Fehlt "v" oder ist es 1, werden die bekannten Felder gelesen;
+         *   einzelne fehlende Felder fallen über die opt*-Defaults auf die
+         *   Standardwerte zurück, ein unbekannter "handCardRule"-Name wird wie
+         *   in GameSettings.load() als FREE gelesen.
+         * - Eine neuere Version (v > 1, zukünftiges Format) wird bewusst als
+         *   Standard-GameRules gelesen, statt Felder fehlzuinterpretieren.
+         *   Sollte sich das Format je ändern, muss zusätzlich
+         *   MultiplayerProtocol.VERSION hochgezählt werden, damit gemischte
+         *   App-Versionen schon am hello-Handshake abgewiesen werden.
+         *   Umgekehrt brechen neue Serialisierungen alte App-Versionen nicht:
+         *   org.json ignoriert das unbekannte Feld "rules" einfach.
+         */
+        const val RULES_JSON_VERSION = 1
+
+        /** Liest Hausregeln; fehlendes Objekt → Standard-GameRules. */
+        fun fromJson(json: JSONObject?): GameRules {
+            if (json == null) return GameRules()
+            if (json.optInt("v", RULES_JSON_VERSION) != RULES_JSON_VERSION) return GameRules()
+            return GameRules(
+                stoppRuleEnabled = json.optBoolean("stoppRuleEnabled", true),
+                movePriorityEnforced = json.optBoolean("movePriorityEnforced", false),
+                handCardRule = enumOrDefault(
+                    // optString liefert "" für fehlenden/unlesbaren Wert;
+                    // enumOrDefault fällt dafür auf FREE zurück
+                    json.optString("handCardRule"), HandCardRuleOption.FREE
+                ),
+                sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true)
+            )
+        }
+
+        /** Enum aus Namen, bei null/unbekanntem Namen der Standard (wie GameSettings.load()). */
+        private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
+            if (name == null) default
+            else runCatching { enumValueOf<T>(name) }.getOrDefault(default)
     }
 }
 

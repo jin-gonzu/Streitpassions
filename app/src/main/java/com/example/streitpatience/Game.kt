@@ -134,7 +134,9 @@ class Game : Parcelable {
     var rules: GameRules = GameRules()
 
     // Rückgängig-Funktion
-    private val moveHistory = mutableListOf<MoveHistory>()
+    // internal, damit Unit-Tests die Historien-Felder nach einem
+    // Parcel-Roundtrip einzeln prüfen können (Issue #20)
+    internal val moveHistory = mutableListOf<MoveHistory>()
 
     init { newGame() }
 
@@ -655,13 +657,17 @@ class Game : Parcelable {
 
     /**
      * Stopp-Anspruch direkt nach einem Ablegen von [from] nach [to] – als konkreter
-     * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!"):
+     * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!").
+     * Maßstab sind ausschließlich die VOR dem Zug erfassten Pflichtzüge
+     * ([preTableauMove]/[preReserveMove]): Nur die schon offene oberste Karte war
+     * spielbar – ein erst durch den Zug aufgedeckter Pflichtzug (z. B. die Karte
+     * unter der vom Dreizehner-Stapel genommenen Karte oder ♦2 erst nach ♦A)
+     * kann nicht übersehen worden sein.
      * - Tableau → Ass-Stapel ist der Pflichtzug selbst: kein Anspruch.
-     * - Hand/Stapel (Reserve) → Ass-Stapel: Anspruch nur, wenn schon VOR dem Zug ein
-     *   Pflichtzug möglich war ([preTableauMove]/[preReserveMove]). Ein erst durch
-     *   diesen Zug freigeschalteter Pflichtzug (z. B. ♦2 erst nach ♦A) ist kein Fehler.
-     * - Jeder andere Zug: Anspruch, wenn danach Tableau → Ass-Stapel oder Stapel → Ass-Stapel
-     *   möglich ist – auch einer, der erst durch das Aufdecken am Dreizehner-Stapel möglich wurde.
+     * - Stapel (Reserve) → Ass-Stapel: Der Stapel-Pflichtzug wurde gerade ausgeführt;
+     *   nur ein bereits möglicher Tableau-Pflichtzug bleibt anrechenbar.
+     * - Jeder andere Zug: Anspruch nur, wenn schon VOR dem Zug ein Tableau- oder
+     *   Stapel-Pflichtzug möglich war.
      */
     private fun computeStoppClaimableFor(
         from: Pile,
@@ -670,12 +676,11 @@ class Game : Parcelable {
         preReserveMove: Triple<Pile, Card, Pile>?
     ): Triple<Pile, Card, Pile>? {
         if (!rules.stoppRuleEnabled || winner != null) return null
-        val p = currentPlayer
         return when {
             to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU -> null
             to.type == PileType.FOUNDATION && from.type == PileType.RESERVE -> preTableauMove
             to.type == PileType.FOUNDATION -> preTableauMove ?: preReserveMove
-            else -> findFoundationMoveFrom(p, PileType.TABLEAU) ?: findFoundationMoveFrom(p, PileType.RESERVE)
+            else -> preTableauMove ?: preReserveMove
         }
     }
 
@@ -737,6 +742,29 @@ class Game : Parcelable {
         if (BuildConfig.DEBUG) GameLog.add("Stopp gerufen von Spieler $byPlayer – Spieler $byPlayer ist am Zug")
         return true
     }
+
+    /**
+     * true, wenn [localPlayer] den offenen Stopp-Anspruch gerade einlösen darf
+     * (Issue #22): Der Anspruch entsteht direkt nach dem Ablegen, also mitten
+     * im Zug des säumigen Spielers – die Stopp-Eingabe ist deshalb vom Zug-Input
+     * (currentPlayer) entkoppelt. Im lokalen 2-Spieler-Modus ([localPlayer] ==
+     * null) ruft der Gegner des Säumigen am selben Gerät.
+     */
+    fun stoppClaimAllowedFor(localPlayer: Int?): Boolean =
+        stoppClaimableFor != null && (localPlayer == null || stoppClaimableFor != localPlayer)
+
+    /**
+     * Säumiger Spieler des letzten "Stopp!"-Rufs, solange der Hinweis aktiv
+     * ist (stoppHint), sonst null. Nach claimStopp() ist der Rufende am Zug
+     * ([currentPlayer]); die Statuszeile der Layouts nennt deshalb über
+     * diese Eigenschaft den Säumigen statt currentPlayer. Fehlt [lastStopp]
+     * (nicht serialisiert, z. B. nach Parcel- oder JSON-Restore beim
+     * Multiplayer-Gast), ist der Säumige der Gegner des Rufenden –
+     * claimStopp() verweigert den Selbst-Ruf.
+     */
+    val stoppOffender: Int?
+        get() = if (!stoppHint) null
+        else lastStopp?.offender ?: 1 - currentPlayer
 
     /**
      * Macht den letzten Eintrag der Zug-Historie rückgängig (auch den
@@ -938,6 +966,11 @@ class Game : Parcelable {
         root.put("stoppHint", stoppHint)
         root.put("startedAtMs", startedAtMs)
         root.put("endedAtMs", endedAtMs)
+        // Hausregeln mitführen (Issue #24): Im Multiplayer übernimmt die Gegenseite
+        // per deserialize() das Regelwerk des Senders – ohne dieses Feld würden beide
+        // Geräte nach ihren eigenen Einstellungen validieren (Desync).
+        // Abwärtskompatibilität: siehe GameRules.fromJson().
+        root.put("rules", rules.toJson())
         root.put("hands", pilesToJson(hands))
         root.put("wastes", pilesToJson(wastes))
         root.put("reserves", pilesToJson(reserves))
@@ -961,6 +994,10 @@ class Game : Parcelable {
         stoppHint = root.optBoolean("stoppHint", false)
         startedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
         endedAtMs = root.optLong("endedAtMs", 0L)
+        // Hausregeln des Senders übernehmen (Issue #24). Fehlt das rules-Objekt
+        // (Serialisierungen älterer App-Versionen), greift der Standard
+        // (Default-GameRules), statt die lokalen Einstellungen zu behalten.
+        rules = GameRules.fromJson(root.optJSONObject("rules"))
         restorePiles(hands, root.getJSONArray("hands"))
         restorePiles(wastes, root.getJSONArray("wastes"))
         restorePiles(reserves, root.getJSONArray("reserves"))
@@ -1013,6 +1050,14 @@ class Game : Parcelable {
         dest.writeInt(if (vsAi) 1 else 0)
         dest.writeLong(startedAtMs)
         dest.writeLong(endedAtMs)
+        // Hausregeln (Issue #24): Boolesche Regeln als int-Flags, Handkarten-Option
+        // als Enum-Ordinal (wie Card.suit). Parcel ist Instance-State innerhalb
+        // derselben App-Version (z. B. Rotation/Prozess-Tod in einer
+        // Multiplayer-Partie), die Ordinal-Kopplung ist daher unproblematisch.
+        dest.writeInt(if (rules.stoppRuleEnabled) 1 else 0)
+        dest.writeInt(if (rules.movePriorityEnforced) 1 else 0)
+        dest.writeInt(rules.handCardRule.ordinal)
+        dest.writeInt(if (rules.sequenceMovesEnabled) 1 else 0)
         // Stapel in fester Reihenfolge von allPiles (Hände, Wastes, Reserven, Tableau, Fundamente)
         dest.writeTypedList(allPiles)
         // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
@@ -1021,6 +1066,9 @@ class Game : Parcelable {
             dest.writeInt(allPiles.indexOf(m.from))
             dest.writeInt(allPiles.indexOf(m.to))
             dest.writeTypedObject(m.card, flags)
+            // kind direkt nach card: Die Schreibreihenfolge muss exakt der
+            // Lese-Reihenfolge in readFromParcel() entsprechen (Issue #20)
+            dest.writeInt(m.kind.ordinal)
             dest.writeInt(m.previousFromSize)
             dest.writeInt(m.previousToSize)
             dest.writeInt(when (m.fromWasFaceUp) { null -> -1; false -> 0; true -> 1 })
@@ -1028,7 +1076,6 @@ class Game : Parcelable {
             dest.writeInt(if (m.wasEndsTurn) 1 else 0)
             dest.writeInt(m.cardCount)
             dest.writeInt(m.insertIndex)
-            dest.writeInt(m.kind.ordinal)
             dest.writeInt(m.previousStoppClaimableFor ?: -1)
             dest.writeInt(if (m.previousStoppHint) 1 else 0)
         }
@@ -1051,6 +1098,14 @@ class Game : Parcelable {
         vsAi = src.readInt() == 1
         startedAtMs = src.readLong()
         endedAtMs = src.readLong()
+        // Hausregeln: gleiche Reihenfolge wie writeToParcel (Issue #24)
+        rules = GameRules(
+            stoppRuleEnabled = src.readInt() == 1,
+            movePriorityEnforced = src.readInt() == 1,
+            handCardRule = HandCardRuleOption.values().getOrNull(src.readInt())
+                ?: HandCardRuleOption.FREE,
+            sequenceMovesEnabled = src.readInt() == 1
+        )
         val saved = ArrayList<Pile>()
         src.readTypedList(saved, Pile.CREATOR)
         require(saved.size == allPiles.size) {
@@ -1102,6 +1157,10 @@ class Game : Parcelable {
         stoppClaimableFor = other.stoppClaimableFor
         stoppHint = other.stoppHint
         vsAi = other.vsAi
+        // Hausregeln mit übernehmen (Issue #24): restoreFrom() wird nach dem
+        // Parcel-Roundtrip in onRestoreInstanceState() aufgerufen; ohne diese
+        // Zeile fielen die gesicherten Regeln dort weg.
+        rules = other.rules
         startedAtMs = other.startedAtMs
         endedAtMs = other.endedAtMs
         allPiles.forEachIndexed { i, pile ->
