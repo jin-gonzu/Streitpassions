@@ -34,7 +34,7 @@ internal class GameDragController(private val view: GameView) {
     var dragCount = 1
         internal set
 
-    /** Aktuelle Position der gezogenen Karte (folgt animiert dem Finger). */
+    /** Aktuelle Position der gezogenen Karte (folgt direkt dem Finger). */
     val dragPos = PointF()
 
     /** Größe der gezogenen Karte(n): normal oder vergrößert (Griff auf der Handkarte). */
@@ -43,10 +43,6 @@ internal class GameDragController(private val view: GameView) {
     var dragH = 0f
         internal set
 
-    /** Letzte bekannte Fingerposition für glatteres Drag-Verhalten. */
-    private val lastTouchPos = PointF()
-    /** Zielposition für die Drag-Animation (folgt dem Finger). */
-    private val targetDragPos = PointF()
     /** Abstand Finger-Karte beim Greifen. */
     private val grabOffset = PointF()
 
@@ -58,9 +54,6 @@ internal class GameDragController(private val view: GameView) {
     /** Zeitpunkt (elapsedRealtime), an dem der zweite Finger aufgesetzt wurde. */
     private var twoFingerTapTime = 0L
 
-    /** Letzter Zeitstempel für Touch-Events (für Drag-Optimierung). */
-    private var lastTouchTime = 0L
-
     val touchSlop by lazy { ViewConfiguration.get(view.context).scaledTouchSlop.toFloat() }
 
     /** Animation für das Ablegen von Karten auf ein Ziel. */
@@ -69,10 +62,6 @@ internal class GameDragController(private val view: GameView) {
     private var dropTargetRect: RectF? = null
     private var dropFromPile: Pile? = null
     private var dropStartCount = 0
-
-    /** Kartengröße bei Start der Drop-Animation (vergrößert -> normal, Issue #1). */
-    private var dropStartW = 0f
-    private var dropStartH = 0f
 
     /** Animation, mit der eine ungültig abgelegte Karte zurückspringt. */
     private var snapAnimator: ValueAnimator? = null
@@ -88,9 +77,6 @@ internal class GameDragController(private val view: GameView) {
     /** Zeichenbreite der zurück springenden Karte (Issue #1). */
     var snapCardW = 0f
         private set
-
-    /** Animation für glattes Ziehen von Karten. */
-    private var dragAnimator: ValueAnimator? = null
 
     /** True, solange eine Drop-Animation läuft (dragFrom wird erst danach freigegeben). */
     val dropAnimationRunning: Boolean get() = dropAnimator != null
@@ -142,19 +128,17 @@ internal class GameDragController(private val view: GameView) {
         dragH = view.cardH
     }
 
-    /** Zieht die gegriffene Karte(n) zur neuen Fingerposition (ACTION_MOVE). */
+    /** Zieht die gegriffene Karte(n) direkt zur neuen Fingerposition (ACTION_MOVE). */
     fun onMove(x: Float, y: Float) {
         if (!moved &&
             (abs(x - touchStart.x) > touchSlop || abs(y - touchStart.y) > touchSlop)
         ) moved = true
         if (dragFrom != null) {
-            // Zielposition für glatte Animation aktualisieren
-            targetDragPos.set(x - grabOffset.x, y - grabOffset.y)
-            lastTouchPos.set(x, y)
-            lastTouchTime = SystemClock.elapsedRealtime()
-
-            // Starte oder aktualisiere die Drag-Animation
-            startOrUpdateDragAnimation()
+            // Issue #37: Die Karte folgt dem Finger direkt. Ein nachlaufender
+            // Animator, der bei jedem MOVE-Event abgebrochen und neu gestartet
+            // wurde, ließ die Karte spürbar hinter der Fingerbewegung zurückhängen.
+            dragPos.set(x - grabOffset.x, y - grabOffset.y)
+            view.invalidate()
         }
     }
 
@@ -193,7 +177,6 @@ internal class GameDragController(private val view: GameView) {
 
     /** Lässt die oberste Karte von [from] animiert zu ihrer Ursprungsposition zurückspringen. */
     fun startSnapBack(from: Pile, hint: Pile?) {
-        cancelDragAnimation()
         val card = from.top ?: return
         snapPile = from
         snapCard = card
@@ -239,56 +222,6 @@ internal class GameDragController(private val view: GameView) {
 
     // ========== Drag-Animation (glattes Ziehen) ==========
 
-    /**
-     * Startet oder aktualisiert die Drag-Animation für glatteres Ziehen.
-     * Verwendet eine kurze Animation (100ms), um die Karte glatt zur neuen Fingerposition zu bewegen.
-     */
-    private fun startOrUpdateDragAnimation() {
-        // Wenn bereits eine Animation läuft, aktualisiere nur die Zielposition
-        dragAnimator?.cancel()
-
-        val startX = dragPos.x
-        val startY = dragPos.y
-        val targetX = targetDragPos.x
-        val targetY = targetDragPos.y
-
-        // Wenn der Abstand sehr klein ist, direkt setzen (Optimierung)
-        val dx = targetX - startX
-        val dy = targetY - startY
-        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-
-        if (distance < 5f) {
-            dragPos.set(targetDragPos)
-            view.invalidate()
-            return
-        }
-
-        dragAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 100
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { animator ->
-                val t = animator.animatedValue as Float
-                dragPos.set(
-                    startX + (targetX - startX) * t,
-                    startY + (targetY - startY) * t
-                )
-                view.invalidate()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    dragAnimator = null
-                }
-            })
-            start()
-        }
-    }
-
-    /** Bricht eine laufende Drag-Animation ab. */
-    fun cancelDragAnimation() {
-        dragAnimator?.cancel()
-        dragAnimator = null
-    }
-
     // ========== Drop-Animation ==========
 
     /**
@@ -302,8 +235,12 @@ internal class GameDragController(private val view: GameView) {
         dropTargetPile = target
         dropTargetRect = view.topRect(target)
         dropStartCount = startCount
-        dropStartW = dragW
-        dropStartH = dragH
+        // Issue #37: Kartengröße nicht pro Animationsframe interpolieren – im
+        // Klassik-Stil (PNG-Bitmaps) wechselt sonst bei jedem Frame der Bitmap-
+        // Cache-Key und das Karten-PNG wird neu dekodiert/skaliert (spürbarer Lag).
+        // Größe direkt auf die Zielgröße setzen, nur die Position animieren.
+        dragW = view.cardW
+        dragH = view.cardH
 
         val startX = dragPos.x
         val startY = dragPos.y
@@ -319,9 +256,6 @@ internal class GameDragController(private val view: GameView) {
                     startX + (targetX - startX) * t,
                     startY + (targetY - startY) * t
                 )
-                // Vergrößert gegriffene Karte schrumpft beim Ablegen auf Normalgröße
-                dragW = dropStartW + (view.cardW - dropStartW) * t
-                dragH = dropStartH + (view.cardH - dropStartH) * t
                 view.invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -365,7 +299,6 @@ internal class GameDragController(private val view: GameView) {
         dropTargetPile = null
         dropTargetRect = null
         dropStartCount = 0
-        cancelDragAnimation()
         dragFrom = null
         dragCount = 1
     }

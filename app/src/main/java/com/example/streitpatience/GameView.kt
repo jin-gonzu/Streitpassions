@@ -505,7 +505,6 @@ class GameView(context: Context) : BaseGameView(context) {
                 drag.resetTwoFingerTap()
                 drag.cancelSnapBack()
                 drag.cancelDropAnimation()
-                drag.cancelDragAnimation()
             }
         }
         invalidate()
@@ -521,7 +520,6 @@ class GameView(context: Context) : BaseGameView(context) {
     override fun onDetachedFromWindow() {
         drag.cancelSnapBack()
         drag.cancelDropAnimation()
-        drag.cancelDragAnimation()
         removeCallbacks(aiRunnable)
         super.onDetachedFromWindow()
     }
