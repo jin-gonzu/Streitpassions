@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag/Ref des Releases (z. B. v1.0.0)'
+        description: 'Tag/Ref des Releases (z. B. v1.0.0 oder v0.1)'
         required: false
         type: string
         default: ''
@@ -58,8 +58,8 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
-          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-.*)?$'; then
-            echo "::error::Ungültiger Release-Tag '$TAG'. Erwartet wird ein Tag der Form vX.Y.Z (z. B. v1.0.0), nicht ein Branch-Name."
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?(-.*)?$'; then
+            echo "::error::Ungültiger Release-Tag '$TAG'. Erwartet wird ein Tag der Form vX.Y oder vX.Y.Z (z. B. v0.1 oder v1.0.0), nicht ein Branch-Name."
             exit 1
           fi
           VERSION=$(echo "$TAG" | sed 's/^v//; s/-.*//')
@@ -100,7 +100,7 @@ jobs:
             **Streitpatience ${{ steps.version.outputs.version }}**
 
             - Release Datum: ${{ steps.meta.outputs.date }}
-            - APK: [Download](${{ steps.version.outputs.tag }}/${{ steps.meta.outputs.apk_name }})
+            - APK: [Download](https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.tag }}/${{ steps.meta.outputs.apk_name }})
             - SHA256: ${{ steps.meta.outputs.sha256 }}
           files: |
             app/build/outputs/apk/release/*.apk
