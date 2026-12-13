@@ -223,18 +223,17 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Lädt den gespeicherten Kartenstil pro Layout in die Views.
+     * Lädt den gespeicherten globalen Kartenstil in alle Views.
      * Issue #28: Release-Builds erzwingen MODERN – ein gespeicherter
      * CLASSIC-Wert (z. B. aus einer älteren Installation) greift dort nicht.
      */
     private fun applyCardStyles() {
         val ls = LayoutSettings(this)
-        fun styleFor(mode: LayoutMode): CardStyle =
-            if (BuildConfig.DEBUG) ls.loadCardStyle(mode) else CardStyle.MODERN
-        gameView.cardStyle = styleFor(LayoutMode.CLASSIC)
-        zonesGameView.cardStyle = styleFor(LayoutMode.ZONES)
-        extraGameView.cardStyle = styleFor(LayoutMode.EXTRA)
-        extraVerticalGameView.cardStyle = styleFor(LayoutMode.EXTRA_VERTICAL)
+        val style = if (BuildConfig.DEBUG) ls.loadCardStyle() else CardStyle.MODERN
+        gameView.cardStyle = style
+        zonesGameView.cardStyle = style
+        extraGameView.cardStyle = style
+        extraVerticalGameView.cardStyle = style
     }
 
     /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
