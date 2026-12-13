@@ -3,7 +3,6 @@ package com.example.streitpatience
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.RectF
 
 /**
@@ -16,9 +15,10 @@ import android.graphics.RectF
  * Stapel Platz haben; die Block-Karten nutzen engere Lücken (0.75-faches CARD_GAP)
  * und werden dadurch etwas größer.
  *
- * Aktionsleiste (unten): Klopfen-Button („Stopp!“-Ruf) über die volle Breite,
- * dezent entsättigt gezeichnet, solange kein Stopp-Anspruch offen ist (der
- * Callback prüft den Anspruch erneut).
+ * Aktionsleiste (unten, Issue #29b): einziger Button „Klopfen“ („Stopp!“-Ruf,
+ * Issue #23) über die volle Breite – sichtbar, solange ein Stopp-Anspruch
+ * offen ist (die Sichtbarkeit entspricht der Klopfen-Logik aus Issue #22/#23,
+ * nicht mehr der früheren Daueranzeige mit entsättigter Optik).
  *
  * HUD, Karten-Zeichnung, Touch-/Drop-Logik und End-Screen liegen in der
  * gemeinsamen Basisklasse [ExtraBaseGameView] (Issue #27).
@@ -77,27 +77,15 @@ class ExtraVerticalGameView(context: Context) : ExtraBaseGameView(context) {
     // ========== Aktionsleiste ==========
 
     override fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        // Klopfen-Button (Stopp): volle Breite, flach in der Aktionsleiste;
-        // dezent, solange kein Stopp-Anspruch offen ist (der Klick-Callback
-        // prüft den Anspruch in MainActivity erneut)
-        val knockEnabled = game?.let {
-            it.rules.stoppRuleEnabled && it.stoppClaimableFor != null && it.stoppClaimableFor != localPlayer
-        } == true
-        val knockH = rect.height() * 0.6f
-        knockRect.set(6f * u, rect.top + (rect.height() - knockH) / 2f, width - 6f * u, rect.top + (rect.height() + knockH) / 2f)
-        val knockR = 8f * u
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(ORANGE, if (knockEnabled) 90 else 30)
-        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = if (knockEnabled) ORANGE else withAlpha(INK, 120)
-        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 13f * u
-        paint.color = if (knockEnabled) Color.WHITE else withAlpha(INK, 140)
-        canvas.drawText("Klopfen", knockRect.centerX(), knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint)
+        // Untere Interaktionszeile (Issue #29b): einziger Button „Klopfen“
+        // („Stopp!“-Ruf, Issue #23) – nur sichtbar, solange der lokale Spieler
+        // den offenen Stopp-Anspruch als Gegner des Säumigen einlösen darf
+        // (auch mitten im Zug des Säumigen); sonst keine Touch-Fläche.
+        if (isStoppClaimable() && stoppClaimAllowed()) {
+            drawKnockPill(canvas, rect, u)
+        } else {
+            knockRect.setEmpty()
+        }
     }
 
     // ========== Layout-Geometrie ==========

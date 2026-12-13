@@ -2,6 +2,7 @@
 
 ## Offen
 
+
 - [ ] **#17: KI-Gegner: Schwierigkeitsgrade (Leicht / Mittel / Schwer) zum Erlernen des Spiels**
   Drei KI-Stufen (Leicht = absichtlich suboptimal mit seeded Random, Mittel = teils Zufallszug, Schwer = heutige Logik); Auswahl vor Spielstart, Persistenz, Anzeige im Spiel, Unit-Tests, README-Abschnitt. Dateien: `Game.kt`, `GameView.kt`, `MainActivity.kt`, AiPlayer, Settings.
   > Empfohlenes Modell: GLM 5.3 Hoch – Feature-Arbeit über mehrere Dateien: KI-Zugauswahl (Strategy-Pattern), Einstellungs-UI, Persistenz, Spielanzeige, Doku und Tests müssen konsistent zusammengebracht werden. Niedrig reichte nicht, weil Zugauswahl-Strategien und deterministische Testbarkeit über Logik und UI hinweg gemeinsam entworfen werden müssen.
@@ -44,6 +45,11 @@
   > Empfohlenes Modell: GLM 5.3 Niedrig – drei klar beschriebene Kleinpunkte an wenigen Dateien. Flash reichte nicht, weil Tiebreak-Logik und Retry-Abbruch testbar korrekt sein müssen; Punkt 3 setzt #17 und #31–#35 voraus und sollte erst danach umgesetzt werden.
 
 ## Erledigt
+
+- [x] **#29b: Untere Interaktionszeile mit nur einem Button "Klopfen" (alle Layouts, transparent mit leichter Schattierung)**
+  Owner-Entscheid: untere Interaktionszeile in allen vier Layouts mit nur einem Button "Klopfen" (Stopp-Ruf, Logik #22/#23, mid-turn, sichtbar bei offenem Anspruch); transparenter Hintergrund mit dezenter Schattierung; andere Bottom-Buttons (Undo) entfallen.
+  > Empfohlenes Modell: GLM 5.3 Hoch - UI-Refactor ueber alle vier Views plus MainActivity-Verdrahtung; verhaltensidentisch zur Klopfen-Logik aus #22/#23.
+  Erledigt (Worker GLM 5.3 Hoch): Gemeinsame untere Zeile (48/448 Ref.-Einheiten) in allen vier Layouts, identische orange "Klopfen"-Pille (Extra-Vorlagen-Stil), transparenter Hintergrund mit LinearGradient-Shading (transparent -> ~24% Schwarz). ExtraBaseGameView liefert Shading + Gating-Helper + Pille gemeinsam. Undo-Buttons entfernt (GameView unten, Undo-FAB in Zones/Extra); Undo-Logik inkl. Zwei-Finger-Tipp (GameView) und Debug-KI-Zurueck vollstaendig erhalten - in Zones/Extra gibt es damit keinen Undo-Zugang mehr (Owner-Review). MainActivity: zentrale claimStoppFromKnock() (#23-Logik) an alle vier Klopfen-Callbacks. Zonen zeigt Stopp-Dialog jetzt ebenfalls. Checks: compileDebugKotlin + compileReleaseKotlin gruen, testDebugUnitTest 243 Tests, 0 Fehler. Offen: visuelle Geraete-Pruefung (Zeile/Brett, Pille bei offenem Anspruch, Dialog, End-Screen, Multiplayer). Nichts committet.
 
 - [x] **#29: Frontend polieren: Einheitliche Top-Leiste in allen Layouts (Vorlage: EXTRA-Senkrecht)**
   Owner-Entscheid: obere Leiste aus ExtraBaseGameView.drawHud (Zurueck-Pfeil + Settings-Zahnrad links, Timer Mitte, Zugstatus rechts) in allen vier Layouts oben; alle uebrigen Buttons verschwinden (Ausnahme spielkritisch: Undo + Stopp/Klopfen bleiben). Debug-only KI-Undo bleibt.

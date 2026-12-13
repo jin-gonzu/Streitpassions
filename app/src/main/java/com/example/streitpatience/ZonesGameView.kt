@@ -5,9 +5,11 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -28,8 +30,11 @@ import kotlin.math.abs
  *    belegt = Karte, leer = gestrichelt
  * 4. Spieler-Zone (304..416, grün #3AA475, aktiv = Rahmen 2.5 statt 1.5):
  *    gespiegelt – 4 Auslagereihen oben, unten am Rand Reserve, Ablage, Talon (Badge)
- * 5. Aktionsleiste (416..464): FAB (↺) unten rechts (cx = w-28u, cy = top+22v, r = 15u),
- *    „Stopp!“-Ruf links (analog GameView)
+ * 5. Aktionsleiste (416..464, Issue #29b): transparent mit leichter Schattierung,
+ *    einziger Button „Klopfen“ („Stopp!“-Ruf, Issue #22/#23) über die volle
+ *    Breite – sichtbar, solange ein Stopp-Anspruch offen ist. Der Rückgängig-FAB
+ *    ist entfallen (Owner-Vorgabe „nur ein Button“; die Undo-Funktionalität in
+ *    Game.undo() bleibt erhalten).
  *
  * Alle Karten sind überall gleich groß (CARD_W x CARD_H).
  *
@@ -57,8 +62,9 @@ class ZonesGameView(context: Context) : View(context) {
     /** Callback für das Settings-Symbol (⚙) in der HUD-Leiste – öffnet direkt die Einstellungen. */
     var onSettingsClick: (() -> Unit)? = null
 
-    /** Callback für das Rückgängig-FAB (wird von MainActivity an Game.undo() gebunden). */
-    var onUndoClick: (() -> Unit)? = null
+    /** Callback für den Klopfen-Button („Stopp!“-Ruf) der unteren
+     *  Interaktionszeile (Issue #29b) – von MainActivity gesetzt (Logik Issue #23). */
+    var onKnockClick: (() -> Unit)? = null
 
     /** Berührungsfläche des Zurück-Symbols (←) in der HUD-Leiste. */
     private val backRect = RectF()
@@ -66,11 +72,8 @@ class ZonesGameView(context: Context) : View(context) {
     /** Berührungsfläche des Settings-Symbols (⚙) in der HUD-Leiste. */
     private val settingsRect = RectF()
 
-    /** Berührungsfläche des Rückgängig-FAB in der Aktionsleiste. */
-    private val undoFabRect = RectF()
-
-    /** Berührungsfläche des „Stopp!“-Rufs in der Aktionsleiste (links). */
-    private val stoppRect = RectF()
+    /** Berührungsfläche des Klopfen-Buttons („Stopp!“-Ruf) in der unteren Interaktionszeile. */
+    private val knockRect = RectF()
 
     /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste. */
     private var timerStartMs = 0L
@@ -96,7 +99,7 @@ class ZonesGameView(context: Context) : View(context) {
     private var moved = false
     private var downOnBack = false
     private var downOnSettings = false
-    private var downOnUndo = false
+    private var downOnKnock = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     /** Größe der gezogenen Karte. */
@@ -252,10 +255,6 @@ class ZonesGameView(context: Context) : View(context) {
         drawZoneFrame(canvas, player, GREEN, playerActive, u)
         drawPlayerZone(canvas, player, u, v)
         drawActionsBar(canvas, actions, u, v)
-
-        // „Stopp!“-Ruf analog GameView: nur sichtbar, wenn der Gegner einen
-        // Pflichtzug übersehen hat und der lokale Spieler ihn rufen darf
-        if (isStoppClaimable() && stoppClaimAllowed()) drawStoppButton(canvas, u)
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
         val from = dragFrom
@@ -518,64 +517,29 @@ class ZonesGameView(context: Context) : View(context) {
     // ========== Aktionsleiste (unten) ==========
 
     /**
-     * Aktionsleiste unten: dezenter FAB (↺) unten rechts – Kreis r=15u im Abstand
-     * 28u vom rechten Rand, zentriert 22v innerhalb der Leiste. Links liegt der
-     * „Stopp!“-Ruf (stoppRect, analog GameView nur sichtbar, wenn der Gegner einen
-     * Pflichtzug übersehen hat). Der FAB ist dezent entsättigt, solange kein Zug
-     * rückgängig gemacht werden kann (game.canUndo() == false).
+     * Untere Interaktionszeile (Issue #29b): transparenter Hintergrund mit
+     * leichter Schattierung (dezenter transluzenter Schwarz-Verlauf, der
+     * helle Hintergrund scheint durch) und darin als einziger Button der
+     * „Klopfen“-Ruf („Stopp!“, Issue #22/#23) – flache Pille im Stil der
+     * Extra-Vorlage, über die volle Breite, in allen vier Layouts identisch.
+     * Nur sichtbar, solange der lokale Spieler den offenen Stopp-Anspruch als
+     * Gegner des Säumigen einlösen darf (auch mitten in dessen Zug); sonst
+     * keine Touch-Fläche. Der frühere Rückgängig-FAB ist entfallen.
      */
     private fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        val density = resources.displayMetrics.density
-        val cx = width - 28f * u
-        val cy = rect.top + 22f * v
-        val r = 15f * u
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            Color.argb(0, 0, 0, 0), Color.argb(60, 0, 0, 0), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(rect, paint)
+        paint.shader = null
 
-        // „Stopp!“-Ruf links (Spiegel des Rückgängig-FAB): Pille in gleicher Höhe,
-        // gezeichnet in onDraw, solange der Ruf zulässig ist
-        stoppRect.set(8f * u, cy - r, 8f * u + 64f * u, cy + r)
-
-        undoFabRect.set(cx - r, cy - r, cx + r, cy + r)
-        // Touchfläche mind. 48 dp
-        val minTouch = 48f * density
-        if (undoFabRect.width() < minTouch) {
-            undoFabRect.inset(
-                -(minTouch - undoFabRect.width()) / 2f,
-                -(minTouch - undoFabRect.height()) / 2f
-            )
+        if (isStoppClaimable() && stoppClaimAllowed()) {
+            drawKnockButton(canvas, rect, u)
+        } else {
+            knockRect.setEmpty()
         }
-
-        val enabled = game?.canUndo() == true
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(GREEN, if (enabled) 64 else 38) // ~25 % / 15 %
-        canvas.drawCircle(cx, cy, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = GREEN
-        canvas.drawCircle(cx, cy, r, paint)
-
-        // ↺-Pfeil: Kreisbogen (40°..320°) mit Pfeilspitze am Bogenende
-        val arrowR = r * 0.58f
-        paint.strokeWidth = 2f * u
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.color = INK
-        val arc = RectF(cx - arrowR, cy - arrowR, cx + arrowR, cy + arrowR)
-        val startAngle = 40f
-        val sweep = 280f
-        canvas.drawArc(arc, startAngle, sweep, false, paint)
-
-        val endRad = Math.toRadians((startAngle + sweep).toDouble())
-        val ex = (cx + arrowR * Math.cos(endRad)).toFloat()
-        val ey = (cy + arrowR * Math.sin(endRad)).toFloat()
-        val w1 = Math.toRadians((startAngle + sweep + 180 - 35).toDouble())
-        val w2 = Math.toRadians((startAngle + sweep + 180 + 35).toDouble())
-        val head = android.graphics.Path()
-        head.moveTo((cx + arrowR * Math.cos(w1)).toFloat(), (cy + arrowR * Math.sin(w1)).toFloat())
-        head.lineTo(ex, ey)
-        head.lineTo((cx + arrowR * Math.cos(w2)).toFloat(), (cy + arrowR * Math.sin(w2)).toFloat())
-        head.close()
-        paint.style = Paint.Style.FILL
-        paint.strokeCap = Paint.Cap.BUTT
-        canvas.drawPath(head, paint)
     }
 
     // ========== „Stopp!“-Ruf (analog GameView) ==========
@@ -594,22 +558,31 @@ class ZonesGameView(context: Context) : View(context) {
     private fun stoppClaimAllowed(): Boolean =
         game?.stoppClaimAllowedFor(localPlayer) ?: false
 
-    /** „Stopp!“-Button wie in GameView: rote Fläche mit weißem „STOPP!“-Text. */
-    private fun drawStoppButton(canvas: Canvas, u: Float) {
-        val rr = stoppRect.height() / 2f
+    /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile: flacher
+     *  Pill-Stil der Extra-Vorlage (Füllung ORANGE mit 35 % Deckkraft,
+     *  ORANGE-Strich, weißer Text) – identisch in allen vier Layouts. */
+    private fun drawKnockButton(canvas: Canvas, rect: RectF, u: Float) {
+        val knockH = rect.height() * 0.6f
+        knockRect.set(
+            6f * u, rect.top + (rect.height() - knockH) / 2f,
+            width - 6f * u, rect.top + (rect.height() + knockH) / 2f
+        )
+        val knockR = 8f * u
         paint.style = Paint.Style.FILL
-        paint.color = Color.rgb(165, 32, 40)
-        canvas.drawRoundRect(stoppRect, rr, rr, paint)
+        paint.color = withAlpha(ORANGE, 90)
+        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f * u
-        paint.color = Color.WHITE
-        canvas.drawRoundRect(stoppRect, rr, rr, paint)
+        paint.strokeWidth = 1.5f * u
+        paint.color = ORANGE
+        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = CARD_W * 0.34f * u
+        paint.textSize = 13f * u
         paint.color = Color.WHITE
-        val baseline = stoppRect.centerY() - (paint.descent() + paint.ascent()) / 2f
-        canvas.drawText("STOPP!", stoppRect.centerX(), baseline, paint)
+        canvas.drawText(
+            "Klopfen", knockRect.centerX(),
+            knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
     }
 
     // ========== Stapel & Karten ==========
@@ -950,8 +923,8 @@ class ZonesGameView(context: Context) : View(context) {
                 val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
-                downOnUndo = !gOver && !downOnBack && !downOnSettings && undoFabRect.contains(x, y)
-                if (!downOnBack && !downOnSettings && !downOnUndo) {
+                downOnKnock = !gOver && !downOnBack && !downOnSettings && knockRect.contains(x, y)
+                if (!downOnBack && !downOnSettings && !downOnKnock) {
                     val g = game
                     // Issue #25: !g.isBlocked() entfällt – gOver prüft bereits
                     // isGameOver(); ohne Spielende kann keine Blockade bestehen
@@ -1003,21 +976,14 @@ class ZonesGameView(context: Context) : View(context) {
                     game?.let { it.isGameOver() } == true -> handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
-                    downOnUndo && undoFabRect.contains(x, y) &&
-                        undoFabRect.contains(touchStart.x, touchStart.y) -> onUndoClick?.invoke()
                     // „Stopp!“ rufen: der lokale Spieler als Gegner des Säumigen –
                     // auch mitten in dessen Zug (Issue #22, analog GameView);
-                    // mid-turn ist g.currentPlayer der Säumige selbst, deshalb
-                    // ruft grundsätzlich der Nicht-Säumige (1 - offender)
+                    // die Claim-Logik (caller = Nicht-Säumiger, claimStopp,
+                    // Stopp-Dialog, Sync) liegt in MainActivity (Issue #29b/#23)
                     dragFrom == null && isStoppClaimable() && stoppClaimAllowed() &&
-                        stoppRect.contains(x, y) && stoppRect.contains(touchStart.x, touchStart.y)
-                    -> {
-                        val g = game
-                        val offender = g?.stoppClaimableFor
-                        if (g != null && offender != null && g.claimStopp(1 - offender)) {
-                            onLocalAction?.invoke()
-                        }
-                    }
+                        downOnKnock && knockRect.contains(x, y) &&
+                        knockRect.contains(touchStart.x, touchStart.y)
+                    -> onKnockClick?.invoke()
                     else -> {
                         val g = game
                         val from = dragFrom
@@ -1064,14 +1030,14 @@ class ZonesGameView(context: Context) : View(context) {
                 dragCount = 1
                 downOnBack = false
                 downOnSettings = false
-                downOnUndo = false
+                downOnKnock = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
                 dragCount = 1
                 downOnBack = false
                 downOnSettings = false
-                downOnUndo = false
+                downOnKnock = false
             }
         }
         invalidate()

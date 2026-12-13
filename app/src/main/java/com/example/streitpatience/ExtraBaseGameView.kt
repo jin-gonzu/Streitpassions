@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.PointF
 import android.graphics.RectF
 import android.os.SystemClock
@@ -171,7 +173,8 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
     /** Zeichnet die Häuser-Mitte; die Fächer-Richtung ist layout-spezifisch. */
     protected abstract fun drawHousesArea(canvas: Canvas, rect: RectF, u: Float, v: Float)
 
-    /** Zeichnet die Aktionsleiste (Klopfen-Button, Extras wie der Rückgängig-FAB). */
+    /** Zeichnet die Aktionsleiste (Issue #29b: nur noch der Klopfen-Button der
+     *  unteren Interaktionszeile; das Shading zeichnet die Basis davor). */
     protected abstract fun drawActionsBar(canvas: Canvas, rect: RectF, u: Float, v: Float)
 
     /**
@@ -275,6 +278,17 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
 
         // Untere Reihe: Block 1 (links) und Block 2 (rechts)
         drawBottomRow(canvas, u, v, current)
+
+        // Untere Interaktionszeile (Issue #29b): transparenter Hintergrund mit
+        // leichter Schattierung – dezenter transluzenter Schwarz-Verlauf, der
+        // helle Hintergrund scheint durch (analog HUD oben ohne Balken).
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(
+            actionsRect.left, actionsRect.top, actionsRect.left, actionsRect.bottom,
+            Color.argb(0, 0, 0, 0), Color.argb(60, 0, 0, 0), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(actionsRect, paint)
+        paint.shader = null
 
         // Aktionsleiste
         drawActionsBar(canvas, actionsRect, u, v)
@@ -881,6 +895,52 @@ abstract class ExtraBaseGameView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         onSettingsClick?.invoke()
         return super.performClick()
+    }
+
+    // ========== „Stopp!“-Ruf (Klopfen-Button, Issues #22/#23/#29b) ==========
+
+    /** „Stopp!“ ist möglich, sobald ein Pflichtzug übersehen wurde – auch
+     *  mitten im Zug des Säumigen (Issue #22, analog GameView/ZonesGameView). */
+    protected fun isStoppClaimable(): Boolean {
+        val g = game ?: return false
+        return g.winner == null && g.stoppClaimableFor != null &&
+            !(g.vsAi && g.stoppClaimableFor == 0) // gegen den Menschen klopft die KI selbst (kickAi)
+    }
+
+    /** „Stopp!“ ist vom Zug-Input entkoppelt (Issue #22): Der lokale Spieler
+     *  darf rufen, sobald der Gegner der Säumige ist – gemeinsame, getestete
+     *  Bedingung in Game.stoppClaimAllowedFor statt eigener Logik. */
+    protected fun stoppClaimAllowed(): Boolean =
+        game?.stoppClaimAllowedFor(localPlayer) ?: false
+
+    /**
+     * Klopfen-Pille der unteren Interaktionszeile (Issue #29b): volle Breite
+     * mit 6u Rand, flacher Pill-Stil der Extra-Vorlage (Füllung ORANGE mit
+     * 35 % Deckkraft, ORANGE-Strich, weißer Text) – in allen vier Layouts
+     * identisch (gleiche Höhe: 60 % der Zeilenhöhe, gleiche Form, gleicher Text).
+     */
+    protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float) {
+        val knockH = rect.height() * 0.6f
+        knockRect.set(
+            6f * u, rect.top + (rect.height() - knockH) / 2f,
+            width - 6f * u, rect.top + (rect.height() + knockH) / 2f
+        )
+        val knockR = 8f * u
+        paint.style = Paint.Style.FILL
+        paint.color = withAlpha(ORANGE, 90)
+        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * u
+        paint.color = ORANGE
+        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 13f * u
+        paint.color = Color.WHITE
+        canvas.drawText(
+            "Klopfen", knockRect.centerX(),
+            knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
     }
 
     // ========== Layout-Helper ==========

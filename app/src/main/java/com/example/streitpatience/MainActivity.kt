@@ -91,16 +91,6 @@ class MainActivity : Activity() {
         // Zurueck-Pfeil geht zum Startmenue
         zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
         zonesGameView.onBackClick = { showStartMenu() }
-        // Rückgängig-FAB der Aktionsleiste: an die bestehende Undo-Funktion (Game.undo) binden
-        zonesGameView.onUndoClick = {
-            val g = gameView.game
-            if (g.canUndo() && g.undo()) {
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                // Multiplayer-Gast über den zurückgenommenen Zug informieren (wie GameView.performUndo)
-                gameView.onLocalAction?.invoke()
-            }
-        }
         // Touch-Callbacks des Zonen-Layouts: lokaler Zug, Partieende, Neustart, KI-Kick
         zonesGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
         zonesGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
@@ -120,18 +110,9 @@ class MainActivity : Activity() {
         gameView.onEndToMenu = { showStartMenu() }
         zonesGameView.endScreenScores = ::endScreenScoreSummary
         zonesGameView.onEndToMenu = { showStartMenu() }
-        // ExtraGameView-Callbacks: HUD + Aktionsleiste (gleiche Logik wie ZonesGameView)
+        // ExtraGameView-Callbacks: HUD + Interaktionszeile (gleiche Logik wie ZonesGameView)
         extraGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
         extraGameView.onBackClick = { showStartMenu() }
-        extraGameView.onUndoClick = {
-            val g = gameView.game
-            if (g.canUndo() && g.undo()) {
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                gameView.onLocalAction?.invoke()
-            }
-        }
         extraGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
         extraGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
         extraGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
@@ -141,24 +122,6 @@ class MainActivity : Activity() {
         }
         extraGameView.endScreenScores = ::endScreenScoreSummary
         extraGameView.onEndToMenu = { showStartMenu() }
-        // Klopfen-Button (Stopp) im Extra-Layout (Issue #23): gleiche Logik wie
-        // ExtraVerticalGameView – ruft Stopp für den Nicht-Offender, sobald ein
-        // übersehener Pflichtzug vorliegt (auch mitten im Zug des Säumigen)
-        extraGameView.onKnockClick = {
-            val g = gameView.game
-            val offender = g.stoppClaimableFor
-            if (offender != null) {
-                val caller = extraGameView.localPlayer?.takeIf { it != offender } ?: (1 - offender)
-                if (g.claimStopp(caller)) {
-                    g.lastStopp?.let { showStoppDialog(it) }
-                    gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
-                    gameView.onLocalAction?.invoke()
-                }
-            }
-        }
         // ExtraVerticalGameView-Callbacks: gleiche Logik wie ExtraGameView (ohne Rückgängig-Button)
         extraVerticalGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
         extraVerticalGameView.onBackClick = { showStartMenu() }
@@ -171,23 +134,16 @@ class MainActivity : Activity() {
         }
         extraVerticalGameView.endScreenScores = ::endScreenScoreSummary
         extraVerticalGameView.onEndToMenu = { showStartMenu() }
-        // Klopfen-Button (Stopp): ruft Stopp für den Nicht-Offender, sobald ein
-        // übersehener Pflichtzug vorliegt (auch mitten im Zug des Säumigen)
-        extraVerticalGameView.onKnockClick = {
-            val g = gameView.game
-            val offender = g.stoppClaimableFor
-            if (offender != null) {
-                val caller = extraVerticalGameView.localPlayer?.takeIf { it != offender } ?: (1 - offender)
-                if (g.claimStopp(caller)) {
-                    g.lastStopp?.let { showStoppDialog(it) }
-                    gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
-                    gameView.onLocalAction?.invoke()
-                }
-            }
-        }
+
+        // Klopfen-Button (Stopp-Ruf) der unteren Interaktionszeile (Issue #29b):
+        // gemeinsame Verdrahtung ALLER vier Layouts mit der Logik aus Issue #23 –
+        // ruft Stopp für den Nicht-Säumigen, sobald ein Pflichtzug übersehen
+        // wurde (auch mitten im Zug des Säumigen), zeigt den Stopp-Dialog,
+        // aktualisiert alle Layout-Views und synchronisiert den Multiplayer-Gast.
+        gameView.onKnockClick = { claimStoppFromKnock(gameView.localPlayer) }
+        zonesGameView.onKnockClick = { claimStoppFromKnock(zonesGameView.localPlayer) }
+        extraGameView.onKnockClick = { claimStoppFromKnock(extraGameView.localPlayer) }
+        extraVerticalGameView.onKnockClick = { claimStoppFromKnock(extraVerticalGameView.localPlayer) }
 
         // Gespeicherte Punkte, letzte Spielernamen und Layout-Auswahl laden
         loadScores()
@@ -512,6 +468,30 @@ class MainActivity : Activity() {
     private fun loadPlayerNames() {
         playerRed = prefs().getString(KEY_NAME_RED, null) ?: ScoreStore.DEFAULT_RED
         playerBlack = prefs().getString(KEY_NAME_BLACK, null) ?: ScoreStore.DEFAULT_BLACK
+    }
+
+    /**
+     * Klopfen-Button der unteren Interaktionszeile (Issue #29b): gemeinsame
+     * Claim-Logik aller vier Layouts (übernommen aus der Extra-Verdrahtung von
+     * Issue #23). Ruft Stopp für den Nicht-Säumigen – im Multiplayer der lokale
+     * Spieler, sonst der Gegner des Säumigen –, sobald ein Pflichtzug übersehen
+     * wurde (auch mitten im Zug des Säumigen), zeigt den Stopp-Dialog, aktualisiert
+     * alle Layout-Views und meldet die Änderung (Multiplayer-Sync, Persistenz).
+     */
+    private fun claimStoppFromKnock(localPlayer: Int?) {
+        val g = gameView.game
+        val offender = g.stoppClaimableFor
+        if (offender != null) {
+            val caller = localPlayer?.takeIf { it != offender } ?: (1 - offender)
+            if (g.claimStopp(caller)) {
+                g.lastStopp?.let { showStoppDialog(it) }
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+                gameView.onLocalAction?.invoke()
+            }
+        }
     }
 
     /** Zeigt nach einem "Stopp!"-Ruf den gemachten Fehler (abgelegter Zug + übersehener Pflichtzug). */
