@@ -77,7 +77,6 @@
     <string name="settings_title">Einstellungen</string>
     <string name="settings_icon">♥</string>
     <string name="settings_debug_log">Debug-Log exportieren</string>
-    <string name="settings_section_display">Anzeige &amp; Darstellung</string>
     <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Stopp!“-Regel</string>
@@ -90,19 +89,23 @@
     <string name="settings_waste_desc">Die oberste aufgedeckte Karte des eigenen Ablagestapels darf ebenfalls abgespielt werden.</string>
     <string name="settings_auto_reveal_reserve">13er-Karte automatisch umdrehen</string>
     <string name="settings_auto_reveal_desc">An: Nach jedem Zug vom 13er-Stapel wird die neue oberste Karte sofort sichtbar. Aus: Sie bleibt verdeckt und wird erst aufgedeckt, wenn du sie nimmst.</string>
-    <string name="settings_save">Speichern</string>
-    <string name="settings_cancel">Abbrechen</string>
 
     <!-- Layout-Auswahl -->
-    <string name="settings_layout_title">Layout</string>
-    <string name="settings_layout_subtitle">Anordnung des Spielfelds</string>
+    <string name="settings_section_layout">Spielbrett-Layout</string>
+    <string name="settings_section_cards">Karten</string>
     <string name="settings_layout_classic">Klassisch</string>
+    <string name="settings_layout_classic_sub">4 Reihen, Ass-Stapel Mitte</string>
     <string name="settings_layout_zones">Zonen</string>
+    <string name="settings_layout_zones_sub">3 Bänder: KI / Mitte / du</string>
     <string name="settings_layout_extra">Extra</string>
+    <string name="settings_layout_extra_sub">4 Blöcke, Häuser Mitte</string>
     <string name="settings_layout_extra_vertical">Extra - Senkrecht</string>
-    <string name="settings_card_style_title">Kartenstil</string>
-    <string name="card_style_modern">Modern (Symbol + Zahl)</string>
-    <string name="card_style_classic">Klassisch (Kartengrafiken)</string>
+    <string name="settings_layout_extra_vertical_sub">Blöcke untereinander</string>
+    <string name="settings_card_style_title">Kartengrafik</string>
+    <string name="settings_card_style_sub">Modern per Canvas oder klassische PNGs</string>
+    <string name="card_style_modern_short">Modern</string>
+    <string name="card_style_classic_short">Klassisch</string>
+    <string name="settings_changes_instant">Änderungen werden sofort übernommen</string>
 
     <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->
     <string name="onboarding_title">Willkommen bei Streitpatience!</string>

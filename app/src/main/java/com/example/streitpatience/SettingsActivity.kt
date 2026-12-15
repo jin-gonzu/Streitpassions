@@ -3,73 +3,131 @@ package com.example.streitpatience
 import android.app.Activity
 import android.os.Bundle
 import android.view.View
-import android.widget.Button
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 
 /**
- * Einstellungen: Anzeige & Darstellung (Layout, Kartenstil) und Sonstiges
- * (nur Debug: Log-Export). Hausregeln sind seit dem TopBar-Menü-Umbau nicht
- * mehr hier, sondern im Spiel über das Überlauf-Menü (⋮) erreichbar.
+ * Einstellungen (Redesign): direkt auf dem Filz, XML-Layout
+ * activity_settings.xml, Zugriff per findViewById (AGENTS.md).
  *
- * Design: XML-Layout activity_settings.xml im Onboarding/Hausregeln-Stil
- * (CardWhite-Karte auf Filz, Segment-Pills fürs Layout, Switch-Zeile fürs
- * Kartenstil, Terrakotta-Buttonrow) – Zugriff per findViewById (AGENTS.md).
+ * - Kopf: Zurück-Pfeil (finish()) + Titel + Herz-Icon.
+ * - Layout: 2x2-Kacheln mit Mini-Skizze; Antippen speichert sofort
+ *   ([LayoutSettings.save]) und setzt die aktive Kachel (weiß + Terrakotta-Rand + ✓).
+ * - Kartenstil: Modern|Klassisch-Segment; Antippen speichert sofort
+ *   ([LayoutSettings.saveCardStyle]). In Release und Debug wählbar.
+ * - Debug-Log als Text-Link (nur Debug sichtbar).
+ * Hausregeln sind seit dem TopBar-Menü-Umbau nicht mehr hier, sondern im
+ * Spiel über das Überlauf-Menü (⋮) erreichbar.
  */
 class SettingsActivity : Activity() {
 
     private lateinit var layoutSettings: LayoutSettings
-    private lateinit var cardStyleSwitch: Switch
-    private lateinit var layoutOptions: List<Pair<TextView, LayoutMode>>
     private var selectedLayout: LayoutMode = LayoutMode.CLASSIC
+
+    /** Kachel, Name-TextView, Unterzeilen-TextView, Modus, Name-String-Res. */
+    private data class LayoutTile(
+        val root: View,
+        val name: TextView,
+        val sub: TextView,
+        val mode: LayoutMode,
+        val nameRes: Int
+    )
+
+    private lateinit var layoutTiles: List<LayoutTile>
+    private lateinit var cardStyleOptions: List<Pair<TextView, CardStyle>>
+    private var selectedCardStyle: CardStyle = CardStyle.MODERN
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         layoutSettings = LayoutSettings(this)
         selectedLayout = layoutSettings.load()
+        selectedCardStyle = layoutSettings.loadCardStyle()
 
-        layoutOptions = listOf(
-            findViewById<TextView>(R.id.settings_layout_classic) to LayoutMode.CLASSIC,
-            findViewById<TextView>(R.id.settings_layout_zones) to LayoutMode.ZONES,
-            findViewById<TextView>(R.id.settings_layout_extra) to LayoutMode.EXTRA,
-            findViewById<TextView>(R.id.settings_layout_extra_vertical) to LayoutMode.EXTRA_VERTICAL
+        layoutTiles = listOf(
+            LayoutTile(
+                findViewById(R.id.settings_layout_classic),
+                findViewById(R.id.settings_layout_classic_name),
+                (findViewById<View>(R.id.settings_layout_classic) as android.view.ViewGroup).getChildAt(2) as TextView,
+                LayoutMode.CLASSIC, R.string.settings_layout_classic
+            ),
+            LayoutTile(
+                findViewById(R.id.settings_layout_zones),
+                findViewById(R.id.settings_layout_zones_name),
+                (findViewById<View>(R.id.settings_layout_zones) as android.view.ViewGroup).getChildAt(2) as TextView,
+                LayoutMode.ZONES, R.string.settings_layout_zones
+            ),
+            LayoutTile(
+                findViewById(R.id.settings_layout_extra),
+                findViewById(R.id.settings_layout_extra_name),
+                (findViewById<View>(R.id.settings_layout_extra) as android.view.ViewGroup).getChildAt(2) as TextView,
+                LayoutMode.EXTRA, R.string.settings_layout_extra
+            ),
+            LayoutTile(
+                findViewById(R.id.settings_layout_extra_vertical),
+                findViewById(R.id.settings_layout_extra_vertical_name),
+                (findViewById<View>(R.id.settings_layout_extra_vertical) as android.view.ViewGroup).getChildAt(2) as TextView,
+                LayoutMode.EXTRA_VERTICAL, R.string.settings_layout_extra_vertical
+            )
         )
-        for ((view, mode) in layoutOptions) {
-            view.setOnClickListener {
-                selectedLayout = mode
+        for (tile in layoutTiles) {
+            tile.root.setOnClickListener {
+                selectedLayout = tile.mode
+                layoutSettings.save(tile.mode)   // sofort übernehmen
                 applyLayoutSelection()
             }
         }
         applyLayoutSelection()
 
-        // Kartenstil-Zeile (house_rule_row wiederverwendet)
-        findViewById<TextView>(R.id.rule_name).setText(R.string.card_style_classic)
-        findViewById<TextView>(R.id.rule_desc).setText(R.string.card_style_modern)
-        cardStyleSwitch = findViewById(R.id.rule_switch)
-        cardStyleSwitch.isChecked = layoutSettings.loadCardStyle() == CardStyle.CLASSIC
+        cardStyleOptions = listOf(
+            findViewById<TextView>(R.id.settings_card_modern) to CardStyle.MODERN,
+            findViewById<TextView>(R.id.settings_card_classic) to CardStyle.CLASSIC
+        )
+        for ((view, style) in cardStyleOptions) {
+            view.setOnClickListener {
+                selectedCardStyle = style
+                layoutSettings.saveCardStyle(style)   // sofort übernehmen
+                applyCardStyleSelection()
+            }
+        }
+        applyCardStyleSelection()
+
+        findViewById<View>(R.id.settings_back).setOnClickListener { finish() }
 
         if (BuildConfig.DEBUG) {
             findViewById<View>(R.id.settings_misc_section).visibility = View.VISIBLE
-            findViewById<Button>(R.id.settings_debug_log).setOnClickListener { exportLog() }
+            val debugLink = findViewById<TextView>(R.id.settings_debug_log)
+            debugLink.paintFlags = debugLink.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            debugLink.setOnClickListener { exportLog() }
         }
-
-        findViewById<Button>(R.id.settings_save).setOnClickListener { saveAndFinish() }
-        findViewById<Button>(R.id.settings_cancel).setOnClickListener { finish() }
     }
 
-    /** Aktive Layout-Pille weiß (wie Startmenü-Segment), Rest transparent. */
+    /** Aktive Kachel: weiß + Terrakotta-Rand + Elevation + ✓; Rest dunkel. */
     private fun applyLayoutSelection() {
-        for ((view, mode) in layoutOptions) {
-            val active = mode == selectedLayout
-            view.background = if (active) {
-                view.context.getDrawable(R.drawable.bg_menu_segment_active)
-            } else null
+        for (tile in layoutTiles) {
+            val active = tile.mode == selectedLayout
+            tile.root.background = ContextCompat.getDrawable(
+                this, if (active) R.drawable.bg_settings_tile_active else R.drawable.bg_settings_card_dark
+            )
+            tile.root.elevation = if (active) 4f * resources.displayMetrics.density else 0f
+            tile.name.text = getString(tile.nameRes) + (if (active) " ✓" else "")
+            tile.name.setTextColor(
+                if (active) ContextCompat.getColor(this, R.color.onboarding_ink) else 0xE6FFFFFF.toInt()
+            )
+            tile.sub.setTextColor(
+                if (active) ContextCompat.getColor(this, R.color.onboarding_ink_soft) else 0x8CFFFFFF.toInt()
+            )
+        }
+    }
+
+    /** Aktive Kartenstil-Pille: weiß mit Ink-Text; inaktiv transparent. */
+    private fun applyCardStyleSelection() {
+        for ((view, style) in cardStyleOptions) {
+            val active = style == selectedCardStyle
+            view.background = if (active) ContextCompat.getDrawable(this, R.drawable.bg_menu_segment_active) else null
             view.setTextColor(
-                view.context.getColor(
-                    if (active) R.color.onboarding_ink else R.color.onboarding_ink_soft
-                )
+                if (active) ContextCompat.getColor(this, R.color.onboarding_ink) else 0xCCFFFFFF.toInt()
             )
             view.paint.isFakeBoldText = active
         }
@@ -87,14 +145,5 @@ class SettingsActivity : Activity() {
             putExtra(android.content.Intent.EXTRA_TEXT, logText)
         }
         startActivity(android.content.Intent.createChooser(sendIntent, "Log exportieren"))
-    }
-
-    private fun saveAndFinish() {
-        layoutSettings.save(selectedLayout)
-        layoutSettings.saveCardStyle(
-            if (cardStyleSwitch.isChecked) CardStyle.CLASSIC
-            else CardStyle.MODERN
-        )
-        finish()
     }
 }
