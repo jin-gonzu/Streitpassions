@@ -88,7 +88,7 @@
     <string name="settings_waste_cards">Karten vom eigenen Waste spielen</string>
     <string name="settings_waste_desc">Die oberste aufgedeckte Karte des eigenen Ablagestapels darf ebenfalls abgespielt werden.</string>
     <string name="settings_auto_reveal_reserve">13er-Karte automatisch umdrehen</string>
-    <string name="settings_auto_reveal_desc">An: Nach jedem Zug vom 13er-Stapel wird die neue oberste Karte sofort sichtbar. Aus: Sie bleibt verdeckt und wird erst aufgedeckt, wenn du sie nimmst.</string>
+    <string name="settings_auto_reveal_desc">Nach jedem Zug vom 13er-Stapel wird die neue oberste Karte sofort sichtbar. Aus: Sie bleibt verdeckt und wird erst aufgedeckt, wenn du sie nimmst.</string>
 
     <!-- Layout-Auswahl -->
     <string name="settings_section_layout">Spielbrett-Layout</string>

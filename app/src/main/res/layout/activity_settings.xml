@@ -19,7 +19,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="6dp">
+            android:background="@drawable/bg_onboarding_dialog"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="16dp">
 
             <!-- Kopf: Zurück-Pfeil + Titel + Herz-Icon direkt daneben -->
             <LinearLayout
@@ -46,7 +50,7 @@
                     android:layout_marginStart="10dp"
                     android:gravity="center_vertical"
                     android:text="@string/settings_title"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/onboarding_ink"
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
@@ -74,7 +78,7 @@
                 android:text="@string/settings_section_layout"
                 android:textAllCaps="true"
                 android:letterSpacing="0.15"
-                android:textColor="#A6FFFFFF"
+                android:textColor="@color/onboarding_ink_soft"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
 
@@ -92,7 +96,7 @@
                     android:layout_weight="1"
                     android:layout_marginEnd="5dp"
                     android:orientation="vertical"
-                    android:background="@drawable/bg_settings_card_dark"
+                    android:background="@drawable/bg_settings_tile"
                     android:padding="12dp"
                     android:clickable="true"
                     android:focusable="true">
@@ -111,7 +115,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_layout_classic"
-                        android:textColor="#E6FFFFFF"
+                        android:textColor="@color/onboarding_ink"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -120,7 +124,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
                         android:text="@string/settings_layout_classic_sub"
-                        android:textColor="#8CFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="10.5sp" />
                 </LinearLayout>
 
@@ -131,7 +135,7 @@
                     android:layout_weight="1"
                     android:layout_marginStart="5dp"
                     android:orientation="vertical"
-                    android:background="@drawable/bg_settings_card_dark"
+                    android:background="@drawable/bg_settings_tile"
                     android:padding="12dp"
                     android:clickable="true"
                     android:focusable="true">
@@ -150,7 +154,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_layout_zones"
-                        android:textColor="#E6FFFFFF"
+                        android:textColor="@color/onboarding_ink"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -159,7 +163,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
                         android:text="@string/settings_layout_zones_sub"
-                        android:textColor="#8CFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="10.5sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -178,7 +182,7 @@
                     android:layout_weight="1"
                     android:layout_marginEnd="5dp"
                     android:orientation="vertical"
-                    android:background="@drawable/bg_settings_card_dark"
+                    android:background="@drawable/bg_settings_tile"
                     android:padding="12dp"
                     android:clickable="true"
                     android:focusable="true">
@@ -197,7 +201,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_layout_extra"
-                        android:textColor="#E6FFFFFF"
+                        android:textColor="@color/onboarding_ink"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -206,7 +210,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
                         android:text="@string/settings_layout_extra_sub"
-                        android:textColor="#8CFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="10.5sp" />
                 </LinearLayout>
 
@@ -217,7 +221,7 @@
                     android:layout_weight="1"
                     android:layout_marginStart="5dp"
                     android:orientation="vertical"
-                    android:background="@drawable/bg_settings_card_dark"
+                    android:background="@drawable/bg_settings_tile"
                     android:padding="12dp"
                     android:clickable="true"
                     android:focusable="true">
@@ -236,7 +240,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/settings_layout_extra_vertical"
-                        android:textColor="#E6FFFFFF"
+                        android:textColor="@color/onboarding_ink"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -245,7 +249,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
                         android:text="@string/settings_layout_extra_vertical_sub"
-                        android:textColor="#8CFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="10.5sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -258,7 +262,7 @@
                 android:text="@string/settings_section_cards"
                 android:textAllCaps="true"
                 android:letterSpacing="0.15"
-                android:textColor="#A6FFFFFF"
+                android:textColor="@color/onboarding_ink_soft"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
 
@@ -272,7 +276,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:background="@drawable/bg_settings_card_dark"
+                android:background="@drawable/bg_settings_tile"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
                 android:paddingTop="12dp"
@@ -289,7 +293,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/settings_card_style_title"
-                        android:textColor="#FFFFFF"
+                        android:textColor="@color/onboarding_ink"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />
 
@@ -299,7 +303,7 @@
                         android:layout_marginTop="2dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/settings_card_style_sub"
-                        android:textColor="#99FFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="12.5sp" />
                 </LinearLayout>
 
@@ -309,7 +313,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:orientation="horizontal"
-                    android:background="@drawable/bg_settings_segment_container"
+                    android:background="@drawable/bg_cardstyle_segment"
                     android:padding="3dp">
 
                     <TextView
@@ -320,7 +324,7 @@
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="@string/card_style_modern_short"
-                        android:textColor="#CCFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="12sp" />
 
                     <TextView
@@ -331,7 +335,7 @@
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="@string/card_style_classic_short"
-                        android:textColor="#CCFFFFFF"
+                        android:textColor="@color/onboarding_ink_soft"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -352,7 +356,7 @@
                     android:gravity="center"
                     android:padding="12dp"
                     android:text="@string/settings_debug_log"
-                    android:textColor="#BFFFFFFF"
+                    android:textColor="@color/onboarding_terracotta"
                     android:textSize="12sp"
                     android:clickable="true"
                     android:focusable="true"
@@ -367,7 +371,7 @@
                 android:layout_marginBottom="4dp"
                 android:gravity="center"
                 android:text="@string/settings_changes_instant"
-                android:textColor="#99FFFFFF"
+                android:textColor="@color/onboarding_ink_soft"
                 android:textSize="11.5sp" />
         </LinearLayout>
     </ScrollView>

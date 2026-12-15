@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Einstellungen: einzelnes Rechteck in den Layout-Mini-Skizzen (Weiss 35 %) -->
+<!-- Einstellungen: einzelnes Rechteck in den Layout-Mini-Skizzen (Ink 25 %) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <corners android:radius="3dp" />
-    <solid android:color="#59FFFFFF" />
+    <solid android:color="#402B2118" />
 </shape>

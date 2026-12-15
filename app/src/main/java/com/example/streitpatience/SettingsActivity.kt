@@ -103,15 +103,18 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Aktive Kachel: weiß + Terrakotta-Rand + Elevation + ✓; Rest dunkel. */
+    /** Aktive Kachel: weiß + Terrakotta-Rand + Elevation + ✓ (Terrakotta); Rest heller Kasten. */
     private fun applyLayoutSelection() {
+        val ink = ContextCompat.getColor(this, R.color.onboarding_ink)
+        val inkSoft = ContextCompat.getColor(this, R.color.onboarding_ink_soft)
+        val terracotta = ContextCompat.getColor(this, R.color.onboarding_terracotta)
         for (tile in layoutTiles) {
             val active = tile.mode == selectedLayout
             tile.root.background = ContextCompat.getDrawable(
-                this, if (active) R.drawable.bg_settings_tile_active else R.drawable.bg_settings_card_dark
+                this, if (active) R.drawable.bg_settings_tile_active else R.drawable.bg_settings_tile
             )
             tile.root.elevation = if (active) 4f * resources.displayMetrics.density else 0f
-            tile.name.text = getString(tile.nameRes) + (if (active) " ✓" else "")
+            tile.name.text = if (active) labelWithCheck(tile.nameRes, terracotta) else getString(tile.nameRes)
             tile.name.setTextColor(
                 if (active) ContextCompat.getColor(this, R.color.onboarding_ink) else 0xE6FFFFFF.toInt()
             )
@@ -121,7 +124,20 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Aktive Kartenstil-Pille: weiß mit Ink-Text; inaktiv transparent. */
+
+    /** Name + " ✓" mit Terrakotta-Haken (aktive Layout-Kachel). */
+    private fun labelWithCheck(nameRes: Int, terracotta: Int): CharSequence {
+        val label = getString(nameRes)
+        val spanned = android.text.SpannableStringBuilder(label + " ✓")
+        spanned.setSpan(
+            android.text.style.ForegroundColorSpan(terracotta),
+            label.length, spanned.length,
+            android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return spanned
+    }
+
+    /** Aktive Kartenstil-Pille: Terrakotta mit weißem Text; inaktiv transparent. */
     private fun applyCardStyleSelection() {
         for ((view, style) in cardStyleOptions) {
             val active = style == selectedCardStyle

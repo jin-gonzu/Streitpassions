@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Einstellungen: Container des Kartenstil-Segments (Modern|Klassisch) -->
+<!-- Einstellungen: Container des Kartenstil-Segments auf CardWhite -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <corners android:radius="999dp" />
-    <solid android:color="#40000000" />
+    <solid android:color="@color/onboarding_divider" />
 </shape>

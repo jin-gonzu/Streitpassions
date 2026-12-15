@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einstellungen: aktive Kartenstil-Pille (Terrakotta, weisser Text) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="999dp" />
+    <solid android:color="@color/onboarding_terracotta" />
+</shape>
