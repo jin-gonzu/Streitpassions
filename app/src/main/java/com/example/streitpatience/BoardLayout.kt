@@ -51,10 +51,14 @@ class BoardLayout(val width: Float, val height: Float) {
         return RectF(cardW * 0.1f, y - cardH * 0.12f, width - cardW * 0.1f, y + cardH * 1.12f)
     }
 
-    /** Versatz zwischen Karten einer seitlichen Reihe (negativ = nach links). */
+    /** Versatz zwischen Karten einer seitlichen Reihe (negativ = nach links).
+     *  Spielfeld-Redesign Punkt 8 (optionale Stellschraube, am Gerät getestet
+     *  werden): kompaktere Fächerung 0.30 statt 0.42 Kartenbreiten; Budget
+     *  (7.2 → 6.9) und leftBase/rightBase (1.1 → 0.95) bleiben unverändert,
+     *  bis die Lesbarkeit am Gerät geprüft ist. */
     fun fanStep(tableauIndex: Int, count: Int): Float {
         if (count < 2) return 0f
-        val s = min(cardW * 0.42f, fanRoom / (count - 1))
+        val s = min(cardW * 0.30f, fanRoom / (count - 1))
         return if (tableauIndex < 4) -s else s
     }
 

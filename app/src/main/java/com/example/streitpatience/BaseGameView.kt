@@ -194,9 +194,6 @@ abstract class BaseGameView(context: Context) : View(context) {
         /** Rand der hervorgehobenen (obersten) Karte. */
         internal val GOLD = Color.parseColor("#FFC107")
 
-        /** Akzentfarbe (Klopfen-Pille, Reserve-Badge). */
-        internal val ORANGE = Color.parseColor("#FA500F")
-
         /** Fächer-Schritt der Karten in Auslagereihen (Mockup-Einheiten). */
         internal const val FAN_STEP = 14f
 
@@ -425,6 +422,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val u = w / REF_W
+        val accentOrange = context.getColor(R.color.accent_orange)
 
         // Abdunkelung wie im Detail-Overlay des klassischen Layouts
         paint.style = Paint.Style.FILL
@@ -477,7 +475,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                     paint.style = Paint.Style.FILL
                     paint.textAlign = Paint.Align.CENTER
                     paint.textSize = 10f * u
-                    paint.color = ORANGE
+                    paint.color = accentOrange
                     canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
                 }
             }
@@ -489,7 +487,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         centerText(
             "Gegner-Karten: $opponentTotal " +
                 "(aufgedeckt ${inspection.opponentFaceUpCount}, verdeckt ${inspection.faceDownOpponentCount})",
-            footerY, 12f * u, ORANGE
+            footerY, 12f * u, accentOrange
         )
         centerText(
             if (inspection.faceDownCount > 0) "Verdeckt: ${inspection.faceDownCount} Karten"
@@ -545,8 +543,10 @@ abstract class BaseGameView(context: Context) : View(context) {
                             dragPos.set(rect.left, rect.top)
                             dragFrom = pile
                             dragCount = count
-                            dragW = CARD_W * scaleU
-                            dragH = CARD_H * scaleV
+                            // Gezogene Karte ~6 % größer (Styling-Paket Punkt 9,
+                            // identisch zum klassischen Layout/GameDragController)
+                            dragW = CARD_W * scaleU * GameDragController.DRAG_SCALE
+                            dragH = CARD_H * scaleV * GameDragController.DRAG_SCALE
                         }
                     }
                 }
@@ -852,8 +852,11 @@ abstract class BaseGameView(context: Context) : View(context) {
      * Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile (Issue #29b):
      * volle Breite mit 6u Rand, flacher Pill-Stil der Extra-Vorlage – in allen
      * Layouts identisch (gleiche Höhe: 60 % der Zeilenhöhe, gleiche Form,
-     * gleicher Text). Immer sichtbar; [enabled] steuert nur die Sättigung
-     * (desaturiert, solange kein Stopp-Anspruch offen ist).
+     * gleicher Text). Immer sichtbar. Füllung knock_terracotta (Spielfeld-
+     * Redesign Punkt 6): aktiviert satt gefüllt mit Text Weiß 100 %,
+     * deaktiviert nur Umriss (Weiß Alpha 28, 1.5u) plus schwache Füllung
+     * (Alpha 20) und Text Weiß 55 % – identisch zur Pille des klassischen
+     * GameViewRenderer.drawKnockButton.
      */
     protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float, enabled: Boolean) {
         val knockH = rect.height() * 0.6f
@@ -862,13 +865,16 @@ abstract class BaseGameView(context: Context) : View(context) {
             width - 6f * u, rect.top + (rect.height() + knockH) / 2f
         )
         val knockR = 8f * u
+        val knockColor = context.getColor(R.color.knock_terracotta)
         paint.style = Paint.Style.FILL
-        paint.color = withAlpha(ORANGE, if (enabled) 90 else 35)
+        paint.color = if (enabled) knockColor else withAlpha(knockColor, 20)
         canvas.drawRoundRect(knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
-        canvas.drawRoundRect(knockRect, knockR, knockR, paint)
+        if (!enabled) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * u
+            paint.color = Color.argb(28, 255, 255, 255)
+            canvas.drawRoundRect(knockRect, knockR, knockR, paint)
+        }
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 13f * u
@@ -955,9 +961,10 @@ abstract class BaseGameView(context: Context) : View(context) {
         canvas: Canvas, pile: Pile, rect: RectF, u: Float, v: Float,
         badgeAbove: Boolean = false, upsideDown: Boolean = false
     ) {
+        val accentOrange = context.getColor(R.color.accent_orange)
         val visible = if (pile === dragFrom) pile.cards.dropLast(minOf(dragCount, pile.cards.size)) else pile.cards
         if (visible.isEmpty()) {
-            drawDashedPlaceholder(canvas, rect, ORANGE, u)
+            drawDashedPlaceholder(canvas, rect, accentOrange, u)
             return
         }
         drawCardBack(
@@ -966,7 +973,7 @@ abstract class BaseGameView(context: Context) : View(context) {
             highlighted = false, u, upsideDown, owner = pile.owner
         )
         drawZoneCard(canvas, visible.last(), rect, highlighted = true, u, upsideDown)
-        drawCountBadge(canvas, pile.cards.size, rect, ORANGE, u, v, badgeAbove)
+        drawCountBadge(canvas, pile.cards.size, rect, accentOrange, u, v, badgeAbove)
     }
 
     /**
@@ -1010,7 +1017,8 @@ abstract class BaseGameView(context: Context) : View(context) {
     }
 
     /** Kartenrückseite (verdeckt): dunkle Füllung. [highlighted] = goldener Rand.
-     *  [upsideDown] dreht die Karte um 180° um ihren Mittelpunkt. */
+     *  [upsideDown] dreht die Karte um 180° um ihren Mittelpunkt.
+     *  MODERN-Stil (Styling-Paket Punkt 8): Schatten und Rand #E0D8CB. */
     protected fun drawCardBack(
         canvas: Canvas, rect: RectF, highlighted: Boolean, u: Float,
         upsideDown: Boolean = false, owner: Int = -1
@@ -1029,20 +1037,21 @@ abstract class BaseGameView(context: Context) : View(context) {
             if (upsideDown) canvas.restore()
             return
         }
-        if (highlighted) drawCardShadow(canvas, rect, u)
+        drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
         paint.color = context.getColor(R.color.card_background_black)
         canvas.drawRoundRect(rect, r, r, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = (if (highlighted) 2.5f else 1.5f) * u
-        paint.color = if (highlighted) GOLD else Color.WHITE
+        paint.color = if (highlighted) GOLD else context.getColor(R.color.card_border)
         canvas.drawRoundRect(rect, r, r, paint)
         if (upsideDown) canvas.restore()
     }
 
-    /** Karten Vorderseite: weiß mit Rang und Farbe. [highlighted] = Schatten +
-     *  goldener Rand. [upsideDown] dreht die Karte um 180° (Rang/Symbol stehen
-     *  dann unten rechts), [textRight] spiegelte Textausrichtung. */
+    /** Karten Vorderseite: weiß mit Rang und Farbe. [highlighted] = goldener Rand.
+     *  [upsideDown] dreht die Karte um 180° (Rang/Symbol stehen dann unten rechts),
+     *  [textRight] spiegelte Textausrichtung. MODERN-Stil (Styling-Paket Punkt 8):
+     *  Schatten, Rand #E0D8CB, Text mit Fake-Bold. */
     protected fun drawCardFace(
         canvas: Canvas, card: Card, rect: RectF, highlighted: Boolean, u: Float,
         upsideDown: Boolean = false, textRight: Boolean = false
@@ -1067,13 +1076,13 @@ abstract class BaseGameView(context: Context) : View(context) {
             if (upsideDown) canvas.restore()
             return
         }
-        if (highlighted) drawCardShadow(canvas, rect, u)
+        drawCardShadow(canvas, rect, u)
         paint.style = Paint.Style.FILL
         paint.color = context.getColor(R.color.card_face_up)
         canvas.drawRoundRect(rect, r, r, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = (if (highlighted) 2.5f else 1.5f) * u
-        paint.color = if (highlighted) GOLD else withAlpha(INK, 140)
+        paint.color = if (highlighted) GOLD else context.getColor(R.color.card_border)
         canvas.drawRoundRect(rect, r, r, paint)
 
         val textColor = context.getColor(
@@ -1086,22 +1095,21 @@ abstract class BaseGameView(context: Context) : View(context) {
         val textX = if (textRight) rect.right - padX else rect.left + padX
         paint.textAlign = if (textRight) Paint.Align.RIGHT else Paint.Align.LEFT
         paint.textSize = w * 0.38f
+        // Fake-Bold (Styling-Paket Punkt 8), statt zusätzlichem Typeface-Gewicht
+        paint.isFakeBoldText = true
         val baselineRank = rect.top + w * 0.38f - paint.descent()
         canvas.drawText(card.rankText, textX, baselineRank, paint)
         paint.textSize = w * 0.40f
         val baselineSuit = rect.top + w * 0.38f + w * 0.42f
         canvas.drawText(card.suit.symbol, textX, baselineSuit, paint)
+        paint.isFakeBoldText = false
         if (upsideDown) canvas.restore()
     }
 
-    /** Dezenter Schatten hinter der hervorgehobenen (obersten) Karte. */
+    /** Weicher, versetzter Schatten hinter einer Karte (Alpha 70, Styling-Paket
+     *  Punkt 8) – gemeinsame Implementierung in [CardArt] für beide Render-Pfade. */
     protected fun drawCardShadow(canvas: Canvas, rect: RectF, u: Float) {
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(60, 0, 0, 0)
-        canvas.drawRoundRect(
-            RectF(rect.left + 2f * u, rect.top + 3f * u, rect.right + 2f * u, rect.bottom + 3f * u),
-            CARD_RADIUS * u, CARD_RADIUS * u, paint
-        )
+        cardArt.drawCardShadow(canvas, paint, rect, u)
     }
 
     /** Leerer Stapel/Slot als gestrichelter Platzhalter in Zonenfarbe (70 %). */
@@ -1132,6 +1140,10 @@ abstract class BaseGameView(context: Context) : View(context) {
                 dragPos.x, dragPos.y + k * FAN_STEP * v,
                 dragPos.x + dragW, dragPos.y + k * FAN_STEP * v + dragH
             )
+            // Schatten unter der gezogenen Karte (Styling-Paket Punkt 9) – der
+            // MODERN-Stil zeichnet ihn selbst (CardArt.drawCardShadow), die
+            // Klassik-PNGs brauchen ihn explizit.
+            if (cardStyle == CardStyle.CLASSIC) drawCardShadow(canvas, r, u)
             drawZoneCard(canvas, from.cards[idx], r, highlighted = k == dragCount - 1, u, upsideDown = upsideDownOf(from))
         }
     }

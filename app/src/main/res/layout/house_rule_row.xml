@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Eine Hausregel-Zeile (Onboarding-Design, klassisch portiert): Regel-Name
-     fett, optionale KLASSISCH-Badge, einzeilige Beschreibung mit Ellipsis,
-     rechts der Switch (grüner Track an, warmgrauer Track aus). Geteilt
-     zwischen Einstellungen und Onboarding-Dialog (HouseRulesControls). -->
+     fett, mehrzeilige Beschreibung (umbrechend statt Ellipsis), rechts der
+     Switch (grüner Track an, warmgrauer Track aus). Geteilt zwischen
+     Einstellungen und Onboarding-Dialog (HouseRulesControls). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -18,44 +18,20 @@
         android:layout_marginEnd="12dp"
         android:orientation="vertical">
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/rule_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:id="@+id/rule_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="@color/onboarding_ink"
-                android:textSize="14.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/rule_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_onboarding_badge"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp"
-                android:text="@string/onboarding_badge_classic"
-                android:textColor="@color/onboarding_terracotta"
-                android:textSize="9sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </LinearLayout>
+            android:textColor="@color/onboarding_ink"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/rule_desc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
+            android:lineSpacingExtra="2dp"
             android:textColor="@color/onboarding_ink_soft"
             android:textSize="12.5sp" />
     </LinearLayout>

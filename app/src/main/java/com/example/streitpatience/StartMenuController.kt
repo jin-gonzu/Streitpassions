@@ -1,25 +1,27 @@
 package com.example.streitpatience
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 
 /**
  * Startmenü-Controller (aus MainActivity ausgelagert): inflatet das
  * XML-Layout [R.layout.start_menu] und verwaltet seine Views – Titel,
- * Spielernamen-Eingaben, Einzelspieler-Umschalter (Computergegner),
- * Punkte-/Highscore-Anzeige und die Menü-Buttons (Spiel starten,
- * Bluetooth-Host/-Gast, nur Debug). Die Spiel-Logik hinter den Buttons
- * bleibt über Callbacks in der MainActivity.
+ * Spielerkarten mit Namens-Eingaben, Modus-Umschalter (Segment-Control,
+ * Computergegner oder 2 Spieler), Schwierigkeits-Pillen, Punkte-/
+ * Highscore-Anzeige und die Menü-Buttons (Spiel starten, Bluetooth-
+ * Host/-Gast, nur Debug). Die Spiel-Logik hinter den Buttons bleibt
+ * über Callbacks in der MainActivity.
  */
 internal class StartMenuController(
     private val context: Context,
@@ -27,9 +29,9 @@ internal class StartMenuController(
     /** Zuletzt gespeicherte Spielernamen für die initialen Eingaben. */
     private val initialNameRed: String,
     private val initialNameBlack: String,
-    /** Gespeicherte Einzelspieler-Einstellung (KEY_VS_AI) für den Anfangszustand der Checkbox. */
+    /** Gespeicherte Einzelspieler-Einstellung (KEY_VS_AI) für den Anfangszustand des Modus-Umschalters. */
     private val initialVsAi: Boolean,
-    /** Gespeicherte Schwierigkeit des Computergegners (Issue #17) für die Radio-Gruppe. */
+    /** Gespeicherte Schwierigkeit des Computergegners (Issue #17) für die Pillen. */
     private val initialAiDifficulty: AiDifficulty,
     private val onStartGame: () -> Unit,
     private val onBluetoothHost: () -> Unit,
@@ -41,17 +43,39 @@ internal class StartMenuController(
         internal set
     lateinit var nameBlackInput: EditText
         internal set
-    lateinit var vsAiToggle: CheckBox
-        internal set
-    /** Radio-Gruppe der KI-Schwierigkeit (Issue #17); nur im Einzelspieler-Modus sichtbar. */
-    lateinit var aiDifficultyGroup: RadioGroup
-        internal set
+    /** Karte des schwarzen Spielers (wird im KI-Modus leicht abgedunkelt). */
+    private lateinit var blackCard: View
+    /** Statistik-Zeilen in den Spielerkarten ("0 S · 4 N · 0 U"). */
+    private lateinit var scoreRedView: TextView
+    private lateinit var scoreBlackView: TextView
+    /** Segment-Control des Modus ("Gegen Computer" / "2 Spieler"). */
+    private lateinit var modeAiButton: TextView
+    private lateinit var mode2pButton: TextView
+    /** Schwierigkeits-Pillen (Issue #17); nur im Einzelspieler-Modus sichtbar. */
     private lateinit var aiDifficultyTitle: TextView
-    private lateinit var scoreSummary: TextView
-    private lateinit var highscoresView: TextView
+    private lateinit var aiDifficultyGroup: LinearLayout
+    private lateinit var difficultyButtons: Map<AiDifficulty, TextView>
+    private lateinit var highscoresList: LinearLayout
 
     /** Zuletzt eigetippter Name von Schwarz (wird beim Umschalten auf KI gemerkt). */
     var lastBlackName = ScoreStore.DEFAULT_BLACK
+
+    /** Aktueller Modus: true = Einzelspieler gegen Computer (innerer Zustand statt CheckBox). */
+    private var vsAi = false
+
+    /** Aktuell gewählte Schwierigkeit des Computergegners (statt RadioGroup). */
+    private var selectedDifficulty = initialAiDifficulty
+
+    /** Aktueller Einzelspieler-Modus (Nachfolger von vsAiToggle.isChecked). */
+    fun isVsAi(): Boolean = vsAi
+
+    /**
+     * Setzt den Einzelspieler-Modus von außen (z. B. beim Wiederherstellen
+     * eines Spielstands); entspricht dem früheren vsAiToggle.isChecked = x.
+     */
+    fun setVsAi(ai: Boolean) {
+        if (ai != vsAi) applyVsAi(ai)
+    }
 
     init {
         build()
@@ -61,23 +85,32 @@ internal class StartMenuController(
     private fun build(): View {
         startMenu = LayoutInflater.from(context).inflate(R.layout.start_menu, null) as LinearLayout
 
-        scoreSummary = startMenu.findViewById(R.id.menu_score_summary)
-        highscoresView = startMenu.findViewById(R.id.menu_highscores)
+        scoreRedView = startMenu.findViewById(R.id.menu_score_red)
+        scoreBlackView = startMenu.findViewById(R.id.menu_score_black)
+        highscoresList = startMenu.findViewById(R.id.menu_highscores)
+        blackCard = startMenu.findViewById(R.id.menu_card_black)
 
         nameRedInput = startMenu.findViewById(R.id.menu_name_red)
         nameBlackInput = startMenu.findViewById(R.id.menu_name_black)
-        vsAiToggle = startMenu.findViewById(R.id.menu_vs_ai)
 
-        // Schwierigkeit des Computergegners (Issue #17)
+        // Modus-Umschalter (Segment-Control statt CheckBox menu_vs_ai)
+        modeAiButton = startMenu.findViewById(R.id.menu_mode_ai)
+        mode2pButton = startMenu.findViewById(R.id.menu_mode_2p)
+        modeAiButton.setOnClickListener { setVsAi(true) }
+        mode2pButton.setOnClickListener { setVsAi(false) }
+
+        // Schwierigkeit des Computergegners (Issue #17): drei Pillen
         aiDifficultyTitle = startMenu.findViewById(R.id.menu_ai_difficulty_title)
         aiDifficultyGroup = startMenu.findViewById(R.id.menu_ai_difficulty_group)
-        aiDifficultyGroup.check(
-            when (initialAiDifficulty) {
-                AiDifficulty.EASY -> R.id.menu_ai_difficulty_easy
-                AiDifficulty.HARD -> R.id.menu_ai_difficulty_hard
-                AiDifficulty.MEDIUM -> R.id.menu_ai_difficulty_medium
-            }
+        difficultyButtons = mapOf(
+            AiDifficulty.EASY to startMenu.findViewById(R.id.menu_ai_difficulty_easy),
+            AiDifficulty.MEDIUM to startMenu.findViewById(R.id.menu_ai_difficulty_medium),
+            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard)
         )
+        difficultyButtons.forEach { (difficulty, button) ->
+            button.setOnClickListener { selectDifficulty(difficulty) }
+        }
+        updateDifficultyButtons()
 
         // Gespeicherte Namen vorbelegen (vor dem Anbringen der Listener, wie bisher).
         nameRedInput.setText(initialNameRed)
@@ -91,39 +124,85 @@ internal class StartMenuController(
         nameRedInput.addTextChangedListener(nameWatcher)
         nameBlackInput.addTextChangedListener(nameWatcher)
 
-        // Einzelspieler-Modus: Schwarz wird vom Computergegner gespielt;
-        // die Schwierigkeitswahl (Issue #17) ist nur dann sichtbar.
-        vsAiToggle.setOnCheckedChangeListener { _, checked ->
-            if (checked) {
-                lastBlackName = nameBlackInput.text.toString()
-                nameBlackInput.setText(AI_OPPONENT_NAME)
-            } else {
-                nameBlackInput.setText(lastBlackName)
-            }
-            nameBlackInput.isEnabled = !checked
-            val difficultyVisibility = if (checked) View.VISIBLE else View.GONE
-            aiDifficultyTitle.visibility = difficultyVisibility
-            aiDifficultyGroup.visibility = difficultyVisibility
-            refreshScores()
-        }
-        // Gespeicherte Einstellung anwenden (löst den Listener aus)
-        vsAiToggle.isChecked = initialVsAi
+        // Gespeicherte Einstellung anwenden (wie bisher vsAiToggle.isChecked = initialVsAi)
+        applyVsAi(initialVsAi)
 
         startMenu.findViewById<Button>(R.id.menu_start_game).setOnClickListener { onStartGame() }
 
         // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
-        // Im Release aus dem Menü entfernt (nur Debug/testbar), Code bleibt erhalten.
+        // Im Release ausgeblendet (nur Debug/testbar), Code bleibt erhalten.
         val hostButton = startMenu.findViewById<Button>(R.id.menu_bt_host)
         val joinButton = startMenu.findViewById<Button>(R.id.menu_bt_join)
         if (BuildConfig.DEBUG) {
             hostButton.setOnClickListener { onBluetoothHost() }
             joinButton.setOnClickListener { onBluetoothJoin() }
         } else {
-            startMenu.removeView(hostButton)
-            startMenu.removeView(joinButton)
+            hostButton.visibility = View.GONE
+            joinButton.visibility = View.GONE
         }
 
         return startMenu
+    }
+
+    /**
+     * Wendet den Einzelspieler-Modus an (früher der Checked-Change-Listener
+     * der Checkbox): Namen merken/Computer eintragen, Eingabe sperren,
+     * Schwierigkeit ein-/ausblenden, Anzeige aktualisieren. Logik identisch.
+     */
+    private fun applyVsAi(ai: Boolean) {
+        vsAi = ai
+        if (ai) {
+            lastBlackName = nameBlackInput.text.toString()
+            nameBlackInput.setText(AI_OPPONENT_NAME)
+        } else {
+            nameBlackInput.setText(lastBlackName)
+        }
+        nameBlackInput.isEnabled = !ai
+        blackCard.alpha = if (ai) 0.85f else 1f
+        val difficultyVisibility = if (ai) View.VISIBLE else View.GONE
+        aiDifficultyTitle.visibility = difficultyVisibility
+        aiDifficultyGroup.visibility = difficultyVisibility
+        updateModeButtons()
+        refreshScores()
+    }
+
+    /** Hebt den aktiven Modus im Segment-Umschalter hervor. */
+    private fun updateModeButtons() {
+        styleSegment(modeAiButton, active = vsAi)
+        styleSegment(mode2pButton, active = !vsAi)
+    }
+
+    /** Hebt die aktive Schwierigkeits-Pille hervor. */
+    private fun updateDifficultyButtons() {
+        difficultyButtons.forEach { (difficulty, button) ->
+            val active = difficulty == selectedDifficulty
+            button.setBackgroundResource(
+                if (active) R.drawable.bg_menu_difficulty_active else R.drawable.bg_menu_pill
+            )
+            button.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            button.setTextColor(
+                if (active) context.getColor(R.color.onboarding_ink)
+                else context.getColor(R.color.menu_white_85)
+            )
+        }
+    }
+
+    /** Wählt eine Schwierigkeits-Pille (statt RadioGroup.check). */
+    private fun selectDifficulty(difficulty: AiDifficulty) {
+        selectedDifficulty = difficulty
+        updateDifficultyButtons()
+    }
+
+    /** Aktiv/inaktiv-Stil eines Segments im Modus-Umschalter. */
+    private fun styleSegment(button: TextView, active: Boolean) {
+        button.setBackgroundResource(
+            if (active) R.drawable.bg_menu_segment_active else 0
+        )
+        button.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+        button.setTextColor(
+            if (active) context.getColor(R.color.onboarding_ink)
+            else context.getColor(R.color.menu_white_85)
+        )
     }
 
     /** Aktualisiert Punkte-Anzeige und Highscores anhand der aktuellen Eingaben. */
@@ -132,25 +211,80 @@ internal class StartMenuController(
         val black = ScoreStore.normalize(nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK)
         val redStats = scoreStore.statsFor(red)
         val blackStats = scoreStore.statsFor(black)
-        scoreSummary.text = listOf(red to redStats, black to blackStats).joinToString("\n") {
-            context.getString(R.string.menu_score_format, it.first, it.second.wins, it.second.losses, it.second.draws)
-        }
+        scoreRedView.text = context.getString(
+            R.string.menu_score_stat_format, redStats.wins, redStats.losses, redStats.draws
+        )
+        scoreBlackView.text = context.getString(
+            R.string.menu_score_stat_format, blackStats.wins, blackStats.losses, blackStats.draws
+        )
+
+        // Highscores als Liste: Rang in Gold, Name weiß, Siege rechtsbündig
+        highscoresList.removeAllViews()
         val entries = scoreStore.leaderboard().take(5)
-        highscoresView.text = if (entries.isEmpty()) {
-            context.getString(R.string.menu_no_highscores)
+        if (entries.isEmpty()) {
+            highscoresList.addView(emptyHighscoresRow())
         } else {
-            entries.mapIndexed { index, stats ->
-                context.getString(R.string.menu_highscore_format, index + 1, stats.name, stats.wins)
-            }.joinToString("\n")
+            entries.forEachIndexed { index, stats ->
+                highscoresList.addView(highscoreRow(index + 1, stats))
+            }
+        }
+    }
+
+    /** Platzhalter, wenn noch keine Partien gespielt wurden. */
+    private fun emptyHighscoresRow(): TextView =
+        TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            text = context.getString(R.string.menu_no_highscores)
+            setTextColor(Color.argb((0.7 * 255).toInt(), 0xFF, 0xFF, 0xFF))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+
+    /** Eine Zeile der Highscore-Liste: Rang (Gold) | Name | Siege (rechtsbündig). */
+    private fun highscoreRow(rank: Int, stats: ScoreStore.PlayerStats): LinearLayout {
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+            // Für Screenreader: vollständige Zeile in einem Text
+            contentDescription = context.getString(
+                R.string.menu_highscore_format, rank, stats.name, stats.wins
+            )
+            addView(TextView(context).apply {
+                text = context.getString(R.string.menu_highscore_rank, rank)
+                setTextColor(context.getColor(R.color.menu_gold))
+                setTypeface(null, Typeface.BOLD)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            })
+            addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginStart = dp(6) }
+                text = stats.name
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            })
+            addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+                text = context.getString(R.string.menu_highscore_wins, stats.wins)
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            })
         }
     }
 
     /** Aktuell gewählte Schwierigkeit des Computergegners (Issue #17). */
-    fun selectedAiDifficulty(): AiDifficulty = when (aiDifficultyGroup.checkedRadioButtonId) {
-        R.id.menu_ai_difficulty_easy -> AiDifficulty.EASY
-        R.id.menu_ai_difficulty_hard -> AiDifficulty.HARD
-        else -> AiDifficulty.MEDIUM
-    }
+    fun selectedAiDifficulty(): AiDifficulty = selectedDifficulty
 
     companion object {
         /** Anzeigename des Computergegners im Einzelspieler-Modus. */

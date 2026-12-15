@@ -316,13 +316,11 @@ class GameView(context: Context) : BaseGameView(context) {
         // HUD-Leiste oben (Issue #29): identisch zur Vorlage ExtraBaseGameView
         renderer.drawHud(canvas)
 
-        // Zone des Spielers am Zug dezent hervorheben
-        renderer.drawActivePlayerZone(canvas)
+        // Dauerhafte Zonen-Panels (Gegner oben, Spieler unten); die Zone des
+        // Spielers am Zug bekommt zusätzlich einen Rand
+        renderer.drawZonePanels(canvas)
 
         renderer.drawPileSlots(canvas)
-
-        // Visuelle Trennung: schwarze Linien zwischen mittlerer Gruppe und seitlichen Stapeln
-        renderer.drawSeparationLines(canvas)
 
         renderer.drawPileCards(canvas)
 

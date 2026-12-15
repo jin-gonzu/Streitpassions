@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -29,6 +30,14 @@ internal class GameViewRenderer(private val view: GameView) {
     var cardStyle: CardStyle = if (BuildConfig.DEBUG) CardStyle.CLASSIC else CardStyle.MODERN
 
     private val cardArt by lazy { CardArt(view.context) }
+
+    /** Karten-Skalierung (Styling-Paket Punkt 4): Strichstärken folgen der
+     *  Kartenbreite statt fixer Pixel. */
+    private val cardU: Float get() = view.cardW / CARD_W
+
+    /** Ecken-Radius der Karten (Styling-Paket Punkt 4): cardW * 0.09 statt
+     *  fixer 10f – passend zu CARD_RADIUS*u der übrigen Layouts. */
+    private val cardRadius: Float get() = view.cardW * 0.09f
 
     /** Gibt den Bitmap-Cache der Kartenbilder frei (Speicherdruck); der Cache
      *  füllt sich beim nächsten Zeichnen erneut on demand. */
@@ -64,49 +73,76 @@ internal class GameViewRenderer(private val view: GameView) {
             } else {
                 drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
                 if (pile.type == PileType.HAND || pile.type == PileType.RESERVE) {
-                    drawText(canvas, "${pile.cards.size}", pos.x + view.cardW / 2,
-                        pos.y + view.cardH * 0.95f, view.cardW * 0.28f, Color.GRAY)
+                    drawCountChip(canvas, pile.cards.size, pos.x + view.cardW / 2,
+                        pos.y + view.cardH * 0.95f)
                 }
             }
         }
     }
 
-    /** Zone des Spielers am Zug dezent hervorheben. */
-    fun drawActivePlayerZone(canvas: Canvas) {
-        if (view.game.isGameOver()) return
-        view.boardLayout?.let { layout ->
-            paint.style = Paint.Style.FILL
-            paint.color = Color.argb(28, 255, 255, 255)
-            // Spielfeld beginnt unterhalb der HUD-Leiste (boardTop)
-            val zr = layout.zoneRect(view.game.currentPlayer)
-            canvas.drawRoundRect(
-                RectF(zr.left, zr.top + view.boardTop, zr.right, zr.bottom + view.boardTop),
-                12f, 12f, paint
-            )
-        }
+    /** Count-Chip (Spielfeld-Redesign Punkt 4) statt grauer Zahl unter dem
+     *  Stapel: zentrierte Pille (Hintergrund board_count_chip_bg, Ecken 999)
+     *  mit der Kartenzahl in Weiß (90 % Alpha, Monospace, ~10u); Breite aus
+     *  measureText + 8u Padding, vertikal wie bisher bei cardH * 0.95 ([y]). */
+    private fun drawCountChip(canvas: Canvas, count: Int, centerX: Float, y: Float) {
+        val u = view.cardW / CARD_W
+        val text = count.toString()
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.MONOSPACE
+        paint.textSize = 10f * u
+        val pad = 8f * u
+        val chipH = paint.textSize * 1.4f
+        val rect = RectF(
+            centerX - paint.measureText(text) / 2f - pad, y - chipH / 2f,
+            centerX + paint.measureText(text) / 2f + pad, y + chipH / 2f
+        )
+        paint.color = view.context.getColor(R.color.board_count_chip_bg)
+        canvas.drawRoundRect(rect, 999f, 999f, paint)
+        paint.color = Color.argb(230, 255, 255, 255)
+        canvas.drawText(text, centerX, y - (paint.descent() + paint.ascent()) / 2f, paint)
+        paint.typeface = null
     }
 
-    /** Zeichnet visuelle Trennlinien zwischen mittlerer Gruppe und seitlichen Stapeln. */
-    fun drawSeparationLines(canvas: Canvas) {
-        val game = view.game
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = Color.BLACK
-        paint.alpha = 180
-
-        // Horizontale Linien zwischen oberer Zone/mittleren Reihen und unterer Zone
-        val topY = (view.positions[game.reserves[1]]?.y ?: return) + view.cardH
-        val bottomY = view.positions[game.reserves[0]]?.y ?: return
-        val middleTop = view.positions[game.tableau[0]]?.y ?: return
-        val middleBottom = (view.positions[game.tableau[3]]?.y ?: return) + view.cardH
-
-        // Linie zwischen oberer Zone und mittlerer Gruppe
-        val topLineY = (topY + middleTop) / 2f
-        canvas.drawLine(0f, topLineY, view.width.toFloat(), topLineY, paint)
-
-        // Linie zwischen mittlerer Gruppe und unterer Zone
-        val bottomLineY = (middleBottom + bottomY) / 2f
-        canvas.drawLine(0f, bottomLineY, view.width.toFloat(), bottomLineY, paint)
+    /** Zeichnet die zwei dauerhaften Zonen-Panels (Gegner oben, Spieler unten)
+     *  statt der früheren Trennlinien und Ein-Zonen-Markierung: Geometrie wie
+     *  bisher über [BoardLayout.zoneRect] plus boardTop-Versatz, Rand 4u nach
+     *  innen, Ecken 14u, Füllung board_zone_panel (Spielfeld-Redesign Punkt 1).
+     *  Zentriertes Label = Spielername (view.name wie im End-Screen), 12u,
+     *  Weiß mit 75 % Alpha, Uppercase, Letterspacing – ohne Punkte/Statistik.
+     *  Die Zone des Spielers am Zug bekommt zusätzlich einen 1.5u-Rand in
+     *  board_zone_active_stroke; die inaktive Zone bleibt ohne Rand. */
+    fun drawZonePanels(canvas: Canvas) {
+        val layout = view.boardLayout ?: return
+        val u = view.width / REF_W
+        val inset = 4f * u
+        val radius = 14f * u
+        for (player in 0..1) {
+            val zr = layout.zoneRect(player)
+            val rect = RectF(
+                zr.left + inset, zr.top + view.boardTop + inset,
+                zr.right - inset, zr.bottom + view.boardTop - inset
+            )
+            paint.style = Paint.Style.FILL
+            paint.color = view.context.getColor(R.color.board_zone_panel)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            if (player == view.game.currentPlayer) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.5f * u
+                paint.color = view.context.getColor(R.color.board_zone_active_stroke)
+                canvas.drawRoundRect(rect, radius, radius, paint)
+            }
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = 12f * u
+            paint.letterSpacing = 0.1f
+            paint.color = Color.argb(191, 255, 255, 255)
+            canvas.drawText(
+                view.name(player).uppercase(), rect.centerX(),
+                rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+            )
+            paint.letterSpacing = 0f
+        }
     }
 
     /** Gültige Ziel-Stapel während des Ziehens hervorheben. */
@@ -123,7 +159,10 @@ internal class GameViewRenderer(private val view: GameView) {
     }
 
     /** Gezogene Karte(n) behält die Ausrichtung ihres Ursprungsstapels;
-     *  eine von der vergrößerten Handkarte gegriffene Karte zieht in ihrer Größe. */
+     *  eine von der vergrößerten Handkarte gegriffene Karte zieht in ihrer Größe.
+     *  Die gezogene Karte ist ~6 % größer (GameDragController.DRAG_SCALE) und
+     *  liegt mit Schatten über dem Brett – den zeichnet drawCardContents seit
+     *  dem Spielfeld-Redesign (Punkt 5) für beide Stile einheitlich. */
     fun drawDraggedCards(canvas: Canvas) {
         view.drag.dragFrom?.let { from ->
             val n = from.cards.size
@@ -168,9 +207,11 @@ internal class GameViewRenderer(private val view: GameView) {
         drawKnockButton(canvas, stoppEnabled)
     }
 
-    /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile: flacher
-     *  Pill-Stil der Extra-Vorlage – identisch in allen vier Layouts. Immer
-     *  sichtbar; [enabled] steuert nur die Sättigung. */
+    /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile (Spielfeld-
+     *  Redesign Punkt 6): Füllung knock_terracotta. Aktiviert: satt gefüllt,
+     *  Text Weiß 100 %. Deaktiviert: nur Umriss (Weiß Alpha 28, 1.5u) plus
+     *  schwache Füllung (Alpha 20), Text Weiß 55 % – identisch zur
+     *  Klopfen-Pille in BaseGameView.drawKnockPill. */
     private fun drawKnockButton(canvas: Canvas, enabled: Boolean) {
         val u = view.width / REF_W
         val knockH = view.actionsRect.height() * 0.6f
@@ -179,13 +220,16 @@ internal class GameViewRenderer(private val view: GameView) {
             view.width - 6f * u, view.actionsRect.top + (view.actionsRect.height() + knockH) / 2f
         )
         val knockR = 8f * u
+        val knockColor = view.context.getColor(R.color.knock_terracotta)
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb(if (enabled) 90 else 35, 250, 80, 15) // ORANGE #FA500F wie Extra-Vorlage
+        paint.color = if (enabled) knockColor else BaseGameView.withAlpha(knockColor, 20)
         canvas.drawRoundRect(view.knockRect, knockR, knockR, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1.5f * u
-        paint.color = Color.argb(if (enabled) 220 else 100, 0, 0, 0)
-        canvas.drawRoundRect(view.knockRect, knockR, knockR, paint)
+        if (!enabled) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * u
+            paint.color = Color.argb(28, 255, 255, 255)
+            canvas.drawRoundRect(view.knockRect, knockR, knockR, paint)
+        }
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 13f * u
@@ -292,60 +336,60 @@ internal class GameViewRenderer(private val view: GameView) {
 
     // ========== Karten & Slots ==========
 
+    /** Slot (Spielfeld-Redesign Punkte 2/3): Foundation-Stapel bekommen einen
+     *  Sockel (Füllung board_socket, Ecken cardW * 0.09) mit zentriertem
+     *  Suit-Wasserzeichen statt des normalen Umrisses – HERZ/KARO in
+     *  card_text_red (Alpha 110), KREUZ/PIK in Weiß (Alpha 80). Alle übrigen
+     *  Slots nur ein einzelner dezenter Rahmen (Weiß Alpha 60, 1.5u). Das
+     *  ungültige Ziel während des Snap-Hinweises bleibt rot (drawRoundRect
+     *  mit Karten-Eckenradius). */
     fun drawSlot(canvas: Canvas, pile: Pile, pos: PointF) {
-        // Schwarze Kante für bessere visuelle Trennung
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = Color.BLACK
-        paint.alpha = 150
-        canvas.drawRoundRect(pos.x, pos.y, pos.x + view.cardW, pos.y + view.cardH, 10f, 10f, paint)
-
-        // Hintergrund-Symbol für mittlere Stapel (Tableau und Foundation)
-        if (pile.type == PileType.TABLEAU || pile.type == PileType.FOUNDATION) {
-            // Bestimme den Symbol-Index basierend auf der Position im jeweiligen Array
-            val indexInType = when (pile.type) {
-                PileType.TABLEAU -> view.game.tableau.indexOf(pile)
-                PileType.FOUNDATION -> view.game.foundations.indexOf(pile)
-                else -> 0
-            }
-            val suit = Suit.values()[indexInType % 4]
-            val symbol = suit.symbol
-            val symbolColor = if (suit.isRed) view.context.getColor(R.color.card_text_red)
-                            else view.context.getColor(R.color.card_text_black)
-
-            // Zeichne das Symbol in der Mitte des Slots
+        if (pile.type == PileType.FOUNDATION) {
+            // Sockel mit Suit-Wasserzeichen (Symbol-Index wie bisher über die
+            // Position im Foundations-Array)
             paint.style = Paint.Style.FILL
+            paint.color = view.context.getColor(R.color.board_socket)
+            canvas.drawRoundRect(
+                pos.x, pos.y, pos.x + view.cardW, pos.y + view.cardH,
+                cardRadius, cardRadius, paint
+            )
+            val suit = Suit.values()[view.game.foundations.indexOf(pile) % 4]
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = view.cardW * 0.5f
-            paint.color = symbolColor
-            paint.alpha = 120
+            paint.color = if (suit.isRed)
+                BaseGameView.withAlpha(view.context.getColor(R.color.card_text_red), 110)
+            else Color.argb(80, 255, 255, 255)
             // Vertikal zentrieren: Text wird von der Baseline gezeichnet
             val yOffset = (view.cardH - paint.textSize) / 2f + paint.textSize * 0.25f
-            canvas.drawText(symbol, pos.x + view.cardW / 2f, pos.y + yOffset, paint)
+            canvas.drawText(suit.symbol, pos.x + view.cardW / 2f, pos.y + yOffset, paint)
         }
 
-        // Ursprünglicher Rahmen (weiß/rot)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.alpha = 255
-        if (pile === view.drag.snapHint) {
-            // Ungültiges Ziel kurz rot markieren
-            paint.strokeWidth = 5f
-            paint.color = Color.argb(220, 220, 40, 40)
-            paint.alpha = 220
-        } else {
-            paint.strokeWidth = 2f
-            paint.color = Color.argb(90, 255, 255, 255)
+        // Umriss: Foundation nur als roten Snap-Hinweis, sonst ein Strich
+        if (pile.type != PileType.FOUNDATION || pile === view.drag.snapHint) {
+            paint.style = Paint.Style.STROKE
+            if (pile === view.drag.snapHint) {
+                paint.strokeWidth = 5f * cardU
+                paint.color = BaseGameView.withAlpha(view.context.getColor(R.color.card_invalid), 220)
+            } else {
+                paint.strokeWidth = 1.5f * cardU
+                paint.color = Color.argb(60, 255, 255, 255)
+            }
+            canvas.drawRoundRect(
+                pos.x, pos.y, pos.x + view.cardW, pos.y + view.cardH,
+                cardRadius, cardRadius, paint
+            )
         }
-        canvas.drawRoundRect(pos.x, pos.y, pos.x + view.cardW, pos.y + view.cardH, 10f, 10f, paint)
     }
 
     fun drawHighlight(canvas: Canvas, pos: PointF) {
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 6f
+        paint.strokeWidth = 6f * cardU
         paint.color = highlightColor
+        val inset = 3f * cardU
         canvas.drawRoundRect(
-            pos.x - 3, pos.y - 3, pos.x + view.cardW + 3, pos.y + view.cardH + 3, 10f, 10f, paint
+            pos.x - inset, pos.y - inset,
+            pos.x + view.cardW + inset, pos.y + view.cardH + inset,
+            cardRadius, cardRadius, paint
         )
     }
 
@@ -364,11 +408,11 @@ internal class GameViewRenderer(private val view: GameView) {
             val rect = view.opponentMoveRect(pile) ?: continue
             paint.style = Paint.Style.FILL
             paint.color = BaseGameView.withAlpha(color, 70)
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.5f * u
             paint.color = BaseGameView.withAlpha(color, 230)
-            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
         }
     }
 
@@ -459,44 +503,73 @@ internal class GameViewRenderer(private val view: GameView) {
         invalid: Boolean
     ) {
         val h = w * 1.45f
+        val u = w / CARD_W
+        val cardR = w * 0.09f
+        // Kartentiefe (Spielfeld-Redesign Punkt 5): Schatten vor JEDER Karte
+        // (beide Stile), um 1.5u/2u versetzt, Schwarz Alpha 70, gleicher
+        // Eckenradius cardR = w * 0.09.
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(70, 0, 0, 0)
+        canvas.drawRoundRect(
+            RectF(x + 1.5f * u, y + 2f * u, x + w + 1.5f * u, y + h + 2f * u),
+            cardR, cardR, paint
+        )
         if (cardStyle == CardStyle.CLASSIC) {
             val bitmap = cardArt.bitmap(card, w, h)
             // Klassik-PNGs immer voll deckend zeichnen (Issue #18): kein Alpha
-            // aus vorherigen Zeichenoperationen (z. B. Trennlinien) auf die Bitmap übertragen
+            // aus vorherigen Zeichenoperationen (z. B. Schatten) auf die Bitmap übertragen
             paint.alpha = 255
             canvas.drawBitmap(bitmap, x, y, paint)
+            // Weißer Inset-Rand über der Bitmap (Spielfeld-Redesign Punkt 5)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f
+            paint.color = Color.argb(90, 255, 255, 255)
+            canvas.drawRoundRect(
+                RectF(x + 1f, y + 1f, x + w - 1f, y + h - 1f), cardR, cardR, paint
+            )
         } else {
             drawFaceCanvas(canvas, card, x, y, w, h, alignRight)
         }
 
         if (invalid) {
-            // Roter Rahmen für ungültige Züge
+            // Roter Rahmen für ungültige Züge – gerundet mit cardR
+            // (Spielfeld-Redesign Punkt 5), Farbe aus colors.xml
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 6f
-            paint.color = Color.rgb(220, 30, 30)
-            canvas.drawRect(RectF(x, y, x + w, y + h), paint)
+            paint.strokeWidth = 6f * u
+            paint.color = view.context.getColor(R.color.card_invalid)
+            canvas.drawRoundRect(RectF(x, y, x + w, y + h), cardR, cardR, paint)
         }
     }
 
-    /** MODERN-Stil: Karte per Canvas zeichnen (Rang + Symbol). */
+    /** MODERN-Stil: Karte per Canvas zeichnen (Rang + Symbol). Rand #E0D8CB
+     *  (card_border), Text mit Fake-Bold, Rückseiten-/Textfarben aus
+     *  colors.xml, Radius cardW * 0.09 – der Schatten liegt einheitlich in
+     *  drawCardContents (Spielfeld-Redesign Punkt 5). */
     private fun drawFaceCanvas(canvas: Canvas, card: Card, x: Float, y: Float, w: Float, h: Float, alignRight: Boolean) {
-        val rect = RectF(x + 2, y, x + w - 2, y + h)
+        val u = w / CARD_W
+        val r = w * 0.09f
+        val rect = RectF(x + 2f * u, y, x + w - 2f * u, y + h)
         paint.style = Paint.Style.FILL
         paint.color = when {
-            card.faceUp -> Color.WHITE
-            card.owner == 0 -> Color.rgb(165, 32, 40)
-            else -> Color.rgb(28, 28, 34)
+            card.faceUp -> view.context.getColor(R.color.card_face_up)
+            card.owner == 0 -> view.context.getColor(R.color.card_background_red)
+            else -> view.context.getColor(R.color.card_background_black)
         }
-        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        canvas.drawRoundRect(rect, r, r, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.color = if (card.faceUp) Color.DKGRAY else Color.WHITE
-        canvas.drawRoundRect(rect, 10f, 10f, paint)
+        paint.strokeWidth = 2f * u
+        paint.color = if (card.faceUp) view.context.getColor(R.color.card_border)
+                      else Color.WHITE
+        canvas.drawRoundRect(rect, r, r, paint)
         if (!card.faceUp) return
-        val color = if (card.suit.isRed) Color.rgb(200, 20, 30) else Color.BLACK
+        val color = view.context.getColor(
+            if (card.suit.isRed) R.color.card_text_red else R.color.card_text_black
+        )
         val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
+        paint.isFakeBoldText = true
         drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
         drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
+        paint.isFakeBoldText = false
     }
 
     private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int) {

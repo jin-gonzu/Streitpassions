@@ -16,9 +16,8 @@ import android.widget.TextView
  * Menü-Umbau keine Hausregeln mehr.)
  *
  * Zeilen-Design (Compose-Vorlage des Users, auf das klassische View-System
- * portiert, Layout `house_rule_row`): Regel-Name fett, darüber/daneben bei
- * Regeln im klassischen AN-Zustand eine „KLASSISCH“-Badge, darunter eine
- * einzeilige Beschreibung mit Ellipsis, rechts der Switch (grüner Track an,
+ * portiert, Layout `house_rule_row`): Regel-Name fett, darunter eine
+ * umbrechende Beschreibung, rechts der Switch (grüner Track an,
  * warmgrauer Track aus); zwischen den Zeilen feine Trennlinien.
  *
  * Vorbelegt mit [initial] (im Onboarding: dokumentierte Standardregeln
@@ -44,15 +43,12 @@ internal class HouseRulesControls(
         root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
         /**
-         * Baut eine Regel-Zeile aus dem gemeinsamen Layout: Name, ggf.
-         * KLASSISCH-Badge ([classic] = der AN-Zustand entspricht den
-         * dokumentierten Vollregeln), einzeilige Beschreibung und Switch.
+         * Baut eine Regel-Zeile aus dem gemeinsamen Layout: Name,
+         * umbrechende Beschreibung und Switch.
          */
-        fun row(nameRes: Int, descriptionRes: Int, classic: Boolean, checked: Boolean): Switch {
+        fun row(nameRes: Int, descriptionRes: Int, checked: Boolean): Switch {
             val row = inflater.inflate(R.layout.house_rule_row, root, false) as LinearLayout
             row.findViewById<TextView>(R.id.rule_name).text = context.getString(nameRes)
-            row.findViewById<TextView>(R.id.rule_badge).visibility =
-                if (classic) View.VISIBLE else View.GONE
             row.findViewById<TextView>(R.id.rule_desc).text = context.getString(descriptionRes)
             val switch = row.findViewById<Switch>(R.id.rule_switch)
             switch.isChecked = checked
@@ -76,30 +72,29 @@ internal class HouseRulesControls(
         // Vollregeln; Waste-Spielen im AN-Zustand die Hausregel des PO.
         stoppSwitch = row(
             R.string.settings_stopp_rule, R.string.settings_stopp_desc,
-            classic = true, checked = initial.stoppRuleEnabled
+            checked = initial.stoppRuleEnabled
         )
         divider()
         handSwitch = row(
             R.string.settings_hand_title, R.string.settings_hand_must_play,
-            classic = false,
             checked = initial.handCardRule == HandCardRuleOption.MUST_PLAY
         )
         divider()
         sequenceSwitch = row(
             R.string.settings_sequence_moves, R.string.settings_sequence_desc,
-            classic = true, checked = initial.sequenceMovesEnabled
+            checked = initial.sequenceMovesEnabled
         )
         divider()
         wasteSwitch = row(
             R.string.settings_waste_cards, R.string.settings_waste_desc,
-            classic = false, checked = initial.wasteCardsPlayable
+            checked = initial.wasteCardsPlayable
         )
         divider()
         // Auto-Aufdeckung im AN-Zustand = bisheriges Verhalten (Vollregeln:
         // die nächste 13er-Karte wird nach jedem Zug vom Stapel aufgedeckt)
         autoRevealSwitch = row(
             R.string.settings_auto_reveal_reserve, R.string.settings_auto_reveal_desc,
-            classic = true, checked = initial.autoRevealReserveTop
+            checked = initial.autoRevealReserveTop
         )
     }
 

@@ -308,7 +308,7 @@ class MainActivity : Activity() {
     }
 
     private fun startGame() {
-        val vsAi = startMenuController.vsAiToggle.isChecked
+        val vsAi = startMenuController.isVsAi()
         playerRed = ScoreStore.normalize(
             startMenuController.nameRedInput.text.toString(), ScoreStore.DEFAULT_RED
         )
@@ -572,9 +572,8 @@ class MainActivity : Activity() {
         if (!persistence.restoreSavedGame(g)) return false
         // Laufende Partie direkt wieder aufnehmen (ohne Startmenü)
         startMenuController.startMenu.visibility = View.GONE
-        if (startMenuController.vsAiToggle.isChecked != g.vsAi) {
-            startMenuController.vsAiToggle.isChecked = g.vsAi
-        }
+        // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
+        startMenuController.setVsAi(g.vsAi)
         gameView.setPlayerNames(playerRed, playerBlack)
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
@@ -712,10 +711,8 @@ class MainActivity : Activity() {
             // Defekter Zustand: neues Spiel statt Absturz
             gameView.game.newGame()
         }
-        // Menü-Checkbox mit wiederhergestelltem Spielmodus abgleichen
-        if (startMenuController.vsAiToggle.isChecked != gameView.game.vsAi) {
-            startMenuController.vsAiToggle.isChecked = gameView.game.vsAi
-        }
+        // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
+        startMenuController.setVsAi(gameView.game.vsAi)
         gameView.invalidate()
         zonesGameView.invalidate()
         extraGameView.invalidate()

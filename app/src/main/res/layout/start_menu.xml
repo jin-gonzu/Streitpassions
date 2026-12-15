@@ -1,146 +1,350 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Startmenü (Neben-Screen): XML-Layout gemäß UI-Konvention in AGENTS.md.
+     Komplettes Redesign im Onboarding-Stil (Filz-Radialgradient, Spielerkarten,
+     Segment-Control statt Checkbox, Schwierigkeits-Pillen statt RadioGroup).
      Aufbau/Handler werden in StartMenuController per findViewById verdrahtet. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/start_menu"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#FF185C3C"
-    android:paddingLeft="16dp"
-    android:paddingTop="32dp"
-    android:paddingRight="16dp"
-    android:paddingBottom="32dp"
+    android:background="@drawable/bg_menu_felt"
+    android:paddingLeft="20dp"
+    android:paddingTop="20dp"
+    android:paddingRight="20dp"
+    android:paddingBottom="20dp"
     android:gravity="center_horizontal">
+
+    <!-- Titel-Block: Kartensymbole + Serif-Logotype -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginBottom="4dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/menu_symbol_heart"
+            android:textSize="20sp"
+            android:letterSpacing="0.1"
+            android:textColor="@color/menu_symbol_red" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/menu_symbol_spade"
+            android:textSize="20sp"
+            android:letterSpacing="0.1"
+            android:textColor="#FFFFFFFF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/menu_symbol_diamond"
+            android:textSize="20sp"
+            android:letterSpacing="0.1"
+            android:textColor="@color/menu_symbol_red" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/menu_symbol_club"
+            android:textSize="20sp"
+            android:letterSpacing="0.1"
+            android:textColor="#FFFFFFFF" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/menu_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="32dp"
+        android:layout_marginBottom="22dp"
         android:text="@string/menu_title"
-        android:textSize="36sp"
+        android:fontFamily="serif"
+        android:textSize="30sp"
+        android:textStyle="bold"
         android:textColor="#FFFFFFFF"
-        android:textStyle="bold" />
+        android:shadowColor="#66000000"
+        android:shadowDy="2"
+        android:shadowRadius="6" />
 
-    <EditText
-        android:id="@+id/menu_name_red"
+    <!-- Spielerkarten: Rot und Schwarz nebeneinander -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="@string/menu_player_red_hint"
-        android:inputType="text"
-        android:maxLines="1" />
+        android:orientation="horizontal"
+        android:baselineAligned="false">
 
-    <EditText
-        android:id="@+id/menu_name_black"
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:background="@drawable/bg_menu_player_card"
+            android:elevation="4dp"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_menu_tag_red"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:text="@string/menu_tag_red"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:ignore="SmallSp"
+                android:textColor="#FFFFFFFF" />
+
+            <EditText
+                android:id="@+id/menu_name_red"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="center"
+                android:hint="@string/menu_player_red_hint"
+                android:inputType="text"
+                android:importantForAutofill="no"
+                android:maxLines="1"
+                android:paddingBottom="4dp"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:textColor="@color/onboarding_ink" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:background="@color/onboarding_divider" />
+
+            <TextView
+                android:id="@+id/menu_score_red"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:textSize="11sp"
+                android:textColor="@color/onboarding_ink_soft" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/menu_card_black"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical"
+            android:background="@drawable/bg_menu_player_card"
+            android:elevation="4dp"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_menu_tag_black"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:text="@string/menu_tag_black"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:ignore="SmallSp"
+                android:textColor="#FFFFFFFF" />
+
+            <EditText
+                android:id="@+id/menu_name_black"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="center"
+                android:hint="@string/menu_player_black_hint"
+                android:inputType="text"
+                android:importantForAutofill="no"
+                android:maxLines="1"
+                android:paddingBottom="4dp"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:textColor="@color/onboarding_ink" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:background="@color/onboarding_divider" />
+
+            <TextView
+                android:id="@+id/menu_score_black"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:textSize="11sp"
+                android:textColor="@color/onboarding_ink_soft" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Modus-Umschalter: Segment-Control statt Checkbox (menu_vs_ai) -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:layout_marginTop="16dp"
-        android:hint="@string/menu_player_black_hint"
-        android:inputType="text"
-        android:maxLines="1" />
+        android:orientation="horizontal"
+        android:background="@drawable/bg_menu_pill"
+        android:padding="4dp">
 
-    <!-- Einzelspieler-Modus: Schwarz wird vom Computergegner gespielt -->
-    <CheckBox
-        android:id="@+id/menu_vs_ai"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="@string/menu_vs_ai"
-        android:textColor="#FFFFFFFF" />
+        <TextView
+            android:id="@+id/menu_mode_ai"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/menu_vs_ai"
+            android:textSize="13sp"
+            android:textColor="@color/menu_white_85" />
 
-    <!-- Schwierigkeit des Computergegners (Issue #17): nur im Einzelspieler-Modus sichtbar
-         (StartMenuController steuert die Sichtbarkeit über die vs-AI-Checkbox). -->
+        <TextView
+            android:id="@+id/menu_mode_2p"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="2dp"
+            android:gravity="center"
+            android:text="@string/menu_mode_2p"
+            android:textSize="13sp"
+            android:textColor="@color/menu_white_85" />
+    </LinearLayout>
+
+    <!-- Schwierigkeit des Computergegners (Issue #17): nur im Einzelspieler-Modus
+         sichtbar (StartMenuController steuert die Sichtbarkeit über den Modus). -->
     <TextView
         android:id="@+id/menu_ai_difficulty_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="12dp"
         android:text="@string/menu_ai_difficulty"
-        android:textSize="14sp"
+        android:textSize="12sp"
+        android:alpha="0.75"
         android:textColor="#FFFFFFFF"
         android:visibility="gone" />
 
-    <RadioGroup
+    <LinearLayout
         android:id="@+id/menu_ai_difficulty_group"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_height="40dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <RadioButton
+        <TextView
             android:id="@+id/menu_ai_difficulty_easy"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:gravity="center"
+            android:background="@drawable/bg_menu_pill"
             android:text="@string/ai_difficulty_easy"
-            android:textColor="#FFFFFFFF" />
+            android:textSize="12.5sp"
+            android:textColor="@color/menu_white_85" />
 
-        <RadioButton
+        <TextView
             android:id="@+id/menu_ai_difficulty_medium"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
+            android:gravity="center"
+            android:background="@drawable/bg_menu_pill"
             android:text="@string/ai_difficulty_medium"
-            android:textColor="#FFFFFFFF" />
+            android:textSize="12.5sp"
+            android:textColor="@color/menu_white_85" />
 
-        <RadioButton
+        <TextView
             android:id="@+id/menu_ai_difficulty_hard"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:background="@drawable/bg_menu_pill"
             android:text="@string/ai_difficulty_hard"
-            android:textColor="#FFFFFFFF" />
-    </RadioGroup>
-
-    <TextView
-        android:id="@+id/menu_score_summary"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:layout_marginBottom="32dp"
-        android:textSize="16sp"
-        android:textColor="#FFFFFFFF" />
+            android:textSize="12.5sp"
+            android:textColor="@color/menu_white_85" />
+    </LinearLayout>
 
     <Button
         android:id="@+id/menu_start_game"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/menu_start_game" />
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_menu_start"
+        android:stateListAnimator="@null"
+        android:gravity="center"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:padding="0dp"
+        android:textAllCaps="false"
+        android:text="@string/menu_start_game"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFFFF" />
 
     <!-- Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
-         Im Release entfernt StartMenuController diese Buttons (nur Debug). -->
+         Im Release blendet StartMenuController diese Buttons aus (nur Debug). -->
     <Button
         android:id="@+id/menu_bt_host"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="8dp"
         android:text="@string/mp_menu_host" />
 
     <Button
         android:id="@+id/menu_bt_join"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="4dp"
         android:text="@string/mp_menu_join" />
 
-    <TextView
-        android:id="@+id/menu_highscores_title"
-        android:layout_width="wrap_content"
+    <!-- Highscore-Panel -->
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="48dp"
-        android:text="@string/menu_highscores"
-        android:textSize="20sp"
-        android:textColor="#FFFFFFFF"
-        android:textStyle="bold" />
+        android:layout_marginTop="20dp"
+        android:orientation="vertical"
+        android:background="@drawable/bg_menu_highscore_panel"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
-    <TextView
-        android:id="@+id/menu_highscores"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textSize="16sp"
-        android:textColor="#FFFFFFFF" />
+        <TextView
+            android:id="@+id/menu_highscores_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:text="@string/menu_highscores"
+            android:textSize="11sp"
+            android:textAllCaps="true"
+            android:letterSpacing="0.15"
+            android:alpha="0.7"
+            android:textColor="#FFFFFFFF" />
+
+        <LinearLayout
+            android:id="@+id/menu_highscores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
 
 </LinearLayout>

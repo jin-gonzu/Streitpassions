@@ -124,8 +124,9 @@ internal class GameDragController(private val view: GameView) {
         dragPos.set(rect.left, rect.top)
         dragFrom = from
         dragCount = count
-        dragW = view.cardW
-        dragH = view.cardH
+        // Gezogene Karte ~6 % größer zeichnen (Styling-Paket Punkt 9)
+        dragW = view.cardW * DRAG_SCALE
+        dragH = view.cardH * DRAG_SCALE
     }
 
     /** Zieht die gegriffene Karte(n) direkt zur neuen Fingerposition (ACTION_MOVE). */
@@ -316,5 +317,9 @@ internal class GameDragController(private val view: GameView) {
         /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         const val DROP_OVERLAP_FRACTION = 0.2f
+
+        /** Größe der gezogenen Karte beim Drag (Styling-Paket Punkt 9):
+         *  ~6 % größer als die liegenden Karten, inklusive Schatten im Renderer. */
+        const val DRAG_SCALE = 1.06f
     }
 }

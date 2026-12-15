@@ -6,10 +6,23 @@
     <color name="card_face_up">#FFFFFF</color>  <!-- Weiß (für aufgedeckte Karten) -->
     <color name="card_text_red">#C8141E</color>   <!-- Herz/Karo -->
     <color name="card_text_black">#000000</color> <!-- Kreuz/Pik -->
+    <color name="card_background_red">#A52028</color>  <!-- Rot (MODERN-Rückseite, Spieler 0) -->
+    <color name="card_border">#E0D8CB</color>  <!-- MODERN: Kartenrand -->
+    <color name="card_invalid">#DC1E1E</color>  <!-- Ungültiger Zug (Rahmen beim Drag/Snap) -->
 
     <!-- UI -->
-    <color name="highlight_valid">#8000FF00</color>  <!-- Gültiges Ziel (grün, 50% Alpha) -->
+    <color name="accent_orange">#FA500F</color>  <!-- Akzent: Reserve-Badge, Gegner-Kennzeichnung, Reserve-Platzhalter -->
+    <color name="highlight_valid">#66BB6A</color>  <!-- Gültiges Ziel (gedämpftes Grün) -->
     <color name="highlight_opponent_move">#2196F3</color>  <!-- Letzter Gegnerzug (blau; Alpha im View) -->
+
+    <!-- Klopfen-Pille („Stopp!“-Ruf): eigenes Terrakotta des Spielfeld-Redesigns -->
+    <color name="knock_terracotta">#B3541E</color>  <!-- Klopfen-Pille (BaseGameView + GameViewRenderer) -->
+
+    <!-- Spielfeld-Redesign „Classic 2.0“ (GameViewRenderer) -->
+    <color name="board_zone_panel">#38000000</color>  <!-- Zonen-Panels (Gegner oben, Spieler unten) -->
+    <color name="board_zone_active_stroke">#8CFFD166</color>  <!-- Rand der Zone des Spielers am Zug -->
+    <color name="board_socket">#40000000</color>  <!-- Foundation-Sockel -->
+    <color name="board_count_chip_bg">#40FFFFFF</color>  <!-- Count-Chip unter HAND/RESERVE -->
 
     <!-- Onboarding-Dialog (Design-Vorlage des Users) -->
     <color name="onboarding_card_white">#FFFDF8</color>  <!-- Karten-Hintergrund -->
@@ -21,7 +34,17 @@
     <color name="onboarding_terracotta_soft">#F7E7DA</color>  <!-- Icon-Kasten, Badge-Hintergrund -->
     <color name="onboarding_ink">#2B2118</color>  <!-- Titel- und Regel-Text -->
     <color name="onboarding_ink_soft">#6B5D4F</color>  <!-- Einleitung, Beschreibungen, Fußzeile -->
-    <color name="onboarding_green">#4C7A3D</color>  <!-- Switch-Track im AN-Zustand -->
-    <color name="onboarding_track_off">#D8CFC2</color>  <!-- Switch-Track im AUS-Zustand -->
+    <color name="onboarding_green">#3E8E41</color>  <!-- Switch-Track im AN-Zustand: satter/grüner, hebt sich klar vom AUS-Zustand ab -->
+    <color name="onboarding_track_off">#9EA6AD</color>  <!-- Switch-Track im AUS-Zustand: kühles Grau statt warmem Beige, deutlicher Kontrast zum AN-Grün und sichtbar vor CardWhite #FFFDF8 -->
     <color name="onboarding_divider">#E6DDD0</color>  <!-- Trennlinien zwischen den Regeln -->
+
+    <!-- Startmenü im Onboarding-Stil (Redesign) -->
+    <color name="menu_felt_center">#1F6B47</color>  <!-- Radialgradient: Mitte oben -->
+    <color name="menu_felt_deep">#0F4229</color>  <!-- Radialgradient: Rand -->
+    <color name="menu_white_soft">#FFFDF8</color>  <!-- Spielerkarten -->
+    <color name="menu_pill_bg">#26FFFFFF</color>  <!-- Inaktive Pillen / Segment-Container -->
+    <color name="menu_gold">#FFD166</color>  <!-- Aktive Schwierigkeits-Pille, Highscore-Rang -->
+    <color name="menu_symbol_red">#E8A08C</color>  <!-- Herz/Karo im Titel-Block -->
+    <color name="menu_white_85">#D9FFFFFF</color>  <!-- Weiß mit 85 % Deckkraft (inaktive Segmente) -->
+    <color name="menu_highscore_scrim">#38000000</color>  <!-- Highscore-Panel-Hintergrund -->
 </resources>

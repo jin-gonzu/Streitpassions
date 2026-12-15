@@ -27,17 +27,27 @@
     
     <!-- Startmenü -->
     <string name="menu_title">Streitpatience</string>
+    <string name="menu_symbol_heart">♥</string>
+    <string name="menu_symbol_spade">♠</string>
+    <string name="menu_symbol_diamond">♦</string>
+    <string name="menu_symbol_club">♣</string>
     <string name="menu_player_red_hint">Name Spieler Rot</string>
     <string name="menu_player_black_hint">Name Spieler Schwarz</string>
-    <string name="menu_vs_ai">Gegen Computer spielen (Einzelspieler)</string>
-    <string name="menu_ai_difficulty">Schwierigkeit des Computers</string>
+    <string name="menu_vs_ai">Gegen Computer</string>
+    <string name="menu_mode_2p">2 Spieler</string>
+    <string name="menu_tag_red">ROT</string>
+    <string name="menu_tag_black">SCHWARZ</string>
+    <string name="menu_ai_difficulty">Schwierigkeit</string>
     <string name="ai_difficulty_easy">Leicht</string>
     <string name="ai_difficulty_medium">Mittel</string>
     <string name="ai_difficulty_hard">Schwer</string>
-    <string name="menu_start_game">Spiel starten</string>
+    <string name="menu_start_game">♠ Spielen</string>
     <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
+    <string name="menu_score_stat_format">%1$d S · %2$d N · %3$d U</string>
     <string name="menu_highscores">Highscores</string>
     <string name="menu_highscore_format">%1$d. %2$s – %3$d Siege</string>
+    <string name="menu_highscore_rank">%1$d.</string>
+    <string name="menu_highscore_wins">%1$d Siege</string>
     <string name="menu_no_highscores">Noch keine Partien gespielt</string>
     <string name="menu_button">Menü</string>
 
@@ -98,7 +108,6 @@
     <string name="onboarding_reset">Standardregeln</string>
     <string name="onboarding_start">Loslegen</string>
     <string name="onboarding_footer">Mit diesen Regeln spielen – später änderbar im Spiel über ⋮</string>
-    <string name="onboarding_badge_classic">KLASSISCH</string>
     <string name="onboarding_icon">♠</string>
 
     <!-- Zonen-Layout: HUD-Leiste oben -->
