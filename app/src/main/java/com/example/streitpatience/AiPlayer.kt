@@ -215,6 +215,35 @@ class AiPlayer(
     private val random = java.util.Random(mixSeed(seed))
 
     /**
+     * Loop-Schutz (Bug „schwer“: 10↔Bube-Oszillation auf einer Freistelle):
+     * Brettzustände, die der laufende KI-Zug bereits durchlaufen hat, als
+     * Schlüssel über alle Stapel und Karten. chooseAction() trägt den Ausgangs-
+     * zustand ein, executeNext() nach jedem ausgeführten Zug den Folgezustand;
+     * bestMove() meidet Kandidaten, die auf einen bereits besuchten Zustand
+     * zurückspringen – es sei denn, es gibt keine Alternative (dann greift der
+     * ungefilterte Pool, die KI bleibt nicht stehen). Zurückgesetzt wird die
+     * Menge, sobald ein neuer KI-Zug beginnt: letzter Historie-Eintrag stammt
+     * dann vom Gegner (previousCurrentPlayer != player) oder die Historie ist
+     * leer (neues Spiel).
+     */
+    private val visitedTurnStates = HashSet<String>()
+
+    /**
+     * Zugreihenfolge (nur HARD): Zu Zugbeginn plant die KI die komplette Folge
+     * auf einer Simulationskopie (serialize/deserialize) und arbeitet sie danach
+     * ab. [turnPlan] hält die geplanten Aktionen (mit echten Spiel-Stapeln),
+     * [planAfterKeys] den erwarteten Brettzustand nach jeder Aktion,
+     * [planBaseKey] den Zustand bei der Planung, [planPos] die Abarbeitungs-
+     * position. Ändert sich der echte Zustand (z. B. neu aufgedeckte Karte
+     * am Dreizehner/der Hand oder eine externe Änderung), wird neu geplant.
+     * EASY/MEDIUM planen nicht – sie entscheiden pro Schritt (Zufall pro Schritt).
+     */
+    private val turnPlan = mutableListOf<AiAction>()
+    private val planAfterKeys = mutableListOf<String>()
+    private var planPos = 0
+    private var planBaseKey = ""
+
+    /**
      * Effektive Phasen-Schwellwerte (Issue #35/#36): expliziter Konstruktor-
      * Parameter oder Stufen-Default der Schwierigkeit (EASY = Phasen-
      * Bewertung aus, MEDIUM = weite Schwellwerte, HARD = Standard 4).
@@ -230,6 +259,34 @@ class AiPlayer(
     fun chooseAction(game: Game): AiAction {
         if (game.isGameOver() || game.currentPlayer != player) return AiAction.None
 
+        // Loop-Schutz: Neuer KI-Zug beginnt, wenn der letzte Historie-Eintrag
+        // vom Gegner stammt (oder die Historie leer ist) – besuchte Zustände
+        // und ggf. vorhandene Zugreihenfolge zurücksetzen.
+        if (isNewTurn(game)) {
+            visitedTurnStates.clear()
+            clearTurnPlan()
+        }
+        visitedTurnStates.add(boardKey(game))
+
+        // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
+        if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
+            val expected = if (planPos == 0) planBaseKey else planAfterKeys[planPos - 1]
+            if (planStateKey(game) == expected) {
+                if (BuildConfig.DEBUG) {
+                    GameLog.add("KI chooseAction: Plan-Aktion ${planPos + 1}/${turnPlan.size}")
+                }
+                return turnPlan[planPos]
+            }
+            if (BuildConfig.DEBUG) {
+                GameLog.add("KI chooseAction: Zustand hat sich geändert – Zugfolge neu planen")
+            }
+            clearTurnPlan()
+        }
+        if (difficulty == AiDifficulty.HARD && turnPlan.isEmpty()) {
+            planTurn(game)
+            if (planPos < turnPlan.size) return turnPlan[planPos]
+        }
+
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
         val move = bestMove(game)
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove fertig")
@@ -244,6 +301,15 @@ class AiPlayer(
         }
         move?.let { return it }
 
+        return fallbackAction(game)
+    }
+
+    /**
+     * Fallback ohne bewerteten Zug: Handkarte aufdecken, aufgedeckte Handkarte
+     * auf die eigene Ablage legen (Zugende), Ablage zurücknehmen oder – bei
+     * leerer Hand und Ablage – den Zug abgeben (TapHand/Passen).
+     */
+    private fun fallbackAction(game: Game): AiAction {
         val hand = game.hands[player]
         val top = hand.top
         if (top != null && !top.faceUp) {
@@ -262,6 +328,74 @@ class AiPlayer(
         return AiAction.TapHand
     }
 
+    /** True, wenn ein neuer KI-Zug beginnt (letzter Historie-Eintrag vom Gegner / Historie leer). */
+    private fun isNewTurn(game: Game): Boolean {
+        val lastEntry = game.moveHistory.lastOrNull()
+        return lastEntry == null || lastEntry.previousCurrentPlayer != player
+    }
+
+    private fun clearTurnPlan() {
+        turnPlan.clear()
+        planAfterKeys.clear()
+        planPos = 0
+        planBaseKey = ""
+    }
+
+    /** Nach erfolgreicher Ausführung: geplante Aktion abhaken. */
+    private fun onPlannedActionDone(action: AiAction) {
+        if (planPos < turnPlan.size && turnPlan[planPos] == action) planPos++
+    }
+
+    /**
+     * Plant die komplette Zugreihenfolge des KI-Zugs auf einer Simulationskopie:
+     * wiederholt bestMove()/Fallback auf dem Klon, bis der Zug dort endet. Der
+     * Loop-Schutz (visitedTurnStates über die Simulations-Zustände) verhindert,
+     * dass die Planung selbst oszilliert. Die geplanten Aktionen werden auf die
+     * echten Spiel-Stapel übersetzt (gleiche allPiles-Reihenfolge wie in der Kopie).
+     */
+    private fun planTurn(game: Game, maxActions: Int = 128) {
+        clearTurnPlan()
+        visitedTurnStates.clear()
+        planBaseKey = planStateKey(game)
+        val sim = Game.emptyState()
+        sim.deserialize(game.serialize())
+        var n = 0
+        while (n < maxActions && sim.currentPlayer == player && !sim.isGameOver()) {
+            if (!visitedTurnStates.add(boardKey(sim))) {
+                if (BuildConfig.DEBUG) GameLog.add("KI planTurn: Loop in der Planung erkannt – Abbruch")
+                break
+            }
+            val simAction: AiAction = bestMove(sim) ?: fallbackAction(sim)
+            if (simAction is AiAction.None) break
+            when (simAction) {
+                is AiAction.Play -> sim.move(simAction.from, simAction.to)
+                is AiAction.PlaySequence ->
+                    sim.moveSequence(simAction.from, simAction.startIndex, simAction.to)
+                is AiAction.TapHand -> sim.tapHand(sim.hands[player])
+                AiAction.None -> {}
+            }
+            turnPlan.add(toRealAction(game, sim, simAction))
+            planAfterKeys.add(planStateKey(sim))
+            n++
+        }
+        if (BuildConfig.DEBUG) GameLog.add("KI planTurn: ${turnPlan.size} Aktionen geplant")
+    }
+
+    /** Übersetzt eine auf der Kopie [sim] geplante Aktion in echte Spiel-Stapel. */
+    private fun toRealAction(game: Game, sim: Game, action: AiAction): AiAction =
+        when (action) {
+            is AiAction.Play -> AiAction.Play(
+                game.allPiles[sim.allPiles.indexOf(action.from)],
+                game.allPiles[sim.allPiles.indexOf(action.to)]
+            )
+            is AiAction.PlaySequence -> AiAction.PlaySequence(
+                game.allPiles[sim.allPiles.indexOf(action.from)],
+                action.startIndex,
+                game.allPiles[sim.allPiles.indexOf(action.to)]
+            )
+            else -> action // TapHand/None referenzieren keine Stapel
+        }
+
     /**
      * Führt genau eine Aktion der KI aus.
      * @return false, wenn keine Aktion möglich war
@@ -275,6 +409,13 @@ class AiPlayer(
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
                 val ok = game.move(action.from, action.to)
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move Ergebnis=$ok")
+                if (ok) {
+                    onPlannedActionDone(action)
+                    visitedTurnStates.add(boardKey(game))
+                } else {
+                    // Geplante Aktion nicht mehr ausführbar -> Folge verwerfen
+                    clearTurnPlan()
+                }
                 if (!ok && BuildConfig.DEBUG) {
                     GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt")
                 }
@@ -284,6 +425,13 @@ class AiPlayer(
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.moveSequence starten")
                 val ok = game.moveSequence(action.from, action.startIndex, action.to)
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: moveSequence Ergebnis=$ok")
+                if (ok) {
+                    onPlannedActionDone(action)
+                    visitedTurnStates.add(boardKey(game))
+                } else {
+                    // Geplante Aktion nicht mehr ausführbar -> Folge verwerfen
+                    clearTurnPlan()
+                }
                 if (!ok && BuildConfig.DEBUG) {
                     GameLog.add("KI-Fehler: moveSequence(${GameLog.pile(action.from)} ab Index " +
                         "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt")
@@ -293,6 +441,8 @@ class AiPlayer(
             is AiAction.TapHand -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand starten")
                 game.tapHand(game.hands[player])
+                onPlannedActionDone(action)
+                visitedTurnStates.add(boardKey(game))
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand fertig")
                 true
             }
@@ -406,17 +556,26 @@ class AiPlayer(
                 )
             AiDifficulty.EASY -> candidates
         }
+        // Loop-Schutz: Kandidaten, deren Folgezustand im laufenden KI-Zug schon
+        // einmal besucht wurde (Rücksprung/Oszillation), werden gemieden –
+        // solange mindestens eine frische Alternative existiert. Sind alle
+        // Kandidaten betroffen, greift der ungefilterte Pool, damit die KI
+        // nicht stehen bleibt.
+        val pool = if (visitedTurnStates.size > 1) {
+            val fresh = ranked.filter { boardKeyAfterMove(game, it.first) !in visitedTurnStates }
+            if (fresh.isNotEmpty()) fresh else ranked
+        } else ranked
         // Bester Kandidat mit Issue #36 (99er-Tiebreak): Bei gleichem Score
         // gewinnt weiterhin der zuerst gesammelte Kandidat – außer bei der
         // 99er-Klasse (eigene Karte von Hand oder Dreizehner auf den
         // Ass-Stapel), wo die Reserve vor der Hand geht (siehe bestCandidate).
-        val best = bestCandidate(game, ranked)
+        val best = bestCandidate(game, pool)
         val move = when (difficulty) {
             AiDifficulty.HARD -> best
             AiDifficulty.MEDIUM ->
                 if (random.nextBoolean()) best
-                else candidates[random.nextInt(candidates.size)].first
-            AiDifficulty.EASY -> candidates[random.nextInt(candidates.size)].first
+                else pool[random.nextInt(pool.size)].first
+            AiDifficulty.EASY -> pool[random.nextInt(pool.size)].first
         }
         if (BuildConfig.DEBUG) {
             GameLog.add("KI bestMove: fertig, ${candidates.size} Kandidaten, " +
@@ -738,8 +897,10 @@ class AiPlayer(
         // (owner 0 bei player=1). Tableau hat owner=-1 und zählt nicht als Angriff.
         val toOpponent = to.owner >= 0 && to.owner != movingPlayer
         val base = when {
-            fromTableau && to.type == PileType.FOUNDATION -> 100
-            ownSource && to.type == PileType.FOUNDATION -> 99
+            fromTableau && to.type == PileType.FOUNDATION ->
+                if (foundationSlotOk(game, from.top, to)) 100 else 0
+            ownSource && to.type == PileType.FOUNDATION ->
+                if (foundationSlotOk(game, from.top, to)) 99 else 0
             // Issue #32 (Streit-Zielbewertung): Eigene Karte auf einen
             // gegnerischen Stapel – wohin und mit welcher Karte angreifen?
             // Die gegnerische Ablage (WASTE) ist das attraktivere Streit-Ziel
@@ -829,6 +990,30 @@ class AiPlayer(
     }
 
     /**
+     * Feste Befüll-Reihenfolge der Ass-Stapel: von oben nach unten (pro Reihe
+     * beide Spalten, also Slot-Index i -> Farbe order[i % 4]) Herz, Karo,
+     * Kreuz, Pik. Die KI legt ein Ass also immer auf den leeren Stapel seiner
+     * Reihe – unabhängig davon, welcher Stapel zuerst leer war.
+     *
+     * [foundationSlotOk] true, wenn [card] auf den Ass-Stapel [to] gespielt
+     * werden darf: Belegte Stapel folgen der normalen Regel (gleiche Farbe,
+     * Rang +1 – kannMove() hat das bereits geprüft). Ein LEERER Stapel nimmt
+     * nur das Ass seiner Reihe; ist keiner der leeren Stapel für diese Farbe
+     * vorgesehen (z. B. hat der Gegner einen Slot fremdbelegt), greift die
+     * Notfallregel und jeder leere Stapel ist erlaubt.
+     */
+    private fun foundationSlotOk(game: Game, card: Card?, to: Pile): Boolean {
+        if (card == null || to.type != PileType.FOUNDATION || to.top != null) return true
+        val idx = game.foundations.indexOf(to)
+        if (idx < 0) return true
+        if (card.suit == FOUNDATION_SUIT_ORDER[idx % FOUNDATION_SUIT_ORDER.size]) return true
+        return game.foundations.none {
+            it.top == null &&
+                FOUNDATION_SUIT_ORDER[game.foundations.indexOf(it) % FOUNDATION_SUIT_ORDER.size] == card.suit
+        }
+    }
+
+    /**
      * Issue #30: True, wenn [card] im 13er-Stapel [reserve] direkt auf ihrem
      * Vorgänger aufsetzt – die Karte direkt darunter hat die gleiche Farbe und
      * einen Rang von genau ±1 (gleiche Passung wie die Streit-Regel fitsOpponent
@@ -883,10 +1068,67 @@ class AiPlayer(
             game.baseCanMove(game.reserves[movingPlayer], emptySpot)
     }
 
+    /**
+     * Loop-Schutz: Kompakter Schlüssel des Brettzustands – alle Stapel in
+     * fester Reihenfolge mit allen Karten (Farbe, Rang, Besitzer, Offenheit).
+     */
+    private fun boardKey(game: Game): String =
+        game.allPiles.joinToString(";") { pileKey(it.type, it.owner, it.cards) }
+
+    /**
+     * Schlüssel für die Zugreihenfolge-Planung: Brettzustand plus Hausregeln –
+     * ändert sich eines von beiden (z. B. Regelwechsel in den Einstellungen),
+     * wird die geplante Folge verworfen und neu geplant.
+     */
+    private fun planStateKey(game: Game): String =
+        boardKey(game) + "|" + game.rules.toJson().toString()
+
+    /**
+     * Loop-Schutz: Schlüssel des Brettzustands nach dem Kandidatenzug [move],
+     * ohne den Spielzustand zu verändern – die bewegten Karten werden aus dem
+     * Quell-Schlüssel entfernt und an den Ziel-Schlüssel angehängt.
+     */
+    private fun boardKeyAfterMove(game: Game, move: AiAction.CardMove): String {
+        val fromIndex = game.allPiles.indexOf(move.from)
+        val toIndex = game.allPiles.indexOf(move.to)
+        if (fromIndex < 0 || toIndex < 0) return boardKey(game)
+        val from = game.allPiles[fromIndex]
+        val to = game.allPiles[toIndex]
+        val keepCount = when (move) {
+            is AiAction.Play -> from.cards.size - 1
+            is AiAction.PlaySequence -> move.startIndex
+        }
+        val fromKey = pileKey(from.type, from.owner, from.cards.subList(0, keepCount))
+        val toKey = pileKey(
+            to.type, to.owner,
+            to.cards + from.cards.subList(keepCount, from.cards.size)
+        )
+        return game.allPiles.mapIndexed { i, pile ->
+            when (i) {
+                fromIndex -> fromKey
+                toIndex -> toKey
+                else -> pileKey(pile.type, pile.owner, pile.cards)
+            }
+        }.joinToString(";")
+    }
+
+    private fun pileKey(type: PileType, owner: Int, cards: List<Card>): String =
+        type.ordinal.toString() + ":" + owner + "[" +
+            cards.joinToString(",") {
+                "${it.suit.ordinal}.${it.rank}.${it.owner}.${if (it.faceUp) '1' else '0'}"
+            } + "]"
+
     companion object {
         /** Nur Züge ab dieser Punktzahl werden ausgeführt; alles darunter
          * (z. B. Tableau-Umsortierungen) lohnt sich nicht. */
         private const val MIN_MOVE_SCORE = 30
+
+        /**
+         * Feste Befüll-Reihenfolge der Ass-Stapel von oben nach unten:
+         * Herz, Karo, Kreuz, Pik (jede Reihe umfasst beide Spalten,
+         * Slot-Index i -> FOUNDATION_SUIT_ORDER[i % 4]).
+         */
+        private val FOUNDATION_SUIT_ORDER = listOf(Suit.HERZ, Suit.KARO, Suit.KREUZ, Suit.PIK)
 
         /**
          * Issue #31 (Minimax-lite): Nur die Top-N-Kandidaten der Basis-Bewertung

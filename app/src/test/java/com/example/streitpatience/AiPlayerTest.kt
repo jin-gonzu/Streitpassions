@@ -1011,4 +1011,181 @@ class AiPlayerTest {
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
         assertTrue("Stapel A muss leer sein (Freistelle)", game.tableau[0].cards.isEmpty())
     }
+
+    // ========== Loop-Bug (schwer): 10↔Bube-Oszillation auf der Freistelle ==========
+
+    /**
+     * Gemeldeter Bug der Stufe „schwer“: Dame schwarz liegt allein, daneben
+     * eine Freistelle, und auf einem dritten Stapel liegt die 10♠ auf dem
+     * Buben rot. Korrekter Zug: 10 auf die Freistelle, Bube an die Dame, dann
+     * 10 an den Buben. Die KI oszillierte stattdessen endlos „10 auf die
+     * Freistelle – 10 zurück auf den Buben“, weil beide Tableau-Züge gleich
+     * bewertet wurden und der Rücksprung den Zustand des Zugbeginns wieder-
+     * herstellt.
+     */
+    private fun queenJackTenScenario(sequencesEnabled: Boolean = false) {
+        // Sequenzzüge standardmäßig aus, damit die KI den gemeldeten Pfad
+        // einzeln spielt (10→Freistelle, Bube→Dame, 10→Bube) statt die Folge
+        // auf einen Schlag – nur ohne Hausregel oszillierte die KI hier.
+        game.rules = GameRules(sequenceMovesEnabled = sequencesEnabled)
+        // Stapel A: Dame schwarz allein
+        game.tableau[0].cards.add(card(Suit.PIK, 12, 0))
+        // Stapel B: Freistelle (bleibt leer)
+        // Stapel C (unten → oben): Bube rot, 10 schwarz
+        game.tableau[2].cards.add(card(Suit.HERZ, 11, 0))
+        game.tableau[2].cards.add(card(Suit.PIK, 10, 0))
+        // Übrige Tableau-Felder blockieren
+        for (i in 3 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        keepAlive()
+        // Zwei eigene Restkarten auf dem 13er: hält die KI im Spiel (kein
+        // vorzeitiger Sieg nach einer Karte) – die 7♠ hat selbst kein Ziel.
+        game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1))
+        game.reserves[1].cards.add(card(Suit.PIK, 7, 1))
+    }
+
+    @Test
+    fun testTakeTurn_HardDoesNotOscillateOnEmptySpot() {
+        queenJackTenScenario()
+        ai.takeTurn(game)
+        // Die Folge 10→Freistelle, Bube→Dame, 10→Bube konsolidiert alle drei
+        // Karten auf dem Damen-Stapel – statt zurückzuspringen.
+        assertEquals("Dame, Bube und 10 müssen am Ende gemeinsam auf Stapel A liegen",
+            3, game.tableau[0].cards.size)
+        assertEquals(12, game.tableau[0].cards[0].rank)
+        assertEquals(11, game.tableau[0].cards[1].rank)
+        assertEquals(10, game.tableau[0].cards[2].rank)
+        assertTrue("Stapel C darf höchstens die nachgelegte Reserve-Karte enthalten",
+            game.tableau[2].cards.size <= 1)
+    }
+
+    @Test
+    fun testTakeTurn_ReportedSituationWithDefaultRulesConsolidates() {
+        // Gemeldete Situation mit Standard-Hausregeln (Sequenzzüge AN):
+        // Dame schwarz allein, Freistelle, 10♠ auf Bube♥. Die KI darf nicht
+        // oszillieren, sondern konsolidiert Dame/Bube/10 auf einem Stapel –
+        // hier als Folge [Bube, 10] auf die Dame in einem Zug.
+        queenJackTenScenario(sequencesEnabled = true)
+        ai.takeTurn(game)
+        assertEquals("Dame, Bube und 10 müssen am Ende gemeinsam auf Stapel A liegen",
+            3, game.tableau[0].cards.size)
+        assertEquals(12, game.tableau[0].cards[0].rank)
+        assertEquals(11, game.tableau[0].cards[1].rank)
+        assertEquals(10, game.tableau[0].cards[2].rank)
+    }
+
+    @Test
+    fun testChooseAction_HardPrefersProgressOverUndoAfterDigMove() {
+        queenJackTenScenario()
+        // Erster Schritt (über den Produktionspfad executeNext): 10 auf die
+        // Freistelle (Vorbereitungs-Zug der geplanten Reihenfolge).
+        assertTrue(ai.executeNext(game))
+        assertEquals("Die 10 muss auf der Freistelle liegen", 10, game.tableau[1].top?.rank)
+        assertEquals("Nur der Bube darf auf Stapel C liegen bleiben", 1, game.tableau[2].cards.size)
+        // Zweiter Schritt: Jetzt darf NICHT die 10 zurück auf den Buben gespielt
+        // werden (das wäre der Loop) – der Bube muss an die Dame.
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Der Bube muss an die Dame gespielt werden (kein Rücksprung der 10)",
+            game.tableau[2], action.from)
+        assertSame(game.tableau[0], action.to)
+    }
+
+    // ========== Feste Ass-Stapel-Reihenfolge: von oben Herz, Karo, Kreuz, Pik ==========
+
+    @Test
+    fun testChooseAction_HardFillsFoundationsInFixedSuitOrder() {
+        // Leere Ass-Stapel: Jedes Ass landet auf dem Slot seiner Reihe
+        // (Index i -> Farbe [HERZ, KARO, KREUZ, PIK][i % 4]).
+        keepAlive()
+        val expected = listOf(
+            Suit.HERZ to 0, Suit.KARO to 1, Suit.KREUZ to 2, Suit.PIK to 3
+        )
+        for ((suit, slot) in expected) {
+            game.reserves[1].cards.clear()
+            game.reserves[1].cards.add(card(suit, 1, 1))
+            val action = ai.chooseAction(game)
+            assertTrue("Erwartet Play-Aktion für Ass $suit, war aber $action", action is AiAction.Play)
+            action as AiAction.Play
+            assertSame("Ass $suit muss auf Ass-Stapel $slot", game.foundations[slot], action.to)
+        }
+    }
+
+    @Test
+    fun testChooseAction_HardFoundationSlotUsesRowNotColumn() {
+        // Reihe 0 umfasst beide Spalten: foundations[0] und foundations[4].
+        // Ist der linke Herz-Slot fremdbelegt, landet das Herz-Ass rechts.
+        keepAlive()
+        game.foundations[0].cards.add(card(Suit.KARO, 1, 0))
+        game.reserves[1].cards.add(card(Suit.HERZ, 1, 1))
+        val action = ai.chooseAction(game)
+        assertTrue(action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Herz-Ass muss auf den freien Herz-Slot der Reihe 0 (Index 4)",
+            game.foundations[4], action.to)
+    }
+
+    @Test
+    fun testChooseAction_HardFoundationFallbackWhenSuitSlotsTaken() {
+        // Beide Herz-Slots (Index 0 und 4) sind fremdbelegt: Notfallregel –
+        // das Herz-Ass darf auf irgendeinen leeren Stapel.
+        keepAlive()
+        game.foundations[0].cards.add(card(Suit.KARO, 1, 0))
+        game.foundations[4].cards.add(card(Suit.KREUZ, 1, 0))
+        game.reserves[1].cards.add(card(Suit.HERZ, 1, 1))
+        val action = ai.chooseAction(game)
+        assertTrue(action is AiAction.Play)
+        action as AiAction.Play
+        assertTrue("Herz-Ass muss auf einen leeren Ass-Stapel", action.to.top == null)
+        assertTrue(game.canMove(action.from, action.to))
+    }
+
+    @Test
+    fun testChooseAction_HardAdaptsToHouseRuleChange() {
+        // Hausregel wasteCardsPlayable AN: Die oberste Waste-Karte (KARO 2) ist
+        // spielbar auf den Ass-Stapel (KARO 1) und wird als erster Plan-Zug
+        // gewählt.
+        game.rules = GameRules(wasteCardsPlayable = true)
+        game.foundations[0].cards.add(card(Suit.KARO, 1, 0))
+        game.wastes[1].cards.add(card(Suit.KARO, 2, 1))
+        keepAlive()
+        game.reserves[1].cards.add(card(Suit.PIK, 7, 1))
+        val first = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $first", first is AiAction.Play)
+        (first as AiAction.Play).let {
+            assertSame("Waste-Karte soll auf den Ass-Stapel", game.wastes[1], it.from)
+            assertSame(game.foundations[0], it.to)
+        }
+        // Regelwechsel (z. B. in den Einstellungen, von onResume übernommen):
+        // Waste-Karten sind nicht mehr spielbar -> die KI plant neu und darf
+        // die Waste-Karte nicht mehr als Quelle wählen.
+        game.rules = GameRules(wasteCardsPlayable = false)
+        val second = ai.chooseAction(game)
+        assertFalse("Nach Regelwechsel darf der Waste nicht mehr gespielt werden",
+            second is AiAction.Play && second.from === game.wastes[1])
+        if (second is AiAction.Play) {
+            assertTrue("Neu geplante Aktion muss im aktuellen Zustand gültig sein",
+                game.canMove(second.from, second.to))
+        }
+    }
+
+    @Test
+    fun testChooseAction_HardReplansWhenStateChangesExternally() {
+        queenJackTenScenario()
+        // Erster geplanter Schritt ausführen: 10 auf die Freistelle.
+        assertTrue(ai.executeNext(game))
+        // Externe Zustandsänderung (z. B. neu aufgedeckte Karte): Der Bube
+        // verschwindet vom Stapel C – die geplante Aktion Bube→Dame ist damit
+        // nicht mehr ausführbar.
+        game.tableau[2].cards.clear()
+        val action = ai.chooseAction(game)
+        // Die KI muss neu geplant haben und eine im aktuellen Zustand gültige
+        // Aktion liefern (kein Durchreichen der veralteten Plan-Aktion).
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertTrue("Geplante Aktion muss im geänderten Zustand gültig sein",
+            game.canMove(action.from, action.to))
+    }
 }
