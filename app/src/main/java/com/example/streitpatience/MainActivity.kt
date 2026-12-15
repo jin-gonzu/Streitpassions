@@ -405,26 +405,14 @@ class MainActivity : Activity() {
      * konfigurierbaren Hausregeln in den gemeinsamen Controls
      * ([HouseRulesControls], dieselben Zeilen wie im Onboarding).
      *
-     * - „Übernehmen“: speichert die Auswahl sofort über [GameSettings] und
-     *   wendet sie auf das laufende Spiel an – außer in einer laufenden
-     *   Bluetooth-Partie, dort ist das Regelwerk des Hosts Teil des
-     *   synchronisierten Spielzustands (gleiche Guard wie in onResume).
-     * - „Abbrechen“ (oder Zurück): verwirft alle Änderungen, es wird
-     *   nichts gespeichert.
+     * Jede Switch-Änderung wird sofort über [GameSettings] gespeichert und
+     * auf das laufende Spiel angewendet – außer in einer laufenden
+     * Bluetooth-Partie (Desync-Schutz, gleiche Guard wie in onResume).
+     * Der Zurück-Pfeil oben schließt den Dialog.
      */
     private fun showHouseRulesDialog() {
         val settings = GameSettings(this)
-        val controls = HouseRulesControls(this, settings.load())
-
-        val dialog = Dialog(this)
-        dialog.setContentView(R.layout.dialog_house_rules)
-        dialog.setCancelable(true)
-        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
-        dialog.findViewById<LinearLayout>(R.id.house_rules_list).addView(controls.root)
-        dialog.findViewById<Button>(R.id.house_rules_apply).setOnClickListener {
-            val rules = controls.selected()
+        val controls = HouseRulesControls(this, settings.load()) { rules ->
             settings.save(rules)
             // Laufendes Spiel sofort auf die neuen Regeln umstellen (wie
             // onResume nach Rückkehr aus den Einstellungen) – außer im
@@ -436,9 +424,16 @@ class MainActivity : Activity() {
                 extraGameView.invalidate()
                 extraVerticalGameView.invalidate()
             }
-            dialog.dismiss()
         }
-        dialog.findViewById<Button>(R.id.house_rules_cancel).setOnClickListener {
+
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_house_rules)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<LinearLayout>(R.id.house_rules_list).addView(controls.root)
+        dialog.findViewById<View>(R.id.house_rules_back).setOnClickListener {
             dialog.dismiss()
         }
         dialog.show()

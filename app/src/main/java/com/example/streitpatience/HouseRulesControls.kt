@@ -23,11 +23,14 @@ import android.widget.TextView
  * Vorbelegt mit [initial] (im Onboarding: dokumentierte Standardregeln
  * [GameRules]); [selected] liest die aktuelle Auswahl wieder als
  * [GameRules] aus, [apply] setzt alle Regeln auf einen Stand (z. B.
- * „Standardregeln“-Button im Onboarding).
+ * „Standardregeln“-Button im Onboarding). Über [onChanged] kann jede
+ * Änderung sofort gemeldet werden (Hausregeln-Dialog im Spiel speichert
+ * direkt mit; null = keine automatische Weitergabe, z. B. Onboarding).
  */
 internal class HouseRulesControls(
     context: Context,
-    initial: GameRules
+    initial: GameRules,
+    private val onChanged: ((GameRules) -> Unit)? = null
 ) {
     private val stoppSwitch: Switch
     private val handSwitch: Switch
@@ -54,6 +57,8 @@ internal class HouseRulesControls(
             switch.isChecked = checked
             // Der Switch trägt keinen eigenen Text mehr – Name als Label nachreichen
             switch.contentDescription = context.getString(nameRes)
+            // Änderung sofort melden (z. B. Hausregeln-Dialog: direkt speichern)
+            switch.setOnCheckedChangeListener { _, _ -> onChanged?.invoke(selected()) }
             root.addView(row)
             return switch
         }

@@ -132,5 +132,6 @@
     <!-- Hausregeln-Dialog des Überlauf-Menüs (⋮) im Spiel -->
     <string name="house_rules_dialog_title">Hausregeln</string>
     <string name="house_rules_dialog_message">Gilt sofort für das laufende Spiel und für alle neuen Partien.</string>
-    <string name="house_rules_apply">Übernehmen</string>
+    <string name="dialog_back_arrow">←</string>
+    <string name="dialog_back">Zurück</string>
 </resources>
