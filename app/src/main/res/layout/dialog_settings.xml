@@ -1,29 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Einstellungs-Screen (Redesign): direkt auf dem Filz (bg_menu_felt), kein
-     CardWhite mehr. Kopf: Zurück-Pfeil + Titel + Herz-Icon. Darunter 2x2
-     Layout-Kacheln mit Mini-Skizze (sofortiges Speichern beim Antippen),
-     Kartenstil als Modern|Klassisch-Segment (sofortiges Speichern), Debug-Log
-     als Text-Link (nur Debug), Fußzeile. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Einstellungs-Karte als Dialog (wie Hausregeln): weiße CardWhite-Karte
+     (bg_onboarding_dialog), die über dem Spiel geöffnet wird. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_menu_felt"
-    android:padding="14dp">
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="20dp"
+    android:paddingBottom="16dp">
 
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scrollbars="none">
+        <ScrollView
+            android:id="@+id/settings_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_onboarding_dialog"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:paddingTop="20dp"
-            android:paddingBottom="16dp">
+            android:orientation="vertical">
 
             <!-- Kopf: Zurück-Pfeil + Titel + Herz-Icon direkt daneben -->
             <LinearLayout
@@ -45,7 +43,8 @@
                     android:contentDescription="@string/dialog_back" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
                     android:layout_height="44dp"
                     android:layout_marginStart="10dp"
                     android:gravity="center_vertical"
@@ -374,5 +373,5 @@
                 android:textColor="@color/onboarding_ink_soft"
                 android:textSize="11.5sp" />
         </LinearLayout>
-    </ScrollView>
-</FrameLayout>
+            </ScrollView>
+</LinearLayout>

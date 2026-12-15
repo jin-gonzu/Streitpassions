@@ -35,14 +35,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden">
         </activity>
 
-        <!-- Einstellungen (Hausregeln) - HOCHFORMAT -->
-        <activity
-            android:name=".SettingsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden">
-        </activity>
-
         <!-- FileProvider für Self-Update -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -392,7 +392,7 @@ class MainActivity : Activity() {
             when (item.itemId) {
                 R.id.game_menu_new_game -> startNewGameFromMenu()
                 R.id.game_menu_house_rules -> showHouseRulesDialog()
-                R.id.game_menu_settings -> startActivity(Intent(this, SettingsActivity::class.java))
+                R.id.game_menu_settings -> showSettingsDialog()
             }
             true
         }
@@ -410,6 +410,48 @@ class MainActivity : Activity() {
      * Bluetooth-Partie (Desync-Schutz, gleiche Guard wie in onResume).
      * Der Zurück-Pfeil oben schließt den Dialog.
      */
+    /**
+     * Einstellungs-Karte als Dialog über dem laufenden Spiel (wie der
+     * Hausregeln-Dialog): weiße CardWhite-Karte, im Hintergrund bleibt das
+     * Spiel sichtbar. Änderungen (Layout, Kartenstil) werden sofort gespeichert
+     * und live auf die Views angewendet.
+     */
+    private fun showSettingsDialog() {
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_settings)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        SettingsController(
+            this,
+            dialog.findViewById(android.R.id.content),
+            onLayoutChanged = { mode ->
+                layoutMode = mode
+                applyLayoutMode()
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+            },
+            onCardStyleChanged = {
+                applyCardStyles()
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+            },
+            onClose = { dialog.dismiss() }
+        )
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Hausregeln-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Inhalt der Karte deckeln, damit Kopf + Fußzeile sichtbar bleiben
+        DialogScrollFix.apply(dialog, R.id.settings_scroll)
+    }
+
     private fun showHouseRulesDialog() {
         val settings = GameSettings(this)
         val controls = HouseRulesControls(this, settings.load()) { rules ->
