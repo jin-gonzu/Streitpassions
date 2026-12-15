@@ -44,14 +44,11 @@ class SettingsActivity : Activity() {
         }
         applyLayoutSelection()
 
-        // Kartenstil-Zeile (house_rule_row wiederverwendet); nur Debug wählbar
-        val cardStyleRow = findViewById<View>(R.id.settings_card_style_row)
+        // Kartenstil-Zeile (house_rule_row wiederverwendet)
         findViewById<TextView>(R.id.rule_name).setText(R.string.card_style_classic)
         findViewById<TextView>(R.id.rule_desc).setText(R.string.card_style_modern)
         cardStyleSwitch = findViewById(R.id.rule_switch)
-        cardStyleSwitch.isChecked = BuildConfig.DEBUG && layoutSettings.loadCardStyle() == CardStyle.CLASSIC
-        cardStyleSwitch.isEnabled = BuildConfig.DEBUG
-        if (!BuildConfig.DEBUG) cardStyleRow.visibility = View.GONE
+        cardStyleSwitch.isChecked = layoutSettings.loadCardStyle() == CardStyle.CLASSIC
 
         if (BuildConfig.DEBUG) {
             findViewById<View>(R.id.settings_misc_section).visibility = View.VISIBLE
@@ -95,7 +92,7 @@ class SettingsActivity : Activity() {
     private fun saveAndFinish() {
         layoutSettings.save(selectedLayout)
         layoutSettings.saveCardStyle(
-            if (BuildConfig.DEBUG && cardStyleSwitch.isChecked) CardStyle.CLASSIC
+            if (cardStyleSwitch.isChecked) CardStyle.CLASSIC
             else CardStyle.MODERN
         )
         finish()

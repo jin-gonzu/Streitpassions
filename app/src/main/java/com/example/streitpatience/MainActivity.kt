@@ -265,12 +265,9 @@ class MainActivity : Activity() {
 
     /**
      * Lädt den gespeicherten globalen Kartenstil in alle Views.
-     * Issue #28: Release-Builds erzwingen MODERN – ein gespeicherter
-     * CLASSIC-Wert (z. B. aus einer älteren Installation) greift dort nicht.
      */
     private fun applyCardStyles() {
-        val ls = LayoutSettings(this)
-        val style = if (BuildConfig.DEBUG) ls.loadCardStyle() else CardStyle.MODERN
+        val style = LayoutSettings(this).loadCardStyle()
         gameView.cardStyle = style
         zonesGameView.cardStyle = style
         extraGameView.cardStyle = style

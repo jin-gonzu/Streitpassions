@@ -27,7 +27,7 @@ internal class GameViewRenderer(private val view: GameView) {
     private val highlightColor = view.context.getColor(R.color.highlight_valid)
 
     /** Darstellungsstil der Karten in diesem Layout (aus den Einstellungen pro Layout). */
-    var cardStyle: CardStyle = if (BuildConfig.DEBUG) CardStyle.CLASSIC else CardStyle.MODERN
+    var cardStyle: CardStyle = CardStyle.MODERN
 
     private val cardArt by lazy { CardArt(view.context) }
 
