@@ -14,9 +14,7 @@ import org.junit.Test
  * den Zustand vor dem Umdrehen wieder her. In den Views (BaseGameView/GameView)
  * löst ein Tap auf einen 13er-Stapel genau dann `tapReserve()` aus, wenn die
  * oberste Karte verdeckt ist; bei offener Karte öffnet sich stattdessen die
- * Inspektions-Ansicht (Issue #41). Außerdem: Die Inspektions-Ansicht liefert
- * für einen echten Stapel die tatsächlich liegenden Karten (nie leer bei
- * belegtem Stapel).
+ * Inspektions-Ansicht (Issue #41), die nur die aufgedeckten Karten zeigt.
  */
 class ReserveFlipTest {
     private lateinit var game: Game

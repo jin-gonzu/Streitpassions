@@ -399,9 +399,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      * - Titel mit Besitzer und Gesamtanzahl der Karten,
      * - alle aufgedeckten Karten, oberste zuerst, mit vollständiger Identität
      *   (öffentlich, da offen auf dem Tisch) – aufgedeckte Gegner-Karten
-     *   zusätzlich klar als „Gegner“ gekennzeichnet; verdeckte Karten als
-     *   Kartenrücken, damit die Ansicht alle tatsächlich auf dem Stapel
-     *   liegenden Karten zeigt,
+     *   zusätzlich klar als „Gegner“ gekennzeichnet,
      * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
      *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
      *   zulässige Information – im Bluetooth-Multiplayer könnte der Gegner
@@ -445,15 +443,13 @@ abstract class BaseGameView(context: Context) : View(context) {
             h * 0.08f, 14f * u, Color.WHITE
         )
 
-        // Tatsächlich auf dem Stapel liegende Karten: aufgedeckte Karten
-        // zuerst – oberste zuerst, mit vollständiger Identität –, verdeckte
-        // als Kartenrücken (nie mit Identität, Regelfrage-Entscheidung siehe
+        // Nur aufgedeckte Karten, oberste zuerst – verdeckte Karten nur als
+        // Anzahl im Footer (nie als Grid, Regelfrage-Entscheidung siehe
         // ReserveInspection).
-        val faceUp = inspection.faceUpCards
-        val total = inspection.totalCount
-        if (total > 0) {
-            val cols = min(4, total)
-            val rows = ceil(total / cols.toFloat()).toInt()
+        val cards = inspection.faceUpCards
+        if (cards.isNotEmpty()) {
+            val cols = min(4, cards.size)
+            val rows = ceil(cards.size / cols.toFloat()).toInt()
             // Platz für die „Gegner“-Kennzeichnung unter aufgedeckten
             // Gegner-Karten, falls vorhanden
             val labelH = if (inspection.opponentFaceUpCount > 0) 0.24f else 0.08f
@@ -468,27 +464,21 @@ abstract class BaseGameView(context: Context) : View(context) {
             val totalH = (rows - 1) * rowStep + ch
             val left = (w - totalW) / 2f
             val top = gridTop + (gridH - totalH) / 2f
-            for (i in 0 until total) {
+            cards.forEachIndexed { i, card ->
                 val col = i % cols
                 val row = i / cols
                 val rect = RectF(
                     left + col * (cw + gap), top + row * rowStep,
                     left + col * (cw + gap) + cw, top + row * rowStep + ch
                 )
-                val card = faceUp.getOrNull(i)
-                if (card != null) {
-                    drawCardFace(canvas, card, rect, highlighted = i == 0, u)
-                    // Aufgedeckte Gegner-Karten klar kennzeichnen
-                    if (card.owner != inspection.owner) {
-                        paint.style = Paint.Style.FILL
-                        paint.textAlign = Paint.Align.CENTER
-                        paint.textSize = 10f * u
-                        paint.color = accentOrange
-                        canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
-                    }
-                } else {
-                    // Verdeckte Karte: nur als Rücken, nie mit Identität
-                    drawCardBack(canvas, rect, highlighted = false, u)
+                drawCardFace(canvas, card, rect, highlighted = i == 0, u)
+                // Aufgedeckte Gegner-Karten klar kennzeichnen
+                if (card.owner != inspection.owner) {
+                    paint.style = Paint.Style.FILL
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = 10f * u
+                    paint.color = accentOrange
+                    canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
                 }
             }
         }
