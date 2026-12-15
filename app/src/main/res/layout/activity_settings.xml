@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einstellungs-Screen im Onboarding/Hausregeln-Stil: Filz-Hintergrund,
+     zentrierte CardWhite-Karte mit 28dp-Rundung, Icon-Kopf mit Titel,
+     Abschnitte, Layout als 2x2-Segment-Pills, Kartenstil als Switch-Zeile,
+     Button-Row Speichern (Terrakotta) / Abbrechen (outlined). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_menu_felt"
+    android:padding="14dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_onboarding_dialog"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="16dp">
+
+            <!-- Kopf: Icon-Kasten + Titel -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <FrameLayout
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_onboarding_icon">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:text="@string/settings_icon"
+                        android:textColor="@color/onboarding_terracotta"
+                        android:textSize="22sp" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="14dp"
+                    android:text="@string/settings_title"
+                    android:textColor="@color/onboarding_ink"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Abschnitt: Anzeige & Darstellung -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/settings_section_display"
+                android:textAllCaps="true"
+                android:letterSpacing="0.4"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_layout_title"
+                android:textColor="@color/onboarding_ink"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:lineSpacingExtra="2dp"
+                android:text="@string/settings_layout_subtitle"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="12.5sp" />
+
+            <!-- Layout-Segment: 2x2-Pills -->
+            <LinearLayout
+                android:id="@+id/settings_layout_segment"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_settings_segment_container"
+                android:padding="4dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/settings_layout_classic"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_margin="2dp"
+                        android:gravity="center"
+                        android:text="@string/settings_layout_classic"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/settings_layout_zones"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_margin="2dp"
+                        android:gravity="center"
+                        android:text="@string/settings_layout_zones"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/settings_layout_extra"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_margin="2dp"
+                        android:gravity="center"
+                        android:text="@string/settings_layout_extra"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/settings_layout_extra_vertical"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1"
+                        android:layout_margin="2dp"
+                        android:gravity="center"
+                        android:text="@string/settings_layout_extra_vertical"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Trennlinie -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:background="@color/onboarding_divider" />
+
+            <!-- Kartenstil als Switch-Zeile (nur Debug; Release = nur Modern, Zeile GONE) -->
+            <include
+                android:id="@+id/settings_card_style_row"
+                layout="@layout/house_rule_row" />
+
+            <!-- Abschnitt: Sonstiges (nur Debug) -->
+            <LinearLayout
+                android:id="@+id/settings_misc_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/settings_section_misc"
+                    android:textAllCaps="true"
+                    android:letterSpacing="0.4"
+                    android:textColor="@color/onboarding_ink_soft"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/settings_debug_log"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_onboarding_btn_outlined"
+                    android:stateListAnimator="@null"
+                    android:text="@string/settings_debug_log"
+                    android:textAllCaps="false"
+                    android:textColor="@color/onboarding_terracotta"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- Button-Row: Speichern (primär) + Abbrechen -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="14dp">
+
+                <Button
+                    android:id="@+id/settings_save"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_onboarding_btn_primary"
+                    android:stateListAnimator="@null"
+                    android:text="@string/settings_save"
+                    android:textAllCaps="false"
+                    android:textColor="@color/onboarding_card_white"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/settings_cancel"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_onboarding_btn_outlined"
+                    android:stateListAnimator="@null"
+                    android:text="@string/settings_cancel"
+                    android:textAllCaps="false"
+                    android:textColor="@color/onboarding_terracotta"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

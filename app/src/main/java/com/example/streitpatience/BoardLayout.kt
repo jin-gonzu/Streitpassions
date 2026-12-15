@@ -45,10 +45,12 @@ class BoardLayout(val width: Float, val height: Float) {
     private fun zoneY(player: Int) =
         if (player == 1) top else top + pitch + gap + 4 * pitch + gap
 
-    /** Heller Hintergrund einer Spielerzone (für die Markierung "am Zug"). */
+    /** Heller Hintergrund einer Spielerzone (für die Markierung "am Zug").
+     *  Großzügig um die Zone gelegt (0.28/1.28 Kartenhöhen), damit der goldene
+     *  Rand der aktiven Zone klar sichtbar ist. */
     fun zoneRect(player: Int): RectF {
         val y = zoneY(player)
-        return RectF(cardW * 0.1f, y - cardH * 0.12f, width - cardW * 0.1f, y + cardH * 1.12f)
+        return RectF(cardW * 0.1f, y - cardH * 0.28f, width - cardW * 0.1f, y + cardH * 1.28f)
     }
 
     /** Versatz zwischen Karten einer seitlichen Reihe (negativ = nach links).
@@ -72,9 +74,11 @@ class BoardLayout(val width: Float, val height: Float) {
         }
         for (p in 0..1) {
             val y = zoneY(p)
-            m[game.reserves[p]] = PointF(leftBase, y)
-            m[game.wastes[p]] = PointF(width / 2 - cardW / 2, y)
-            m[game.hands[p]] = PointF(rightBase, y)
+            // Zonen-Layout: 13er links, Hand + Ablage gemeinsam rechts (je 0,5 Kartenbreite Rand)
+            val edge = cardW * 0.5f
+            m[game.reserves[p]] = PointF(edge, y)
+            m[game.hands[p]] = PointF(width - cardW - edge, y)
+            m[game.wastes[p]] = PointF(width - cardW - edge - cardW - midGap, y)
         }
         return m
     }

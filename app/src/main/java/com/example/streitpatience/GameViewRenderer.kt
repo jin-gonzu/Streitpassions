@@ -73,17 +73,20 @@ internal class GameViewRenderer(private val view: GameView) {
             } else {
                 drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
                 if (pile.type == PileType.HAND || pile.type == PileType.RESERVE) {
+                    // Chip UNTER dem Stapel (nicht überlappend): y = Unterkante + halbe Chip-Höhe + Gap
+                    val u = view.cardW / CARD_W
                     drawCountChip(canvas, pile.cards.size, pos.x + view.cardW / 2,
-                        pos.y + view.cardH * 0.95f)
+                        pos.y + view.cardH + 9f * u)
                 }
             }
         }
     }
 
-    /** Count-Chip (Spielfeld-Redesign Punkt 4) statt grauer Zahl unter dem
-     *  Stapel: zentrierte Pille (Hintergrund board_count_chip_bg, Ecken 999)
-     *  mit der Kartenzahl in Weiß (90 % Alpha, Monospace, ~10u); Breite aus
-     *  measureText + 8u Padding, vertikal wie bisher bei cardH * 0.95 ([y]). */
+    /** Count-Chip (Spielfeld-Redesign Punkt 4) statt grauer Zahl: zentrierte
+     *  Pille (Hintergrund board_count_chip_bg, Ecken 999) mit der Kartenzahl
+     *  in Weiß (90 % Alpha, Monospace, ~10u); Breite aus measureText + 8u
+     *  Padding. Wird unterhalb des Stapels gezeichnet ([y] = Unterkante + Gap),
+     *  damit der Chip nicht mehr überlappend auf dem Stapel liegt. */
     private fun drawCountChip(canvas: Canvas, count: Int, centerX: Float, y: Float) {
         val u = view.cardW / CARD_W
         val text = count.toString()

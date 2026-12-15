@@ -4,7 +4,11 @@
 
 ## Erledigt
 
-- [x] **Zonen-Panel: Name als Kopfzeile statt mittig** – worker-glm-5-3-flash (2026-12-13): drawZonePanels – Panel-Oberkante um 8u erweitert (nur Panel-Rect, Stapel unverändert), Name als Kopfzeile oben zentriert (10.5u, weiß 75%, uppercase, letterSpacing 1.2, TextUtils.ellipsize END bei Überbreite), Gold-Stroke um erweitertes Panel. Checks gruen: compileDebugKotlin, testDebugUnitTest, assembleDebug.
+- [x] **Einstellungs-Screen im Hausregeln/Onboarding-Stil** – selbst umgesetzt (2026-12-13, ohne Subagent): neues activity_settings.xml (Filz-Hintergrund, CardWhite-Karte 28dp, Icon-Kopf ⚙ + Titel, Layout als 2x2-Segment-Pills, Kartenstil als Switch-Zeile via house_rule_row, Debug-Log outlined, Button-Row Speichern/Abbrechen Terrakotta/outlined); SettingsActivity auf findViewById umgestellt, Logik unverändert (LayoutSettings save/load, CardStyle nur Debug). Checks gruen: compileDebugKotlin, testDebugUnitTest, assembleDebug, lintDebug.
+
+- [x] **Zonen-Layout: 13er links außen, Hand+Ablage rechts** – BoardLayout.place(): reserves[p] bei cardW*0.1f (ganz links), wastes[p] bei rightBase - cardW - midGap (direkt neben der Hand), hands[p] unverändert rechts außen. Nur Positionen, Logik/Touch-Rects unverändert (folgen der positions-Map). Checks gruen: compileDebugKotlin, testDebugUnitTest, assembleDebug.
+
+- [x] **Zonen-Panel: Name als Kopfzeile statt mittig** – umgesetzt, dann auf User-Wunsch RUECKNGÄNGIG GEMACHT (crash-verdächtig): drawZonePanels zeichnet den Namen wieder vertikal mittig (12u), Panel ohne 8u-Erweiterung. Nicht im Commit f03b5f8.
 
 - [x] **Spielfeld-Redesign „Classic 2.0“** – umgesetzt durch worker-glm-5-3-hoch (2026-12-13): Zonen-Panels statt Trennlinien (Label = Spielername, aktive Zone Gold-Stroke), Foundation-Sockel mit Suit-Wasserzeichen, Slot-Einfachrahmen weiß Alpha 60, Count-Chips als Pillen, einheitlicher Kartenschatten (Alpha 70) + cardR = cardW*0.09f überall, CLASSIC-Weiß-Inset, Invalid-Rahmen gerundet, Klopfen-Pille Terracotta in BaseGameView + Renderer identisch, fanStep 0.42→0.30. Timer war bereits ohne Leerzeichen. Checks gruen: assembleDebug, lintDebug (keine neuen Warnings), testDebugUnitTest. Offen: Punkt-8-Rest (Budget 6.9/leftBase) am Geraet pruefen; visueller Smoke-Test empfohlen.
 

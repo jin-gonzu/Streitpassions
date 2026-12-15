@@ -75,6 +75,8 @@
 
     <!-- Einstellungen: Seite in Abschnitte gruppiert (Issue #39) -->
     <string name="settings_title">Einstellungen</string>
+    <string name="settings_icon">⚙</string>
+    <string name="settings_debug_log">Debug-Log exportieren</string>
     <string name="settings_section_display">Anzeige &amp; Darstellung</string>
     <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Container des Segment-Controls in den Einstellungen: dezente helle
+     Pill-Leiste (onboarding_divider), darauf liegt die aktive Option als
+     weiße Pill (bg_menu_segment_active) - wie im Startmenü-Segment. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/onboarding_divider" />
+    <corners android:radius="999dp" />
+</shape>
