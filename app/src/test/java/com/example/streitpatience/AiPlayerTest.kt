@@ -1093,6 +1093,33 @@ class AiPlayerTest {
         assertSame(game.tableau[0], action.to)
     }
 
+    // ========== 13er-Stapel vor Ablage abbauen ==========
+
+    @Test
+    fun testChooseAction_HardPrefersReserveOverWasteOnEmptySlots() {
+        // Gemeldete Situation: KI hat 2 Karten auf der Ablage (9♣, 7♣) und
+        // 2 Karten auf dem 13er (2♠, 3♠) bei 2 Freistellen. Beide Zugklassen
+        // landen in der 69er-Klasse – der 13er muss trotzdem zuerst abgebaut
+        // werden (nicht die Ablage).
+        game.rules = GameRules(wasteCardsPlayable = true)
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        keepAlive()
+        game.wastes[1].cards.add(card(Suit.KREUZ, 9, 1))
+        game.wastes[1].cards.add(card(Suit.KREUZ, 7, 1))
+        game.reserves[1].cards.add(card(Suit.PIK, 2, 1))
+        game.reserves[1].cards.add(card(Suit.PIK, 3, 1))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("Der 13er-Stapel soll vor der Ablage abgebaut werden",
+            game.reserves[1], action.from)
+        assertTrue("Ziel muss eine Freistelle sein",
+            action.to.type == PileType.TABLEAU && action.to.top == null)
+        assertEquals("Die oberste 13er-Karte (3♠) wird gelegt", 3, action.from.top?.rank)
+    }
+
     // ========== Feste Ass-Stapel-Reihenfolge: von oben Herz, Karo, Kreuz, Pik ==========
 
     @Test

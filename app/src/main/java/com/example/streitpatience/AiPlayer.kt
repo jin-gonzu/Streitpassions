@@ -605,12 +605,35 @@ class AiPlayer(
         for (candidate in list.drop(1)) {
             if (candidate.second > best.second ||
                 (candidate.second == best.second &&
-                    reserveBeforeHandTiebreak(game, candidate.first, best.first) < 0)
+                    reserveBeforeHandTiebreak(game, candidate.first, best.first) < 0) ||
+                (candidate.second == best.second &&
+                    reserveBeforeWasteTiebreak(candidate.first, best.first) < 0)
             ) {
                 best = candidate
             }
         }
         return best.first
+    }
+
+    /**
+     * Tiebreak „13er zuerst abbauen": Bei gleichem Score geht eine eigene
+     * Reserve-Karte (Dreizehner) vor einer eigenen Waste-Karte (Ablage).
+     * Grund: Der Dreizehner ist der Stapel, den es abzubauen gilt – jede
+     * gespielte Reserve-Karte ist dauerhafter Fortschritt; die Ablage bleibt
+     * als Puffer erhalten (ihre Karten kommen per tapHand ohnehin zurück auf
+     * die Hand). Ohne Tiebreak gewinnt wegen der Sammelreihenfolge von
+     * allPiles (Wastes vor Reserves) sonst immer der Waste.
+     */
+    private fun reserveBeforeWasteTiebreak(a: AiAction.CardMove, b: AiAction.CardMove): Int {
+        val aReserve = a.from.type == PileType.RESERVE && a.from.owner == player
+        val bReserve = b.from.type == PileType.RESERVE && b.from.owner == player
+        val aWaste = a.from.type == PileType.WASTE && a.from.owner == player
+        val bWaste = b.from.type == PileType.WASTE && b.from.owner == player
+        return when {
+            aReserve && bWaste -> -1
+            bReserve && aWaste -> 1
+            else -> 0
+        }
     }
 
     /**
