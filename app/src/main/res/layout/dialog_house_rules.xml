@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hausregeln-Dialog des Überlauf-Menüs (⋮) im Spiel: runde Karte auf
+     CardWhite (Wiederverwendung der Onboarding-Styles), Kopf mit
+     Terracotta-Icon-Kasten + Titel, Hinweistext, Hausregel-Zeilen
+     (HouseRulesControls, werden aus MainActivity.showHouseRulesDialog
+     eingefügt) und Button-Row „Übernehmen“ (primär, speichert sofort via
+     GameSettings) + „Abbrechen“ (outlined, verwirft alle Änderungen). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="18dp">
+
+    <!-- Kopf: Icon-Kasten (44dp, 12dp-Rundung) + Titel -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_onboarding_icon">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="@string/onboarding_icon"
+                android:textColor="@color/onboarding_terracotta"
+                android:textSize="22sp" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
+            android:text="@string/house_rules_dialog_title"
+            android:textColor="@color/onboarding_ink"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Hinweis -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/house_rules_dialog_message"
+        android:textColor="@color/onboarding_ink_soft"
+        android:textSize="13sp" />
+
+    <!-- Hausregeln: Zeilen werden aus HouseRulesControls eingefügt -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/house_rules_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <!-- Button-Row: Übernehmen (primär, speichert sofort) + Abbrechen -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="18dp">
+
+        <Button
+            android:id="@+id/house_rules_apply"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_onboarding_btn_primary"
+            android:stateListAnimator="@null"
+            android:text="@string/house_rules_apply"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_card_white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/house_rules_cancel"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_onboarding_btn_outlined"
+            android:stateListAnimator="@null"
+            android:text="@string/settings_cancel"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_terracotta"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

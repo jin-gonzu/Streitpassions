@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onboarding-Dialog (Issue #39, neues Design nach Compose-Vorlage des
+     Users, portiert auf das klassische View-System): runde Karte auf
+     CardWhite, Kopf mit Terracotta-Icon-Kasten + Titel, Einleitungstext,
+     Hausregel-Zeilen (HouseRulesControls), Button-Row und Fußzeile.
+     Aufgebaut in OnboardingDialogController per findViewById. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="18dp">
+
+    <!-- Kopf: Icon-Kasten (44dp, 12dp-Rundung) + Titel -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_onboarding_icon">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="@string/onboarding_icon"
+                android:textColor="@color/onboarding_terracotta"
+                android:textSize="22sp" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
+            android:text="@string/onboarding_title"
+            android:textColor="@color/onboarding_ink"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Einleitung -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/onboarding_message"
+        android:textColor="@color/onboarding_ink_soft"
+        android:textSize="13sp" />
+
+    <!-- Hausregeln: Zeilen werden aus HouseRulesControls eingefügt -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/onboarding_rules"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <!-- Button-Row: Standardregeln (outlined) + Loslegen (primär) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="18dp">
+
+        <Button
+            android:id="@+id/onboarding_btn_defaults"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_onboarding_btn_outlined"
+            android:stateListAnimator="@null"
+            android:text="@string/onboarding_reset"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_terracotta"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/onboarding_btn_start"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_onboarding_btn_primary"
+            android:stateListAnimator="@null"
+            android:text="@string/onboarding_start"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_card_white"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- Fußzeile -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="@string/onboarding_footer"
+        android:textColor="@color/onboarding_ink_soft"
+        android:textSize="11.5sp" />
+</LinearLayout>

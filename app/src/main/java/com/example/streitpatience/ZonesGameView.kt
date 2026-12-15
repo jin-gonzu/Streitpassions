@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.SystemClock
 
 /**
  * Zonen-Layout (zweites Layout, über LayoutMode.ZONES wählbar).
@@ -55,7 +54,6 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
     private val playerRect = RectF()
 
     /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war. */
-    private var lastGameStartMs = 0L
 
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt). */
     public override var game: Game? = null
@@ -163,38 +161,26 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
 
     // ========== HUD-Hooks der Basis ==========
 
-    /** Mitte: Timer – bei neuer Partie neu starten (Issue #16): newGame()
-     *  setzt game.startedAtMs zurück; die HUD-Uhr darf nicht über Partien
-     *  hinweg weiterlaufen. */
-    override fun onHudTimer() {
-        game?.let { g ->
-            if (g.startedAtMs != lastGameStartMs) {
-                lastGameStartMs = g.startedAtMs
-                timerStartMs = SystemClock.elapsedRealtime()
-            }
-        }
-    }
-
-    /** Rechts: Zugstatus (aus Sicht des lokalen Spielers). Nach claimStopp()
+    /** Zugstatus der TopBar (aus Sicht des lokalen Spielers). Nach claimStopp()
      *  ist currentPlayer der Rufende – der Hinweis nennt den Säumigen, der den
-     *  Pflichtzug übersehen hat (Issue #27). */
-    override fun drawHudStatus(canvas: Canvas, rect: RectF, g: Game, u: Float) {
+     *  Pflichtzug übersehen hat (Issue #27), als roten Warn-Text in der
+     *  Status-Pille ([BaseGameView.drawTopBar]). */
+    override fun hudStatus(g: Game): HudStatus {
         val playerTurn = g.currentPlayer == bottomPlayer
         // Issue #17: Im KI-Zug zeigt der Status die gewählte Schwierigkeit
-        val statusText = when {
-            g.stoppHint ->
-                "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen"
-            playerTurn -> context.getString(R.string.zone_turn_player)
-            g.vsAi -> context.getString(R.string.zone_turn_computer_difficulty, aiDifficultyLabel())
-            else -> context.getString(R.string.zone_turn_opponent)
+        return when {
+            g.stoppHint -> HudStatus(
+                "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen",
+                playerTurn,
+                alert = true
+            )
+            playerTurn -> HudStatus(context.getString(R.string.zone_turn_player), true, false)
+            g.vsAi -> HudStatus(
+                context.getString(R.string.zone_turn_computer_difficulty, aiDifficultyLabel()),
+                false, false
+            )
+            else -> HudStatus(context.getString(R.string.zone_turn_opponent), false, false)
         }
-        paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 11f * u
-        paint.color = if (g.stoppHint) Color.rgb(165, 32, 40) else withAlpha(INK, 191) // Stopp / 75 %
-        canvas.drawText(
-            statusText, rect.right - 22f * u,
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
     }
 
     /** Nächste Timer-Aktualisierung nur anstoßen, solange eine Partie läuft

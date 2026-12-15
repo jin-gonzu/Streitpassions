@@ -29,8 +29,10 @@ object MultiplayerProtocol {
      *
      * 2: rules-JSON v2 (GameRules.RULES_JSON_VERSION = 2, Hausregel
      * wasteCardsPlayable – eigene Waste-Karte als Zug-Quelle).
+     * 3: rules-JSON v3 (GameRules.RULES_JSON_VERSION = 3, Hausregel
+     * autoRevealReserveTop – automatische Aufdeckung der 13er-Top-Karte).
      */
-    const val VERSION = 2
+    const val VERSION = 3
 
     const val TYPE_HELLO = "hello"
     const val TYPE_NEW_GAME = "new"

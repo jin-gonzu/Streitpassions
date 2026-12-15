@@ -3,6 +3,7 @@ package com.example.streitpatience
 import com.example.streitpatience.multiplayer.MultiplayerProtocol
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -200,7 +201,8 @@ class MultiplayerProtocolTest {
             movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
-            wasteCardsPlayable = true
+            wasteCardsPlayable = true,
+            autoRevealReserveTop = false
         )
         // Gast startet mit eigenen, davon abweichenden Hausregeln
         val guest = Game()
@@ -235,12 +237,31 @@ class MultiplayerProtocolTest {
     }
 
     @Test
+    fun `State-Roundtrip mit autoRevealReserveTop uebernimmt die Hausregel`() {
+        // Hausregel (13er-Karte automatisch umdrehen): Der Gast muss sie aus
+        // dem synchronisierten Zustand übernehmen, sonst validieren die
+        // Geräte die Züge unterschiedlich (Desync).
+        val host = Game()
+        host.rules = GameRules(autoRevealReserveTop = false)
+        val guest = Game()
+        guest.rules = GameRules() // Default: Regel an
+
+        guest.deserialize(MultiplayerProtocol.gameOf(
+            MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        )!!)
+
+        assertFalse(guest.rules.autoRevealReserveTop)
+        assertEquals(host.rules, guest.rules)
+        assertEquals(host.serialize(), guest.serialize())
+    }
+
+    @Test
     fun `Protokoll-Version ist mit der rules-JSON-Version gekoppelt`() {
-        // Regel-Format v2 (Hausregel wasteCardsPlayable) erfordert
-        // Protokoll-Version 2: Gemischte App-Versionen werden schon am
+        // Regel-Format v3 (Hausregel autoRevealReserveTop) erfordert
+        // Protokoll-Version 3: Gemischte App-Versionen werden schon am
         // hello-Handshake abgewiesen (siehe GameRules.RULES_JSON_VERSION).
-        assertEquals(2, MultiplayerProtocol.VERSION)
-        assertEquals(2, GameRules.RULES_JSON_VERSION)
+        assertEquals(3, MultiplayerProtocol.VERSION)
+        assertEquals(3, GameRules.RULES_JSON_VERSION)
     }
 
     @Test

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Switch-Track der Hausregeln: Grün im AN-Zustand, Warmgrau im AUS-Zustand -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/onboarding_green" />
+    <item android:color="@color/onboarding_track_off" />
+</selector>

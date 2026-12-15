@@ -65,22 +65,19 @@
 
     <!-- Einstellungen: Seite in Abschnitte gruppiert (Issue #39) -->
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_section_house_rules">Hausregeln</string>
     <string name="settings_section_display">Anzeige &amp; Darstellung</string>
     <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Stopp!“-Regel</string>
-    <string name="settings_stopp_desc">Übergeht ein Spieler einen möglichen Ass-Stapel-Zug, darf der Gegner „Stopp!“ rufen, ist danach selbst am Zug und der Gegner muss seine Handkarte zurücklegen.</string>
-    <string name="settings_priority_title">Zugpriorisierung</string>
-    <string name="settings_priority_free">Frei – Züge in beliebiger Reihenfolge</string>
-    <string name="settings_priority_enforced">Erzwingen – Dreizehner, Ass-Stapel, Tableau, Waste</string>
-    <string name="settings_hand_title">Handkarten-Regel</string>
-    <string name="settings_hand_free">Aufgedeckte Karte darf liegen bleiben</string>
-    <string name="settings_hand_must_play">Sofort spielen, wenn möglich – sonst auf die eigene Ablage</string>
+    <string name="settings_stopp_desc">Übergeht ein Spieler einen Pflichtzug auf den Ass-Stapel, darf der Gegner „Stopp!“ rufen, übernimmt den Zug – und der Gegner muss seine Handkarte zurücklegen.</string>
+    <string name="settings_hand_title">Handkarte sofort spielen</string>
+    <string name="settings_hand_must_play">Eine Handkarte muss direkt gespielt werden.</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
-    <string name="settings_sequence_desc">Eine gültige Kartenreihe im Tableau darf gemeinsam auf ein anderes Tableau gezogen werden.</string>
+    <string name="settings_sequence_desc">Statt nur der obersten Karte darf eine komplette gültige Folge (z. B. 7-6-5) gemeinsam auf ein anderes Tableau-Feld verschoben werden.</string>
     <string name="settings_waste_cards">Karten vom eigenen Waste spielen</string>
-    <string name="settings_waste_desc">Hausregel: Die oberste aufgedeckte Karte der eigenen Ablage darf jederzeit genommen und gelegt werden (Ass-Stapel, Tableau, gegnerische Stapel) – auch ohne sie vorher zurückzuwenden.</string>
+    <string name="settings_waste_desc">Die oberste aufgedeckte Karte des eigenen Ablagestapels darf ebenfalls abgespielt werden.</string>
+    <string name="settings_auto_reveal_reserve">13er-Karte automatisch umdrehen</string>
+    <string name="settings_auto_reveal_desc">An: Nach jedem Zug vom 13er-Stapel wird die neue oberste Karte sofort sichtbar. Aus: Sie bleibt verdeckt und wird erst aufgedeckt, wenn du sie nimmst.</string>
     <string name="settings_save">Speichern</string>
     <string name="settings_cancel">Abbrechen</string>
 
@@ -97,9 +94,12 @@
 
     <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->
     <string name="onboarding_title">Willkommen bei Streitpatience!</string>
-    <string name="onboarding_message">Wähle deine Hausregeln – sie gelten als Standard für neue Partien und lassen sich später jederzeit in den Einstellungen ändern.</string>
-    <string name="onboarding_apply">Übernehmen</string>
-    <string name="onboarding_skip">Überspringen</string>
+    <string name="onboarding_message">Stell hier ein, mit welchen Regeln ihr spielen wollt. Du kannst das später jederzeit über das Menü (⋮) im Spiel ändern.</string>
+    <string name="onboarding_reset">Standardregeln</string>
+    <string name="onboarding_start">Loslegen</string>
+    <string name="onboarding_footer">Mit diesen Regeln spielen – später änderbar im Spiel über ⋮</string>
+    <string name="onboarding_badge_classic">KLASSISCH</string>
+    <string name="onboarding_icon">♠</string>
 
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>
@@ -108,4 +108,18 @@
     <!-- Issue #17: HUD zeigt die gewählte KI-Schwierigkeit ("Computer (Mittel) ist am Zug") -->
     <string name="zone_turn_computer_difficulty">Computer (%1$s) ist am Zug</string>
     <string name="zone_turn_opponent">Gegner ist am Zug</string>
+
+    <!-- TopBar-Design (Skizze des Users): Exit-Sicherheits-Dialog + Überlauf-Menü -->
+    <string name="exit_confirm_title">Spiel beenden?</string>
+    <string name="exit_confirm_message">Das laufende Spiel wird dann nicht gespeichert.</string>
+    <string name="exit_confirm_quit">Beenden</string>
+    <string name="exit_confirm_stay">Weiterspielen</string>
+    <string name="game_menu_new_game">Neues Spiel</string>
+    <string name="game_menu_house_rules">Hausregeln</string>
+    <string name="game_menu_settings">Einstellungen</string>
+
+    <!-- Hausregeln-Dialog des Überlauf-Menüs (⋮) im Spiel -->
+    <string name="house_rules_dialog_title">Hausregeln</string>
+    <string name="house_rules_dialog_message">Gilt sofort für das laufende Spiel und für alle neuen Partien.</string>
+    <string name="house_rules_apply">Übernehmen</string>
 </resources>

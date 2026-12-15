@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
-import android.os.SystemClock
 import kotlin.math.min
 
 /**
@@ -26,9 +25,6 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
 
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt). */
     public override var game: Game? = null
-
-    /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war. */
-    private var lastGameStartMs = 0L
 
     // ========== Layout-Rechtecke ==========
 
@@ -69,19 +65,6 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
     }
 
     // ========== Layout-spezifische Erweiterungspunkte ==========
-
-    /** Mitte: Timer – bei neuer Partie neu starten (Issue #16, wie in
-     *  ZonesGameView und GameView; Issue #29: konsistent in allen vier
-     *  Layouts): newGame() setzt game.startedAtMs zurück; die HUD-Uhr darf
-     *  nicht über Partien hinweg weiterlaufen. */
-    override fun onHudTimer() {
-        game?.let { g ->
-            if (g.startedAtMs != lastGameStartMs) {
-                lastGameStartMs = g.startedAtMs
-                timerStartMs = SystemClock.elapsedRealtime()
-            }
-        }
-    }
 
     /** Faktor der Karten-Lücken in den Blöcken: Das Senkrecht-Layout nutzt
      *  engere Lücken (0.75) für größere Karten. */
@@ -360,7 +343,9 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
     }
 
     override fun performClick(): Boolean {
-        onSettingsClick?.invoke()
+        // Accessibility-Zugriff auf das Überlauf-Menü (⋮) der TopBar –
+        // an der Position des Menü-Symbols verankert.
+        onMenuClick?.invoke(menuRect.centerX(), menuRect.centerY())
         return super.performClick()
     }
 

@@ -14,18 +14,16 @@ import android.widget.TextView
 import android.widget.LinearLayout
 
 /**
- * Einstellungen (Issue #39: in logische Abschnitte gruppiert):
- * Hausregeln (Stopp-Regel, Zugpriorisierung, Handkarten-Regel, Kartenfolgen,
- * Waste-Spielen), Anzeige & Darstellung (Layout, Kartenstil) und Sonstiges
- * (nur Debug: Log-Export). Die Auswahl wird über GameSettings in
- * SharedPreferences gespeichert und in MainActivity.onResume() auf das
+ * Einstellungen: Anzeige & Darstellung (Layout, Kartenstil) und Sonstiges
+ * (nur Debug: Log-Export). Die Hausregeln sind seit dem TopBar-Menü-Umbau
+ * nicht mehr hier, sondern im Spiel über das Überlauf-Menü (⋮) erreichbar
+ * (MainActivity.showHouseRulesDialog); sie werden weiterhin über GameSettings
+ * in SharedPreferences gespeichert und in MainActivity.onResume() auf das
  * laufende Spiel angewendet.
  */
 class SettingsActivity : Activity() {
 
-    private lateinit var settings: GameSettings
     private lateinit var layoutSettings: LayoutSettings
-    private lateinit var houseRules: HouseRulesControls
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
     private lateinit var layoutExtra: RadioButton
@@ -34,16 +32,11 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        settings = GameSettings(this)
         layoutSettings = LayoutSettings(this)
-        val rules = settings.load()
         val layoutMode = layoutSettings.load()
 
         val density = resources.displayMetrics.density
         fun padding(dp: Int) = (dp * density).toInt()
-
-        // Hausregeln: gemeinsame Controls (Issue #39, auch im Onboarding-Dialog)
-        houseRules = HouseRulesControls(this, rules)
 
         layoutClassic = RadioButton(this).apply {
             id = View.generateViewId()
@@ -156,10 +149,6 @@ class SettingsActivity : Activity() {
                 textSize = 22f
                 setPadding(0, 0, 0, padding(12))
             })
-            // Abschnitt: Hausregeln (Issue #39)
-            addView(sectionHeading(R.string.settings_section_house_rules))
-            addView(divider())
-            addView(houseRules.root)
             // Abschnitt: Anzeige & Darstellung (Issue #39)
             addView(sectionHeading(R.string.settings_section_display))
             addView(divider())
@@ -182,7 +171,6 @@ class SettingsActivity : Activity() {
     }
 
     private fun saveAndFinish() {
-        settings.save(houseRules.selected())
         layoutSettings.save(
             when {
                 layoutExtraVertical.isChecked -> LayoutMode.EXTRA_VERTICAL

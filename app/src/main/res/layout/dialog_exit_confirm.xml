@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exit-Sicherheits-Dialog der TopBar (Design-Skizze des Users, portiert auf
+     das klassische View-System; Wiederverwendung der Onboarding-Styles):
+     runde Karte (28dp) auf CardWhite, Titel bold in Ink, Text in InkSoft,
+     „Beenden“ als Terracotta-Button (14dp-Rundung) und „Weiterspielen“ als
+     outlined Button. Aufgebaut in MainActivity.showExitConfirmDialog per
+     findViewById; geöffnet vom Zurück-Pfeil der TopBar. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="22dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/exit_confirm_title"
+        android:textColor="@color/onboarding_ink"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="@string/exit_confirm_message"
+        android:textColor="@color/onboarding_ink_soft"
+        android:textSize="13sp" />
+
+    <!-- Button-Row: Beenden (Terracotta) + Weiterspielen (outlined) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="20dp">
+
+        <Button
+            android:id="@+id/exit_confirm_quit"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_onboarding_btn_primary"
+            android:stateListAnimator="@null"
+            android:text="@string/exit_confirm_quit"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_card_white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/exit_confirm_stay"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_onboarding_btn_outlined"
+            android:stateListAnimator="@null"
+            android:text="@string/exit_confirm_stay"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_terracotta"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

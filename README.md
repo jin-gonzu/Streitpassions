@@ -112,7 +112,7 @@ Ohne `keystore.properties` wird die Release-APK unsigniert gebaut.
 
 ## Hausregeln
 
-In den Einstellungen (Zahnrad im Spiel) lassen sich Hausregeln ein- und ausschalten. Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
+Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ ein Dialog mit allen fünf Regeln öffnen (Übernehmen speichert sofort via `GameSettings`, Abbrechen verwirft). Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
 
 **Karten vom eigenen Waste spielen** (`wasteCardsPlayable`, Standard: an)
 

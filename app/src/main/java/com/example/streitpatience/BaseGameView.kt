@@ -10,7 +10,10 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
+import android.text.TextPaint
+import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -26,7 +29,7 @@ import kotlin.math.min
  *
  * Die Unterklassen liefern die layout-spezifische Geometrie ([baseRectOf],
  * [tableauCardRect]) und überschreiben bei Bedarf die offenen Hooks
- * ([hitCardIndex], [pileAreaRect], [drawHudStatus] u. a.). Das klassische
+ * [hitCardIndex], [pileAreaRect], [hudStatus] u. a.). Das klassische
  * [GameView] nutzt das Touch-Skelett nicht (eigener onTouchEvent mit
  * Drag-Controller, Snap-/Drop-Animationen und KI) und implementiert die
  * Geometrie-Verträge über seine eigenen Rechteck-Helfer.
@@ -35,16 +38,39 @@ import kotlin.math.min
  * [ExtraBaseGameView] überschreiben es mit einem setzbaren var, das klassische
  * [GameView] mit einem Nicht-Null-val, das sein Spiel selbst besitzt.
  */
+/**
+ * Zugstatus der TopBar ([BaseGameView.hudStatus]): Text der Status-Pille,
+ * ob der lokale Spieler am Zug ist (Punkt-Farbe) und ob es sich um einen
+ * Warn-Hinweis (Stopp-Pflichtzug, roter Text) handelt.
+ */
+data class HudStatus(
+    val text: String,
+    val ownTurn: Boolean,
+    val alert: Boolean,
+)
+
 abstract class BaseGameView(context: Context) : View(context) {
 
     protected val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    /** Text-Paint der TopBar-Status-Pille ([drawTopBar]); [TextUtils.ellipsize]
+     *  verlangt ein TextPaint, das getrennte Exemplar haelt den Zustand des
+     *  gemeinsamen [paint] unberuehrt. */
+    private val hudTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt; null = keins). */
     protected open val game: Game? = null
 
-    /** Callbacks für HUD und Aktionen – von MainActivity gesetzt. */
+    /** Callbacks für HUD und Aktionen – von MainActivity gesetzt.
+     *  Zurück-Pfeil links (TopBar-Design-Skizze des Users) öffnet NICHT
+     *  direkt das Menü, sondern den Sicherheits-Dialog „Spiel beenden?“
+     *  (XML-Layout, MainActivity). */
     var onBackClick: (() -> Unit)? = null
-    var onSettingsClick: (() -> Unit)? = null
+
+    /** Überlauf-Menü (⋮) rechts: feuert mit der Tipp-Position (View-Koordinaten),
+     *  damit MainActivity ein PopupMenu dort verankern kann (Einträge:
+     *  „Neues Spiel“, „Einstellungen“ – das alte Zahnrad entfällt). */
+    var onMenuClick: ((x: Float, y: Float) -> Unit)? = null
 
     /** Callback für den Klopfen-Button („Stopp!“-Ruf) der unteren
      *  Interaktionszeile (Issue #29b) – die Claim-Logik (caller = Nicht-Säumiger,
@@ -72,14 +98,19 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Berührungsfläche des Zurück-Symbols (←) in der HUD-Leiste. */
     internal val backRect = RectF()
 
-    /** Berührungsfläche des Settings-Symbols (⚙) in der HUD-Leiste. */
-    internal val settingsRect = RectF()
+    /** Berührungsfläche des Überlauf-Menüs (⋮) in der HUD-Leiste. */
+    internal val menuRect = RectF()
 
     /** Berührungsfläche des Klopfen-Buttons der unteren Interaktionszeile. */
     internal val knockRect = RectF()
 
     /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste. */
     protected var timerStartMs = 0L
+
+    /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war
+     *  (Neustart der Uhr bei newGame, Issue #16; gemeinsame Logik für alle
+     *  Layouts in [drawTopBar], ersetzt die früheren onHudTimer-Overrides). */
+    private var lastHudGameStartMs = 0L
 
     // ========== Touch-/Drag-State ==========
 
@@ -94,7 +125,7 @@ abstract class BaseGameView(context: Context) : View(context) {
     protected val touchStart = PointF()
     private var moved = false
     protected var downOnBack = false
-    protected var downOnSettings = false
+    protected var downOnMenu = false
     protected var downOnKnock = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -228,29 +259,22 @@ abstract class BaseGameView(context: Context) : View(context) {
     // ========== HUD-Hooks ==========
 
     /**
-     * Hook vor der Timer-Anzeige der HUD-Leiste, z. B. um die Uhr bei einer
-     * neuen Partie neu zu starten (Issue #16, ZonesGameView).
+     * Zugstatus der TopBar (TopBar-Design-Skizze des Users): Text der
+     * Status-Pille, ob der lokale Spieler am Zug ist (Punkt-Farbe: eigene
+     * Farbe im eigenen Zug, Bernstein #FFD166 im Gegnerzug) und ob es sich
+     * um einen Warn-Hinweis handelt (Stopp-Pflichtzug, roter Text).
+     * Default: Sicht von Spieler 0 wie in der Extra-Vorlage;
+     * ZonesGameView überschreibt für lokale Sicht + Stopp-Hinweis.
      */
-    protected open fun onHudTimer() {}
-
-    /**
-     * Zugstatus rechts in der HUD-Leiste (Default: Sicht von Spieler 0 wie in
-     * der Extra-Vorlage; ZonesGameView überschreibt für lokale Sicht + Stopp-Hinweis).
-     */
-    protected open fun drawHudStatus(canvas: Canvas, rect: RectF, g: Game, u: Float) {
+    protected open fun hudStatus(g: Game): HudStatus {
         // Issue #17: Im KI-Zug zeigt der Status die gewählte Schwierigkeit
-        val statusText = when {
-            g.currentPlayer == 0 -> context.getString(R.string.zone_turn_player)
+        val ownTurn = g.currentPlayer == 0
+        val text = when {
+            ownTurn -> context.getString(R.string.zone_turn_player)
             g.vsAi -> context.getString(R.string.zone_turn_computer_difficulty, aiDifficultyLabel())
             else -> context.getString(R.string.zone_turn_opponent)
         }
-        paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 11f * u
-        paint.color = withAlpha(INK, 191)
-        canvas.drawText(
-            statusText, rect.right - 22f * u,
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
+        return HudStatus(text, ownTurn, alert = false)
     }
 
     /**
@@ -489,11 +513,11 @@ abstract class BaseGameView(context: Context) : View(context) {
                 // die teure Live-Prüfung isBlocked() entfällt.
                 val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
-                downOnSettings = !gOver && !downOnBack && inspectReserve == null &&
-                    settingsRect.contains(x, y)
-                downOnKnock = !gOver && !downOnBack && !downOnSettings &&
+                downOnMenu = !gOver && !downOnBack && inspectReserve == null &&
+                    menuRect.contains(x, y)
+                downOnKnock = !gOver && !downOnBack && !downOnMenu &&
                     inspectReserve == null && knockRect.contains(x, y)
-                if (!downOnBack && !downOnSettings && !downOnKnock && !gOver &&
+                if (!downOnBack && !downOnMenu && !downOnKnock && !gOver &&
                     inspectReserve == null && inputAllowed()
                 ) {
                     val g = game ?: return true
@@ -541,7 +565,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                     game?.let { it.isGameOver() } == true ->
                         handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
-                    downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
+                    downOnMenu && menuRect.contains(x, y) -> onMenuClick?.invoke(x, y)
                     // Issue #41: Offene 13er-Stapel-Ansicht schließt ein
                     // beliebiger Tap; Drag (dragFrom == null, siehe ACTION_DOWN)
                     // und Klopfen feuern dabei nicht.
@@ -614,14 +638,14 @@ abstract class BaseGameView(context: Context) : View(context) {
                 dragFrom = null
                 dragCount = 1
                 downOnBack = false
-                downOnSettings = false
+                downOnMenu = false
                 downOnKnock = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
                 dragCount = 1
                 downOnBack = false
-                downOnSettings = false
+                downOnMenu = false
                 downOnKnock = false
             }
         }
@@ -667,71 +691,24 @@ abstract class BaseGameView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         // Accessibility-Klick (z. B. TalkBack-Fokus-Aktivierung): bewusst ohne
         // Seiteneffekt (Issue #13). Alle Aktionen laufen über den Touch-Pfad
-        // in onTouchEvent(); das Settings-Symbol wird dort über settingsRect
-        // getroffen und ruft onSettingsClick. (Das Extra-Layout überschreibt
-        // performClick für den Accessibility-Zugriff auf die Einstellungen.)
+        // in onTouchEvent(); das Überlauf-Menü wird dort über menuRect
+        // getroffen und ruft onMenuClick. (Das Extra-Layout überschreibt
+        // performClick für den Accessibility-Zugriff auf das Menü.)
         return super.performClick()
     }
 
     // ========== HUD-Leiste (oben) ==========
 
     /**
-     * HUD-Leiste: links Zurück-Pfeil (←) und Settings-Zahnrad (⚙) – je mind.
-     * 48 dp Touchfläche –, Timer mittig (m:ss), Zugstatus rechts (75 % Alpha),
-     * Trennlinie unten (30 % Alpha). Tippen auf ← meldet [onBackClick], auf ⚙
-     * [onSettingsClick]; Timer-Neustart, Zugstatus und Invalidierungs-Rhythmus
-     * sind über die Hooks dieser Basis layout-spezifisch.
+     * HUD-Leiste der hellen Layouts (Zonen/Extra): Der Inhalt der TopBar
+     * (TopBar-Design-Skizze des Users) zeichnet [drawTopBar] mit Text-/Icon-
+     * Farbe INK; das klassische GameView ruft dieselbe Funktion über seinen
+     * Renderer mit Weiß (dunkler Tisch). Die Trennlinie unten und der
+     * Invalidierungs-Rhythmus ([scheduleHudInvalidation]) bleiben hier.
      */
     protected fun drawHud(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        val density = resources.displayMetrics.density
-        val centerY = rect.centerY()
-
-        // Links: Zurück (←) und Settings (⚙)
-        val touchW = maxOf(48f * density, 36f * u)
-        backRect.set(0f, 0f, touchW, rect.height())
-        settingsRect.set(touchW, 0f, touchW + touchW, rect.height())
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = 2f * u
-        paint.color = INK
-
-        // Zurück-Pfeil: horizontale Linie + Pfeilspitze nach links
-        val bx = backRect.centerX()
-        val arm = 6f * u
-        canvas.drawLine(bx - arm, centerY, bx + arm, centerY, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY - arm * 0.7f, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY + arm * 0.7f, paint)
-
-        // Settings-Zahnrad: Kreis + 8 radiale Zacken
-        val sx = settingsRect.centerX()
-        val gearR = 6.5f * u
-        canvas.drawCircle(sx, centerY, gearR, paint)
-        for (k in 0..7) {
-            val a = Math.toRadians(k * 45.0)
-            val c = Math.cos(a).toFloat()
-            val s = Math.sin(a).toFloat()
-            canvas.drawLine(
-                sx + gearR * 0.85f * c, centerY + gearR * 0.85f * s,
-                sx + gearR * 1.55f * c, centerY + gearR * 1.55f * s, paint
-            )
-        }
-
-        // Mitte: Timer (Hook davor, z. B. Neustart bei neuer Partie)
-        onHudTimer()
-        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
-        val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 14f * u
-        paint.color = INK
-        canvas.drawText(
-            timerText, rect.centerX(),
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
-
-        // Rechts: Zugstatus (layout-spezifischer Hook)
         val g = game
-        if (g != null) drawHudStatus(canvas, rect, g, u)
+        drawTopBar(canvas, rect, u, INK)
 
         // Trennlinie nach unten
         paint.style = Paint.Style.STROKE
@@ -742,6 +719,116 @@ abstract class BaseGameView(context: Context) : View(context) {
 
         // Nächste Timer-Aktualisierung anstoßen (layout-spezifischer Hook)
         scheduleHudInvalidation(g)
+    }
+
+    /**
+     * TopBar-Inhalt (TopBar-Design-Skizze des Users, portiert von Compose auf
+     * Canvas; KEIN Compose, AGENTS.md): links Zurück-Pfeil (mind. 48 dp
+     * Touchfläche) – tippen meldet [onBackClick] (Sicherheits-Dialog in
+     * MainActivity) –, danach die Zug-Status-Pille (halbtransparent in der
+     * Icon-Farbe, Alpha 0.18, voll gerundet) mit farbigem Punkt (10 dp:
+     * Icon-Farbe im eigenen Zug, #FFD166 im Gegnerzug) und Text (semibold),
+     * Timer mittig in Monospace (Ziffern springen nicht; im Gegnerzug leicht
+     * transparenter) und rechts das Überlauf-Menü (⋮) – tippen meldet
+     * [onMenuClick] mit der Tipp-Position.
+     *
+     * [fg] ist die Icon-/Textfarbe: INK auf den hellen Layouts (Basis),
+     * Weiß im klassischen Layout (Renderer, dunkler Tisch) – Geometrie und
+     * Touch-Rechtecke sind damit in beiden Render-Pfaden identisch.
+     */
+    internal fun drawTopBar(canvas: Canvas, rect: RectF, u: Float, fg: Int) {
+        val density = resources.displayMetrics.density
+        val centerY = rect.centerY()
+        val g = game
+
+        // Touchflächen: Zurück links, Überlauf-Menü (⋮) rechts – je mind. 48 dp
+        val touchW = maxOf(48f * density, 36f * u)
+        backRect.set(0f, 0f, touchW, rect.height())
+        menuRect.set(rect.right - touchW, 0f, rect.right, rect.height())
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 2f * u
+        paint.color = fg
+
+        // Links: Zurück-Pfeil (horizontale Linie + Pfeilspitze nach links)
+        val bx = backRect.centerX()
+        val arm = 6f * u
+        canvas.drawLine(bx - arm, centerY, bx + arm, centerY, paint)
+        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY - arm * 0.7f, paint)
+        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY + arm * 0.7f, paint)
+
+        // Rechts: Überlauf-Menü (⋮) – drei Punkte
+        paint.style = Paint.Style.FILL
+        val mx = menuRect.centerX()
+        for (k in intArrayOf(-1, 0, 1)) {
+            canvas.drawCircle(mx, centerY + k * 4.5f * u, 1.6f * u, paint)
+        }
+
+        // Mitte: Timer – bei neuer Partie neu starten (Issue #16: newGame()
+        // setzt game.startedAtMs zurück; die Uhr darf nicht über Partien
+        // hinweg weiterlaufen). Monospace, damit die Ziffern nicht springen.
+        if (g != null && g.startedAtMs != lastHudGameStartMs) {
+            lastHudGameStartMs = g.startedAtMs
+            timerStartMs = SystemClock.elapsedRealtime()
+        }
+        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
+        val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 14f * u
+        paint.typeface = Typeface.MONOSPACE
+        val status = g?.let { hudStatus(it) }
+        // Skizze: Timer im Gegnerzug leicht transparenter
+        paint.color = if (status?.ownTurn == false) withAlpha(fg, 179) else fg
+        val timerTop = centerY - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(timerText, rect.centerX(), timerTop, paint)
+        val timerW = paint.measureText(timerText)
+        paint.typeface = null
+
+        // Zug-Status-Pille zwischen Zurück-Pfeil und Timer
+        if (g != null && status != null) {
+            val pillH = 17f * u
+            val pillR = pillH / 2f
+            val dotR = 4.2f * u          // ~10 dp Punkt
+            val dotGap = 4.5f * u       // Punkt → Text
+            val padH = 7f * u           // Innenrand der Pille
+            val pillLeft = touchW + 2f * u
+            // Pille darf nicht in den Timer hineinragen
+            val avail = (
+                (rect.centerX() - timerW / 2f - 6f * u) - pillLeft -
+                    2 * padH - 2 * dotR - dotGap
+                ).coerceAtLeast(2f * u)
+            var size = 11.5f * u        // ~14 sp auf dem Referenzgerät
+            hudTextPaint.textSize = size
+            hudTextPaint.textAlign = Paint.Align.LEFT
+            while (size > 8f * u && hudTextPaint.measureText(status.text) > avail) {
+                size -= 0.5f * u
+                hudTextPaint.textSize = size
+            }
+            val label = if (hudTextPaint.measureText(status.text) > avail)
+                TextUtils.ellipsize(status.text, hudTextPaint, avail, TextUtils.TruncateAt.END).toString()
+            else status.text
+            val textW = hudTextPaint.measureText(label)
+            val pill = RectF(
+                pillLeft, centerY - pillH / 2f,
+                pillLeft + 2 * padH + 2 * dotR + dotGap + textW,
+                centerY + pillH / 2f
+            )
+            // Halbtransparente Pille (Skizze: Weiß mit Alpha 0.18 ≈ 46/255)
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(fg, 46)
+            canvas.drawRoundRect(pill, pillR, pillR, paint)
+            // Farbiger Punkt: eigene Farbe im eigenen Zug, Bernstein im Gegnerzug
+            val dotCx = pill.left + padH + dotR
+            paint.color = if (status.ownTurn) fg
+            else context.getColor(R.color.hud_turn_dot_opponent)
+            canvas.drawCircle(dotCx, centerY, dotR, paint)
+            // Text (semibold; Stopp-Pflichtzug-Hinweis rot, Issue #27)
+            hudTextPaint.isFakeBoldText = true
+            hudTextPaint.color = if (status.alert) Color.rgb(165, 32, 40) else fg
+            val textTop = centerY - (hudTextPaint.descent() + hudTextPaint.ascent()) / 2f
+            canvas.drawText(label, dotCx + dotR + dotGap, textTop, hudTextPaint)
+        }
     }
 
     // ========== Aktionsleiste (unten) ==========

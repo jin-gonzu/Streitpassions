@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
-import android.os.SystemClock
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -31,22 +30,10 @@ internal class GameViewRenderer(private val view: GameView) {
 
     private val cardArt by lazy { CardArt(view.context) }
 
-    /** Startzeitpunkt für die Timer-Anzeige der HUD-Leiste. */
-    private var timerStartMs = 0L
-
-    /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war
-     *  (Reset bei newGame, wie ZonesGameView). */
-    private var lastGameStartMs = 0L
-
     /** Gibt den Bitmap-Cache der Kartenbilder frei (Speicherdruck); der Cache
      *  füllt sich beim nächsten Zeichnen erneut on demand. */
     fun clearCardArtCache() {
         cardArt.clearCache()
-    }
-
-    /** Startzeitpunkt für den HUD-Timer setzen (onAttachedToWindow, wie ExtraBaseGameView). */
-    fun onAttached() {
-        if (timerStartMs == 0L) timerStartMs = SystemClock.elapsedRealtime()
     }
 
     // ========== Board ==========
@@ -209,15 +196,16 @@ internal class GameViewRenderer(private val view: GameView) {
         )
     }
 
-    // ========== HUD-Leiste oben (Issue #29, 1:1 aus ExtraBaseGameView.drawHud) ==========
+    // ========== HUD-Leiste oben (Issue #29, TopBar-Design-Skizze des Users) ==========
 
     /**
-     * HUD-Leiste oben: transparent (passt sich dem Hintergrund an – im
-     * klassischen Layout grüner Tisch), mit Zurück-Pfeil (←) und
-     * Settings-Zahnrad (⚙) links, Timer mittig, Zugstatus rechts,
-     * Trennlinie unten – Maße und Icons identisch zur Vorlage
-     * ExtraBaseGameView. Tippen auf ← meldet [GameView.onBackClick], auf ⚙
-     * [GameView.onSettingsClick].
+     * HUD-Leiste oben: Der komplette TopBar-Inhalt (Zurück-Pfeil, Zug-Status-
+     * Pille, Timer, Überlauf-Menü) zeichnet die gemeinsame Funktion
+     * [BaseGameView.drawTopBar] – mit Weiß als Icon-/Textfarbe (passt sich dem
+     * dunklen Tisch des klassischen Layouts an). Geometrie und Touch-Rechtecke
+     * (view.backRect/view.menuRect) sind damit identisch zu den übrigen drei
+     * Layouts. Tippen auf ← meldet [GameView.onBackClick] (Sicherheits-Dialog),
+     * auf ⋮ [GameView.onMenuClick].
      */
     fun drawHud(canvas: Canvas) {
         val w = view.width.toFloat()
@@ -225,77 +213,9 @@ internal class GameViewRenderer(private val view: GameView) {
         val u = w / REF_W
         val v = h / REF_H
         val rect = RectF(0f, 0f, w, HUD_H * v)
-        val density = view.resources.displayMetrics.density
-        val centerY = rect.centerY()
 
         // Kein Balken-Hintergrund: transparent, der grüne Tisch scheint durch.
-        // Icons/Text wie uebrige GameView-UI in Weiß.
-
-        // Links: Zurück (←) und Settings (⚙) – je mind. 48 dp Touchfläche
-        val touchW = kotlin.math.max(48f * density, 36f * u)
-        view.backRect.set(0f, 0f, touchW, rect.height())
-        view.settingsRect.set(touchW, 0f, touchW + touchW, rect.height())
-
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.strokeWidth = 2f * u
-        paint.color = Color.WHITE
-
-        // Zurück-Pfeil
-        val bx = view.backRect.centerX()
-        val arm = 6f * u
-        canvas.drawLine(bx - arm, centerY, bx + arm, centerY, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY - arm * 0.7f, paint)
-        canvas.drawLine(bx - arm, centerY, bx - arm + arm * 0.7f, centerY + arm * 0.7f, paint)
-
-        // Settings-Zahnrad
-        val sx = view.settingsRect.centerX()
-        val gearR = 6.5f * u
-        canvas.drawCircle(sx, centerY, gearR, paint)
-        for (k in 0..7) {
-            val a = Math.toRadians(k * 45.0)
-            val c = Math.cos(a).toFloat()
-            val s = Math.sin(a).toFloat()
-            canvas.drawLine(
-                sx + gearR * 0.85f * c, centerY + gearR * 0.85f * s,
-                sx + gearR * 1.55f * c, centerY + gearR * 1.55f * s, paint
-            )
-        }
-
-        // Mitte: Timer – bei neuer Partie neu starten (wie ZonesGameView, Issue #16):
-        // newGame() setzt game.startedAtMs zurück; die Uhr darf nicht über Partien
-        // hinweg weiterlaufen.
-        if (view.game.startedAtMs != lastGameStartMs) {
-            lastGameStartMs = view.game.startedAtMs
-            timerStartMs = SystemClock.elapsedRealtime()
-        }
-        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
-        val timerText = view.context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 14f * u
-        paint.color = Color.WHITE
-        canvas.drawText(
-            timerText, rect.centerX(),
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
-
-        // Rechts: Zugstatus (wie in der Vorlage); im KI-Zug mit der gewählten
-        // Schwierigkeit (Issue #17, z. B. „Computer (Mittel) ist am Zug“)
-        val statusText = when {
-            view.game.currentPlayer == 0 -> view.context.getString(R.string.zone_turn_player)
-            view.game.vsAi -> view.context.getString(
-                R.string.zone_turn_computer_difficulty, view.aiDifficultyLabel()
-            )
-            else -> view.context.getString(R.string.zone_turn_opponent)
-        }
-        paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 11f * u
-        paint.color = Color.argb(191, 255, 255, 255)
-        canvas.drawText(
-            statusText, rect.right - 22f * u,
-            rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
+        view.drawTopBar(canvas, rect, u, Color.WHITE)
 
         // Trennlinie
         paint.style = Paint.Style.STROKE

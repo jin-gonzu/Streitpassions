@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onboarding-Dialog: Primär-Button "Loslegen" (Terracotta, 46dp hoch, 14dp-Rundung) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape>
+            <corners android:radius="14dp" />
+            <solid android:color="@color/onboarding_terracotta_dark" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <corners android:radius="14dp" />
+            <solid android:color="@color/onboarding_terracotta" />
+        </shape>
+    </item>
+</selector>

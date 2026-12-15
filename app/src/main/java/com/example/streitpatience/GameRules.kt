@@ -25,6 +25,14 @@ data class GameRules(
      * denen der Waste nur über das Wenden auf die Hand zurückkommt.
      */
     val wasteCardsPlayable: Boolean = true,
+    /**
+     * Hausregel: Nach einem Zug vom eigenen 13er-Stapel (RESERVE) wird die
+     * neue oberste Karte automatisch aufgedeckt (bisheriges Verhalten).
+     * Standard true; false = die Top-Karte des 13er-Stapels bleibt verdeckt,
+     * bis sie tatsächlich genommen wird – sie darf trotzdem gezogen werden
+     * ([Game.isSource]) und wird erst beim Nehmen aufgedeckt (Game.move()).
+     */
+    val autoRevealReserveTop: Boolean = true,
 ) {
     /**
      * Hausregel-Prüfung, die zusätzlich zu Game.baseCanMove() läuft.
@@ -59,6 +67,7 @@ data class GameRules(
         .put("handCardRule", handCardRule.name)
         .put("sequenceMovesEnabled", sequenceMovesEnabled)
         .put("wasteCardsPlayable", wasteCardsPlayable)
+        .put("autoRevealReserveTop", autoRevealReserveTop)
 
     companion object {
         /**
@@ -76,6 +85,10 @@ data class GameRules(
          *   der Standard-Hausregel des Product Owners.
          * - Version 2 fügt "wasteCardsPlayable" hinzu (Hausregel: oberste
          *   Waste-Karte als Zug-Quelle).
+         * - Version 3 fügt "autoRevealReserveTop" hinzu (Hausregel: automatische
+         *   Aufdeckung der 13er-Top-Karte nach einem Zug vom Stapel). Versionen
+         *   1/2 kennen das Feld noch nicht – der opt-Default true entspricht
+         *   dem bisherigen Verhalten (immer automatisch aufdecken).
          * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
          *   wird bewusst als Standard-GameRules gelesen, statt Felder
          *   fehlzuinterpretieren. Sollte sich das Format je ändern, muss
@@ -84,7 +97,7 @@ data class GameRules(
          *   Umgekehrt brechen neue Serialisierungen alte App-Versionen nicht:
          *   org.json ignoriert das unbekannte Feld "rules" einfach.
          */
-        const val RULES_JSON_VERSION = 2
+        const val RULES_JSON_VERSION = 3
 
         /** Liest Hausregeln; fehlendes Objekt → Standard-GameRules. */
         fun fromJson(json: JSONObject?): GameRules {
@@ -99,7 +112,8 @@ data class GameRules(
                     json.optString("handCardRule"), HandCardRuleOption.FREE
                 ),
                 sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true),
-                wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", true)
+                wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", true),
+                autoRevealReserveTop = json.optBoolean("autoRevealReserveTop", true)
             )
         }
 
@@ -137,13 +151,21 @@ enum class HandCardRuleOption {
  * Spielers am Zug. Die möglichen Ziele bestimmt weiterhin baseCanMove()
  * (Foundation, Tableau, gegnerische Stapel; der eigene Waste bleibt als
  * Ziel der Hand vorbehalten).
+ *
+ * Hausregel autoRevealReserveTop: Bei false bleibt die Top-Karte des eigenen
+ * 13er-Stapels nach einem Zug verdeckt. Sie darf trotzdem genommen werden
+ * (verdeckt, "blind") und wird erst beim Nehmen aufgedeckt (Game.move()).
  */
 fun Game.isSource(pile: Pile): Boolean {
-    if (winner != null || pile.top?.faceUp != true) return false
+    if (winner != null) return false
+    val topFaceUp = pile.top?.faceUp == true
     return when (pile.type) {
-        PileType.TABLEAU -> true
-        PileType.HAND, PileType.RESERVE -> pile.owner == currentPlayer
-        PileType.WASTE -> pile.owner == currentPlayer && rules.wasteCardsPlayable
+        PileType.TABLEAU -> topFaceUp
+        PileType.HAND -> topFaceUp && pile.owner == currentPlayer
+        PileType.RESERVE ->
+            pile.owner == currentPlayer &&
+                (topFaceUp || !rules.autoRevealReserveTop)
+        PileType.WASTE -> topFaceUp && pile.owner == currentPlayer && rules.wasteCardsPlayable
         else -> false
     }
 }

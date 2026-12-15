@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onboarding-Dialog: 44dp-Icon-Kasten (12dp-Rundung) im Kopf -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="12dp" />
+    <solid android:color="@color/onboarding_terracotta_soft" />
+</shape>

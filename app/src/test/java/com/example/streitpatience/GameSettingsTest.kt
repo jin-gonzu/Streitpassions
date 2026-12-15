@@ -27,10 +27,33 @@ class GameSettingsTest {
             movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
-            wasteCardsPlayable = true
+            wasteCardsPlayable = true,
+            autoRevealReserveTop = false
         )
         settings.save(rules)
         assertEquals(rules, settings.load())
+    }
+
+    @Test
+    fun testSaveLoad_AutoRevealReserveTop() {
+        val settings = GameSettings(InMemoryPrefs())
+        assertTrue("Default der Hausregel ist an (bisheriges Verhalten)", settings.load().autoRevealReserveTop)
+        settings.save(GameRules(autoRevealReserveTop = false))
+        assertFalse(settings.load().autoRevealReserveTop)
+    }
+
+    @Test
+    fun testSaveLoad_OldPrefsWithoutAutoRevealKey_ReadsDefaultTrue() {
+        // Installationen vor der Hausregel haben den Schlüssel nicht:
+        // getBoolean-Default true = bisheriges Verhalten.
+        val prefs = InMemoryPrefs()
+        val settings = GameSettings(prefs)
+        settings.save(GameRules(stoppRuleEnabled = false, autoRevealReserveTop = false))
+        @Suppress("UNCHECKED_CAST")
+        (prefs.values as HashMap<String, Any?>).remove("auto_reveal_reserve_top")
+        val loaded = settings.load()
+        assertTrue(loaded.autoRevealReserveTop)
+        assertFalse(loaded.stoppRuleEnabled)
     }
 
     @Test

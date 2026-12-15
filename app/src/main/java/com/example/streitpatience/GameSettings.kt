@@ -22,7 +22,8 @@ class GameSettings internal constructor(private val prefs: SharedPreferences) {
         movePriorityEnforced = prefs.getBoolean(KEY_PRIORITY, false),
         handCardRule = enumOrDefault(prefs.getString(KEY_HAND, null), HandCardRuleOption.FREE),
         sequenceMovesEnabled = prefs.getBoolean(KEY_SEQUENCE, true),
-        wasteCardsPlayable = prefs.getBoolean(KEY_WASTE, true)
+        wasteCardsPlayable = prefs.getBoolean(KEY_WASTE, true),
+        autoRevealReserveTop = prefs.getBoolean(KEY_AUTO_REVEAL, true)
     )
 
     fun save(rules: GameRules) {
@@ -32,6 +33,7 @@ class GameSettings internal constructor(private val prefs: SharedPreferences) {
             .putString(KEY_HAND, rules.handCardRule.name)
             .putBoolean(KEY_SEQUENCE, rules.sequenceMovesEnabled)
             .putBoolean(KEY_WASTE, rules.wasteCardsPlayable)
+            .putBoolean(KEY_AUTO_REVEAL, rules.autoRevealReserveTop)
             .apply()
     }
 
@@ -46,5 +48,6 @@ class GameSettings internal constructor(private val prefs: SharedPreferences) {
         private const val KEY_HAND = "hand_card_rule"
         private const val KEY_SEQUENCE = "sequence_moves_enabled"
         private const val KEY_WASTE = "waste_cards_playable"
+        private const val KEY_AUTO_REVEAL = "auto_reveal_reserve_top"
     }
 }

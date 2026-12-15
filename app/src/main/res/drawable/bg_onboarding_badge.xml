@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Onboarding-Dialog: Pill-Badge "KLASSISCH" (Terracotta-Text auf TerracottaSoft) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="100dp" />
+    <solid android:color="@color/onboarding_terracotta_soft" />
+</shape>

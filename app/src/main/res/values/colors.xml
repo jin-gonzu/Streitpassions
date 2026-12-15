@@ -10,4 +10,18 @@
     <!-- UI -->
     <color name="highlight_valid">#8000FF00</color>  <!-- Gültiges Ziel (grün, 50% Alpha) -->
     <color name="highlight_opponent_move">#2196F3</color>  <!-- Letzter Gegnerzug (blau; Alpha im View) -->
+
+    <!-- Onboarding-Dialog (Design-Vorlage des Users) -->
+    <color name="onboarding_card_white">#FFFDF8</color>  <!-- Karten-Hintergrund -->
+    <color name="onboarding_terracotta">#B3541E</color>  <!-- Primär-Button, Icon, Badge-Text -->
+
+    <!-- TopBar im Spiel (Design-Skizze des Users, wie Onboarding-Farben) -->
+    <color name="hud_turn_dot_opponent">#FFD166</color>  <!-- Punkt der Zug-Pille im Gegnerzug -->
+    <color name="onboarding_terracotta_dark">#9A4718</color>  <!-- Primär-Button gedrückt -->
+    <color name="onboarding_terracotta_soft">#F7E7DA</color>  <!-- Icon-Kasten, Badge-Hintergrund -->
+    <color name="onboarding_ink">#2B2118</color>  <!-- Titel- und Regel-Text -->
+    <color name="onboarding_ink_soft">#6B5D4F</color>  <!-- Einleitung, Beschreibungen, Fußzeile -->
+    <color name="onboarding_green">#4C7A3D</color>  <!-- Switch-Track im AN-Zustand -->
+    <color name="onboarding_track_off">#D8CFC2</color>  <!-- Switch-Track im AUS-Zustand -->
+    <color name="onboarding_divider">#E6DDD0</color>  <!-- Trennlinien zwischen den Regeln -->
 </resources>

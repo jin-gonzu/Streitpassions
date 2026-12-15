@@ -322,6 +322,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         val previousFromSize = from.cards.size
         val previousToSize = to.cards.size
         val fromWasFaceUp = if (from.type == PileType.RESERVE && from.cards.size > 1) from.cards[from.cards.lastIndex - 1].faceUp else null
+        // Hausregel autoRevealReserveTop = false: Die Top-Karte des eigenen
+        // 13er-Stapels darf verdeckt genommen werden (isSource) und wird erst
+        // beim Nehmen aufgedeckt – undo() muss sie danach wieder zudecken.
+        val takenWasFaceUp = if (from.type == PileType.RESERVE && !card.faceUp) false else null
         
         // Pflichtzüge VOR dem Zug erfassen: Ein Zug auf den Ass-Stapel darf keinen
         // Stopp-Anspruch wegen eines erst dadurch freigeschalteten Pflichtzugs
@@ -333,7 +337,16 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         val preOwnMove = if (rules.stoppRuleEnabled) findOwnPileFoundationMove(currentPlayer) else null
 
         to.cards.add(from.cards.removeAt(from.cards.lastIndex))
-        if (from.type == PileType.RESERVE) from.top?.faceUp = true
+        if (from.type == PileType.RESERVE) {
+            // Hausregel autoRevealReserveTop (Default true = bisheriges
+            // Verhalten): Nur bei automatischer Aufdeckung wird die neue
+            // Top-Karte des 13er-Stapels aufgedeckt; bei false bleibt sie
+            // verdeckt, bis sie genommen wird.
+            if (rules.autoRevealReserveTop) from.top?.faceUp = true
+            // Die genommene Karte liegt nach dem Nehmen offen – bei verdeckter
+            // Top-Karte (Regel aus) wird sie genau in diesem Moment aufgedeckt.
+            card.faceUp = true
+        }
         
         // Speichere den Zug in der Historie
         moveHistory.add(MoveHistory(
@@ -343,6 +356,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             previousFromSize = previousFromSize,
             previousToSize = previousToSize,
             fromWasFaceUp = fromWasFaceUp,
+            takenWasFaceUp = takenWasFaceUp,
             previousCurrentPlayer = currentPlayer,
             wasEndsTurn = endsTurn,
             previousStoppClaimableFor = stoppClaimableFor,
@@ -712,13 +726,17 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * Pflichtzüge in zwei Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer
      * Pflicht und Vorrang vor allem); P2 = beliebiger eigener Stapel
      * (Dreizehner/Waste/Hand) → Ass-Stapel, Pflicht nur wenn P1 nicht möglich.
-     * - Tableau → Ass-Stapel: Der Pflichtzug P1 wurde gerade erfüllt – aber nur
-     *   für genau diese eine Karte (Issue #38). Bestanden schon VOR dem Zug
-     *   weitere Tableau-Pflichtzüge, bleiben sie anrechenbar, solange sie auch
-     *   nach dem Zug noch ausführbar sind (siehe [remainingPreTableauMove]).
+     * - Tableau → Ass-Stapel: Der Pflichtzug P1 wurde gerade erfüllt. Weitere
+     *   schon VOR dem Zug offene Tableau-Pflichtzüge (P1) sind GLEICHWERTIG zum
+     *   gespielten Zug und begründen keinen Anspruch – sonst könnte der Gegner
+     *   mitten im Zug klopfen und die geplante Folge unterbrechen, obwohl nichts
+     *   übersehen wurde. (Endet der Zug danach trotzdem mit offenem P1 – z. B.
+     *   durch Ablegen/Passen –, greift der Anspruch dort, siehe letzter Zweig
+     *   bzw. tapHand().)
      * - Eigener Stapel → Ass-Stapel: Der Pflichtzug P2 wurde gerade erfüllt
      *   (egal von welchem eigenen Stapel die Karte kam); nur ein bereits
-     *   möglicher Tableau-Pflichtzug (P1) bleibt anrechenbar.
+     *   möglicher Tableau-Pflichtzug (P1) bleibt anrechenbar – P1 hat Vorrang
+     *   vor P2, ist also nicht gleichwertig.
      * - Jeder andere Zug: Anspruch nur, wenn schon VOR dem Zug ein Tableau-
      *   (P1) oder Stapel-Pflichtzug (P2) möglich war.
      */
@@ -731,10 +749,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         if (!rules.stoppRuleEnabled || winner != null) return null
         return when {
             to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU ->
-                // P1 wurde gerade erfüllt – aber nur für genau diese eine Karte:
-                // Bestanden schon VOR dem Zug weitere Tableau-Pflichtzüge,
-                // bleiben sie anrechenbar (Issue #38).
-                remainingPreTableauMove(preTableauMoves)
+                // Gleichwertige P1-Restzüge begründen keinen Stopp-Anspruch.
+                null
             to.type == PileType.FOUNDATION ->
                 // P2 wurde gerade erfüllt (egal von welchem eigenen Stapel):
                 // Nur ein zuvor möglicher Tableau-Pflichtzug (P1) bleibt
@@ -794,6 +810,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             if (lastMove.fromWasFaceUp != null && lastMove.from.cards.size >= 2) {
                 lastMove.from.cards[lastMove.from.cards.lastIndex - 1].faceUp = lastMove.fromWasFaceUp
             }
+            // Hausregel autoRevealReserveTop = false: Wurde die verdeckte
+            // Top-Karte des 13er-Stapels genommen (und dabei aufgedeckt),
+            // wird auch sie wieder zugedeckt.
+            if (lastMove.takenWasFaceUp != null) lastMove.card?.faceUp = lastMove.takenWasFaceUp
             moveHistory.remove(lastMove)
             if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
         }
@@ -1019,6 +1039,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         dest.writeInt(rules.handCardRule.ordinal)
         dest.writeInt(if (rules.sequenceMovesEnabled) 1 else 0)
         dest.writeInt(if (rules.wasteCardsPlayable) 1 else 0)
+        dest.writeInt(if (rules.autoRevealReserveTop) 1 else 0)
         // Stapel in fester Reihenfolge von allPiles (Hände, Wastes, Reserven, Tableau, Fundamente)
         dest.writeTypedList(allPiles)
         // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
@@ -1050,7 +1071,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             handCardRule = HandCardRuleOption.values().getOrNull(src.readInt())
                 ?: HandCardRuleOption.FREE,
             sequenceMovesEnabled = src.readInt() == 1,
-            wasteCardsPlayable = src.readInt() == 1
+            wasteCardsPlayable = src.readInt() == 1,
+            autoRevealReserveTop = src.readInt() == 1
         )
         val saved = ArrayList<Pile>()
         src.readTypedList(saved, Pile.CREATOR)

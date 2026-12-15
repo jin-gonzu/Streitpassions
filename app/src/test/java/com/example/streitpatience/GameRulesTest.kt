@@ -213,7 +213,8 @@ class GameRulesTest {
             movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
-            wasteCardsPlayable = true
+            wasteCardsPlayable = true,
+            autoRevealReserveTop = false
         )
         assertEquals(rules, GameRules.fromJson(rules.toJson()))
     }
@@ -224,6 +225,43 @@ class GameRulesTest {
         assertEquals(rules, GameRules.fromJson(rules.toJson()))
         // Default true bleibt true
         assertEquals(GameRules(), GameRules.fromJson(GameRules().toJson()))
+    }
+
+    // ========== Hausregel autoRevealReserveTop (13er-Karte automatisch umdrehen) ==========
+
+    @Test
+    fun testDefaults_AutoRevealReserveTopIsTrue() {
+        // Default = bisheriges Verhalten: Die neue Top-Karte des 13er-Stapels
+        // wird nach jedem Zug vom Stapel automatisch aufgedeckt.
+        assertTrue(GameRules().autoRevealReserveTop)
+    }
+
+    @Test
+    fun testAutoRevealRule_RoundtripPreservesFlag() {
+        val rules = GameRules(autoRevealReserveTop = false)
+        assertEquals(rules, GameRules.fromJson(rules.toJson()))
+        // Default true bleibt true
+        assertTrue(GameRules().autoRevealReserveTop)
+        assertTrue(GameRules.fromJson(GameRules().toJson()).autoRevealReserveTop)
+    }
+
+    @Test
+    fun testFromJson_V2WithoutAutoRevealFlag_ReadsDefaultTrue() {
+        // Version-2-Format (App-Versionen vor der Hausregel): kein
+        // "autoRevealReserveTop" -> opt-Default true = bisheriges Verhalten.
+        val json = GameRules(
+            stoppRuleEnabled = false,
+            movePriorityEnforced = true,
+            handCardRule = HandCardRuleOption.MUST_PLAY
+        ).toJson()
+        json.put("v", 2)
+        json.remove("autoRevealReserveTop")
+        val rules = GameRules.fromJson(json)
+        assertTrue(rules.autoRevealReserveTop)
+        // Die übrigen v2-Felder werden weiter korrekt gelesen
+        assertFalse(rules.stoppRuleEnabled)
+        assertTrue(rules.movePriorityEnforced)
+        assertEquals(HandCardRuleOption.MUST_PLAY, rules.handCardRule)
     }
 
     @Test

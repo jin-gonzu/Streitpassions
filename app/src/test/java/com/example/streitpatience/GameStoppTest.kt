@@ -599,7 +599,7 @@ class GameStoppTest {
     // ========== Issue #38: KI klopft nicht immer trotz möglichem Tableau-Pflichtzug ==========
 
     @Test
-    fun testStopp_TableauToFoundation_WithSecondPendingTableauMove_IsClaimable() {
+    fun testStopp_TableauToFoundation_WithSecondPendingTableauMove_NotClaimable() {
         game.newGame()
         clearBoard()
         val p = game.currentPlayer
@@ -611,11 +611,19 @@ class GameStoppTest {
         game.tableau[1].cards.add(Card(Suit.HERZ, 2, p, true))
         // Verdeckte Reserve-Karte, damit das Spiel nach dem Zug nicht gewonnen ist
         game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
-        // Spieler erfüllt EINEN der beiden Pflichtzüge (♦2 auf Ass-Stapel 0) ...
+        // Spieler erfüllt EINEN der beiden gleichwertigen Pflichtzüge (♦2 auf Ass-Stapel 0).
         assertTrue(game.move(game.tableau[0], game.foundations[0]))
-        // ... übersieht aber den zweiten (♥2): Der Anspruch muss bestehen
-        // bleiben, sonst klopft die KI nie (Issue #38).
-        assertEquals("Zweiter Tableau-Pflichtzug bleibt Stopp-Grund", p, game.stoppClaimableFor)
+        // Der zweite P1-Zug (♥2) ist GLEICHWERTIG – kein Stopp-Anspruch: Sonst
+        // könnte der Gegner mitten im Zug klopfen und die geplante Folge
+        // unterbrechen, obwohl nichts übersehen wurde.
+        assertNull("Gleichwertiger zweiter Tableau-Pflichtzug ist kein Stopp-Grund",
+            game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+        // Endet der Zug aber MIT offenem Pflichtzug (hier: Passen), greift der
+        // Anspruch am Zugwechsel weiter.
+        game.tapHand(game.hands[p])
+        assertEquals("Am Zugende mit offenem P1 bleibt der Anspruch bestehen",
+            p, game.stoppClaimableFor)
         assertTrue(game.claimStopp(1 - p))
         val info = game.lastStopp!!
         assertEquals("Übersehen ist die ♥2 des anderen Tableau-Stapels", Suit.HERZ, info.missedCard?.suit)

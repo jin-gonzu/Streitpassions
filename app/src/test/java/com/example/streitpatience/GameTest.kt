@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -541,6 +542,107 @@ class GameTest {
         assertEquals(initialHandSize - 1, game.hands[0].cards.size)
         assertEquals(1, game.foundations[0].cards.size)
         assertEquals(ace, game.foundations[0].top)
+    }
+
+    // ========== Hausregel autoRevealReserveTop (13er-Karte automatisch umdrehen) ==========
+
+    @Test
+    fun testMove_FromReserve_AutoRevealDefaultOn_BehaviorUnchanged() {
+        game.newGame()
+        game.rules = GameRules() // Default: autoRevealReserveTop = true
+        val card1 = Card(Suit.HERZ, 1, 0, true)
+        val card2 = Card(Suit.HERZ, 2, 0, false) // Face down
+
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(card2) // face-down Karte liegt unten
+        game.reserves[0].cards.add(card1) // Ass (face-up, Rang 1) liegt oben
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // Bisheriges Verhalten: neue Top-Karte wird automatisch aufgedeckt
+        assertTrue(game.reserves[0].top?.faceUp == true)
+        // Undo stellt den verdeckten Zustand der darunterliegenden Karte wieder her
+        assertTrue(game.undo())
+        assertEquals(card1, game.reserves[0].top)
+        assertTrue(game.reserves[0].top?.faceUp == true)
+        assertTrue(game.reserves[0].cards[game.reserves[0].cards.lastIndex - 1].faceUp == false)
+    }
+
+    @Test
+    fun testMove_FromReserve_AutoRevealDisabled_TopStaysFaceDownUntilTaken() {
+        game.newGame()
+        game.rules = GameRules(autoRevealReserveTop = false)
+        val card1 = Card(Suit.HERZ, 1, 0, true)
+        val card2 = Card(Suit.HERZ, 2, 0, false) // Face down
+
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(card2) // face-down Karte liegt unten
+        game.reserves[0].cards.add(card1) // Ass (face-up, Rang 1) liegt oben
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // Regel aus: Die neue Top-Karte bleibt verdeckt ...
+        assertTrue(game.reserves[0].top?.faceUp == false)
+        // ... ist aber weiterhin nehmbar ("blind") ...
+        assertTrue(game.isSource(game.reserves[0]))
+        assertTrue(game.canMove(game.reserves[0], game.foundations[0]))
+        // ... und wird aufgedeckt, wenn sie tatsaechlich genommen wird
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        assertEquals(card2, game.foundations[0].top)
+        assertTrue(game.foundations[0].top?.faceUp == true)
+    }
+
+    @Test
+    fun testMove_FromReserve_AutoRevealDisabled_FaceUpTopStillPlayable() {
+        game.newGame()
+        game.rules = GameRules(autoRevealReserveTop = false)
+        game.currentPlayer = 0
+        // Offene Top-Karte bleibt auch bei deaktivierter Regel ganz normal spielbar
+        game.reserves[0].cards.add(Card(Suit.KARO, 5, 0, false))
+        game.reserves[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        assertTrue(game.isSource(game.reserves[0]))
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+    }
+
+    @Test
+    fun testUndo_FromReserve_AutoRevealDisabled_RestoresFaceUp() {
+        game.newGame()
+        game.rules = GameRules(autoRevealReserveTop = false)
+        val card1 = Card(Suit.HERZ, 1, 0, true)
+        val card2 = Card(Suit.HERZ, 2, 0, false)
+
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(card2)
+        game.reserves[0].cards.add(card1)
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // Verdeckte Karte blind nehmen (wird dabei aufgedeckt)
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        assertTrue(game.foundations[0].top?.faceUp == true)
+
+        // Undo des blinden Zugs: Karte liegt wieder verdeckt auf der Reserve
+        assertTrue(game.undo())
+        assertEquals(card2, game.reserves[0].top)
+        assertTrue(game.reserves[0].top?.faceUp == false)
+
+        // Undo des ersten Zugs: Karte liegt wieder offen auf der Reserve
+        assertTrue(game.undo())
+        assertEquals(card1, game.reserves[0].top)
+        assertTrue(game.reserves[0].top?.faceUp == true)
+    }
+
+    @Test
+    fun testSerializeDeserialize_PreservesAutoRevealReserveTop() {
+        game.newGame()
+        game.rules = GameRules(autoRevealReserveTop = false)
+        val restored = Game()
+        restored.deserialize(game.serialize())
+        assertFalse(restored.rules.autoRevealReserveTop)
+        assertEquals(game.rules, restored.rules)
+        // Ohne rules-Feld (altes Format) greift der Default true
+        val json = JSONObject(game.serialize())
+        json.remove("rules")
+        val restoredOld = Game()
+        restoredOld.deserialize(json.toString())
+        assertTrue(restoredOld.rules.autoRevealReserveTop)
     }
 
     @Test
@@ -1654,6 +1756,7 @@ class GameTest {
             assertEquals("insertIndex[$i]", o.insertIndex, r.insertIndex)
             assertEquals("previousStoppClaimableFor[$i]", o.previousStoppClaimableFor, r.previousStoppClaimableFor)
             assertEquals("previousStoppHint[$i]", o.previousStoppHint, r.previousStoppHint)
+            assertEquals("takenWasFaceUp[$i]", o.takenWasFaceUp, r.takenWasFaceUp)
         }
     }
 
@@ -1668,10 +1771,35 @@ class GameTest {
             stoppRuleEnabled = false,
             movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
-            sequenceMovesEnabled = false
+            sequenceMovesEnabled = false,
+            autoRevealReserveTop = false
         )
         val restored = ParcelTestHelper.roundtrip(game)
         assertEquals(game.rules, restored.rules)
+    }
+
+    @Test
+    fun testParcelableRoundtrip_BlindReserveTake_PreservesTakenWasFaceUp() {
+        // Hausregel autoRevealReserveTop = false: Wird die verdeckte Top-Karte
+        // des 13er-Stapels genommen, muss takenWasFaceUp den Parcel-Roundtrip
+        // ueberleben (wie die uebrigen Historien-Felder).
+        // (undo() nach Parcel-Roundtrip scheitert generell am Identitaets-
+        // Vergleich der Karte – bestehende Einschraenkung, kein Regressions-
+        // test dafuer.)
+        for (pile in game.allPiles) pile.cards.clear()
+        game.rules = GameRules(autoRevealReserveTop = false)
+        game.currentPlayer = 0
+        val hidden = Card(Suit.HERZ, 1, 0, false)
+        game.reserves[0].cards.add(hidden)
+        assertTrue(game.isSource(game.reserves[0]))
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        assertTrue(hidden.faceUp)
+
+        val restored = ParcelTestHelper.roundtrip(game)
+        assertEquals(listOf(false), restored.moveHistory.map { it.takenWasFaceUp })
+        // Karte liegt aufgedeckt im Ass-Stapel (und war verdeckt, als sie
+        // genommen wurde)
+        assertTrue(restored.foundations[0].top?.faceUp == true)
     }
 
     @Test

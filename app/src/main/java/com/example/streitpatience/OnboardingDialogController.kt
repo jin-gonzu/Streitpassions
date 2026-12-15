@@ -1,20 +1,26 @@
 package com.example.streitpatience
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.widget.ScrollView
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
 
 /**
  * Onboarding-Dialog (Issue #39): beim allerersten App-Start einmalige Abfrage
- * der Hausregeln. Der Dialog zeigt alle fünf Hausregeln vorbelegt mit ihren
- * dokumentierten Standardwerten ([GameRules]).
+ * der Hausregeln – im neuen Design (Compose-Vorlage des Users, portiert auf
+ * das klassische View-System, Layout `dialog_onboarding`): runde Karte auf
+ * CardWhite, Kopf mit Terracotta-Icon-Kasten + Titel, die gemeinsamen
+ * Hausregel-Zeilen ([HouseRulesControls]) sowie Button-Row und Fußzeile.
  *
- * - „Übernehmen“: gewählte Regeln werden über [GameSettings] gespeichert und
- *   gelten als Standard für neue Partien (Startmenü-Start und Neustart).
- * - „Überspringen“: es bleibt bei den Standardregeln – [GameSettings.load]
- *   liefert ohne gespeicherte Werte genau diese Defaults.
+ * - „Standardregeln“: setzt alle Regeln im Dialog auf die dokumentierten
+ *   Standardwerte ([GameRules]-Defaults) zurück, ohne zu schließen.
+ * - „Loslegen“: die gewählten Regeln werden über [GameSettings] gespeichert
+ *   und gelten als Standard für neue Partien (Startmenü-Start und Neustart).
  *
- * In beiden Fällen wird das Prefs-Flag `onboardingDone` ([GameStateStore])
+ * Mit „Loslegen“ wird das Prefs-Flag `onboardingDone` ([GameStateStore])
  * gesetzt, damit der Dialog nie wieder erscheint. Laufende oder gespeicherte
  * Partien werden nicht berührt: Deren Regeln sind Teil des serialisierten
  * Spielzustands (Game.serialize, Issue #24), und der Dialog erscheint nur im
@@ -32,22 +38,28 @@ internal class OnboardingDialogController(
     fun showIfNeeded() {
         if (persistence.isOnboardingDone()) return
         val controls = HouseRulesControls(activity, GameRules())
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.onboarding_title)
-            .setMessage(R.string.onboarding_message)
-            .setView(ScrollView(activity).apply { addView(controls.root) })
-            .setPositiveButton(R.string.onboarding_apply) { _, _ ->
-                // Gewählte Regeln als Standard für neue Partien sichern
-                settings.save(controls.selected())
-                persistence.markOnboardingDone()
-            }
-            .setNegativeButton(R.string.onboarding_skip) { _, _ ->
-                // Überspringen behält die dokumentierten Standardregeln
-                persistence.markOnboardingDone()
-            }
-            // Nicht abbrechbar: Das Flag wird immer gesetzt, damit der
-            // Dialog nicht versehentlich immer wieder erscheint.
-            .setCancelable(false)
-            .show()
+
+        val dialog = Dialog(activity)
+        dialog.setContentView(R.layout.dialog_onboarding)
+        dialog.setCancelable(false)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<LinearLayout>(R.id.onboarding_rules).addView(controls.root)
+        dialog.findViewById<Button>(R.id.onboarding_btn_defaults).setOnClickListener {
+            // Alle Regeln auf die dokumentierten Standardwerte zurücksetzen
+            controls.apply(GameRules())
+        }
+        dialog.findViewById<Button>(R.id.onboarding_btn_start).setOnClickListener {
+            // Gewählte Regeln als Standard für neue Partien sichern
+            settings.save(controls.selected())
+            persistence.markOnboardingDone()
+            dialog.dismiss()
+        }
+        dialog.show()
+
+        // Karte fast über die volle Breite; Höhe passt sich dem Inhalt an
+        val width = (activity.resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 }

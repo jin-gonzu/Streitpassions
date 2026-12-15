@@ -2,12 +2,17 @@ package com.example.streitpatience
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
 import com.example.streitpatience.multiplayer.MultiplayerManager
 import com.example.streitpatience.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -94,10 +99,11 @@ class MainActivity : Activity() {
             }
         )
 
-        // HUD-Icons des Zonen-Layouts: Zahnrad oeffnet direkt die Einstellungen,
-        // Zurueck-Pfeil geht zum Startmenue
-        zonesGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
-        zonesGameView.onBackClick = { showStartMenu() }
+        // TopBar des Zonen-Layouts (Design-Skizze des Users): Zurueck-Pfeil
+        // oeffnet den Sicherheits-Dialog „Spiel beenden?“, das Überlauf-Menü
+        // (⋮) das Popup-Menü (Neues Spiel / Einstellungen)
+        zonesGameView.onMenuClick = { x, y -> showGameMenu(zonesGameView, x, y) }
+        zonesGameView.onBackClick = { showExitConfirmDialog() }
         // Touch-Callbacks des Zonen-Layouts: lokaler Zug, Partieende, Neustart, KI-Kick
         zonesGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
         zonesGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
@@ -108,18 +114,18 @@ class MainActivity : Activity() {
         }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
-        // HUD-Leiste des klassischen Layouts (Issue #29): Zurück-Pfeil öffnet das
-        // Startmenü, Settings-Zahnrad die Einstellungen (wie in Zones/Extra)
-        gameView.onBackClick = { showStartMenu() }
-        gameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // TopBar des klassischen Layouts (Issue #29, Design-Skizze des Users):
+        // Zurück-Pfeil öffnet den Sicherheits-Dialog, Überlauf-Menü das Popup
+        gameView.onBackClick = { showExitConfirmDialog() }
+        gameView.onMenuClick = { x, y -> showGameMenu(gameView, x, y) }
         // End-Screen (Issue #4): Punktestand-Zeilen und Menü-Rückkehr in beiden Layouts
         gameView.endScreenScores = ::endScreenScoreSummary
         gameView.onEndToMenu = { showStartMenu() }
         zonesGameView.endScreenScores = ::endScreenScoreSummary
         zonesGameView.onEndToMenu = { showStartMenu() }
         // ExtraGameView-Callbacks: HUD + Interaktionszeile (gleiche Logik wie ZonesGameView)
-        extraGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
-        extraGameView.onBackClick = { showStartMenu() }
+        extraGameView.onMenuClick = { x, y -> showGameMenu(extraGameView, x, y) }
+        extraGameView.onBackClick = { showExitConfirmDialog() }
         extraGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
         extraGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
         extraGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
@@ -130,8 +136,8 @@ class MainActivity : Activity() {
         extraGameView.endScreenScores = ::endScreenScoreSummary
         extraGameView.onEndToMenu = { showStartMenu() }
         // ExtraVerticalGameView-Callbacks: gleiche Logik wie ExtraGameView (ohne Rückgängig-Button)
-        extraVerticalGameView.onSettingsClick = { startActivity(Intent(this, SettingsActivity::class.java)) }
-        extraVerticalGameView.onBackClick = { showStartMenu() }
+        extraVerticalGameView.onMenuClick = { x, y -> showGameMenu(extraVerticalGameView, x, y) }
+        extraVerticalGameView.onBackClick = { showExitConfirmDialog() }
         extraVerticalGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
         extraVerticalGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
         extraVerticalGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
@@ -326,6 +332,143 @@ class MainActivity : Activity() {
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE
         // KI starten, falls sie den ersten Zug hat
+        gameView.kickAi()
+    }
+
+    // ========== TopBar: Exit-Dialog + Überlauf-Menü (Design-Skizze des Users) ==========
+
+    /**
+     * Sicherheits-Dialog „Spiel beenden?“ des Zurück-Pfeils in der TopBar
+     * (Design-Skizze des Users): runde CardWhite-Karte (28dp), Titel bold in
+     * Ink, Hinweis in InkSoft; „Beenden“ (Terracotta) verlässt die Partie
+     * OHNE sie zu sichern (gameStarted = false, siehe Dialog-Text),
+     * „Weiterspielen“ (outlined) schließt nur den Dialog.
+     */
+    private fun showExitConfirmDialog() {
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_exit_confirm)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setOnClickListener {
+            dialog.dismiss()
+            // Laufende Partie nicht weiter sichern (Meldung im Dialog)
+            gameStarted = false
+            showStartMenu()
+        }
+        dialog.findViewById<Button>(R.id.exit_confirm_stay).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    /**
+     * Überlauf-Menü (⋮) der TopBar an der Tipp-Position ([x], [y] in
+     * View-Koordinaten von [anchorView]): Ein „Neues Spiel“, „Hausregeln“
+     * und „Einstellungen“. Verankert über einen unsichtbaren 1x1-Anker-View
+     * am Tipp-Punkt, den das PopupMenu beim Schließen wieder entfernt.
+     *
+     * „Regeln anzeigen“ (Skizze) bewusst weggelassen: Es gibt keine
+     * Regeln-Ansicht in der App (AGENTS.md: Regeln werden später
+     * konkretiert); die Hausregeln sind über „Hausregeln“ erreichbar.
+     */
+    private fun showGameMenu(anchorView: View, x: Float, y: Float) {
+        val parent = anchorView.parent as? ViewGroup ?: return
+        val anchor = View(this)
+        parent.addView(
+            anchor,
+            FrameLayout.LayoutParams(1, 1).apply {
+                leftMargin = x.toInt()
+                topMargin = y.toInt()
+            }
+        )
+        val popup = PopupMenu(this, anchor)
+        popup.menuInflater.inflate(R.menu.game_menu, popup.menu)
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.game_menu_new_game -> startNewGameFromMenu()
+                R.id.game_menu_house_rules -> showHouseRulesDialog()
+                R.id.game_menu_settings -> startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            true
+        }
+        popup.setOnDismissListener { parent.removeView(anchor) }
+        popup.show()
+    }
+
+    /**
+     * Dialog „Hausregeln“ aus dem Überlauf-Menü (⋮): zeigt die sechs
+     * konfigurierbaren Hausregeln in den gemeinsamen Controls
+     * ([HouseRulesControls], dieselben Zeilen wie im Onboarding).
+     *
+     * - „Übernehmen“: speichert die Auswahl sofort über [GameSettings] und
+     *   wendet sie auf das laufende Spiel an – außer in einer laufenden
+     *   Bluetooth-Partie, dort ist das Regelwerk des Hosts Teil des
+     *   synchronisierten Spielzustands (gleiche Guard wie in onResume).
+     * - „Abbrechen“ (oder Zurück): verwirft alle Änderungen, es wird
+     *   nichts gespeichert.
+     */
+    private fun showHouseRulesDialog() {
+        val settings = GameSettings(this)
+        val controls = HouseRulesControls(this, settings.load())
+
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_house_rules)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<LinearLayout>(R.id.house_rules_list).addView(controls.root)
+        dialog.findViewById<Button>(R.id.house_rules_apply).setOnClickListener {
+            val rules = controls.selected()
+            settings.save(rules)
+            // Laufendes Spiel sofort auf die neuen Regeln umstellen (wie
+            // onResume nach Rückkehr aus den Einstellungen) – außer im
+            // Bluetooth-Multiplayer (Desync-Schutz, siehe onResume).
+            if (multiplayerManager.state.value !is MultiplayerManager.UiState.Playing) {
+                gameView.game.rules = rules
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+            }
+            dialog.dismiss()
+        }
+        dialog.findViewById<Button>(R.id.house_rules_cancel).setOnClickListener {
+            dialog.dismiss()
+        }
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    /**
+     * „Neues Spiel“ aus dem Überlauf-Menü: aktuelle Partie neu starten
+     * (gleiche Namen/Regeln). Im Bluetooth-Multiplayer startet der Host neu
+     * und sendet den Zustand, der Gast bittet den Host um den Neustart
+     * (bestehender Pfad, multiplayerManager.requestNewGame).
+     */
+    private fun startNewGameFromMenu() {
+        val playing = multiplayerManager.state.value as? MultiplayerManager.UiState.Playing
+        if (playing != null && playing.localPlayer == 1) {
+            multiplayerManager.requestNewGame()
+            return
+        }
+        val g = gameView.game
+        g.newGame()
+        gameStarted = true
+        gameView.invalidate()
+        zonesGameView.invalidate()
+        extraGameView.invalidate()
+        extraVerticalGameView.invalidate()
+        if (playing != null) multiplayerManager.sendNewGame(g.serialize())
         gameView.kickAi()
     }
 

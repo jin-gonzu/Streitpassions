@@ -377,13 +377,14 @@ class GameView(context: Context) : BaseGameView(context) {
                 // Touch-Start zusätzlich in der Basis merken: Der gemeinsame
                 // End-Screen-Tap (BaseGameView.handleEndScreenTap) prüft ihn.
                 touchStart.set(x, y)
-                // HUD-Buttons oben (Issue #29): Zurück-Pfeil und Settings-Zahnrad
-                // wie in ExtraBaseGameView; im End-Screen reagieren sie nicht.
+                // TopBar oben (Issue #29, TopBar-Design-Skizze): Zurück-Pfeil
+                // und Überlauf-Menü (⋮) wie in ExtraBaseGameView; im End-Screen
+                // reagieren sie nicht.
                 val gOver = game.isGameOver()
                 downOnBack = !gOver && backRect.contains(x, y)
-                downOnSettings = !gOver && !downOnBack &&
-                    inspectPile == null && inspectReserve == null && settingsRect.contains(x, y)
-                if (downOnBack || downOnSettings) {
+                downOnMenu = !gOver && !downOnBack &&
+                    inspectPile == null && inspectReserve == null && menuRect.contains(x, y)
+                if (downOnBack || downOnMenu) {
                     // Aktion folgt bei ACTION_UP
                 } else {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
@@ -437,8 +438,9 @@ class GameView(context: Context) : BaseGameView(context) {
                     twoFingerTap && undoAvailable() -> performUndo()
                     // Tap auf den Zurück-Pfeil: zum Startmenü
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
-                    // Tap auf das Settings-Zahnrad: Hausregeln öffnen
-                    downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
+                    // Tap auf das Überlauf-Menü (⋮): Popup-Menü (Neues Spiel,
+                    // Einstellungen) an der Tipp-Position öffnen
+                    downOnMenu && menuRect.contains(x, y) -> onMenuClick?.invoke(x, y)
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
                     // 13er-Stapel-Inspektion offen: beliebiger Tap schließt sie
@@ -518,14 +520,14 @@ class GameView(context: Context) : BaseGameView(context) {
                     drag.resetDrag()
                 }
                 downOnBack = false
-                downOnSettings = false
+                downOnMenu = false
                 // Übergang an die KI, wenn der Mensch seinen Zug beendet hat
                 scheduleAiIfTurn()
             }
             MotionEvent.ACTION_CANCEL -> {
                 drag.resetDrag()
                 downOnBack = false
-                downOnSettings = false
+                downOnMenu = false
                 drag.resetTwoFingerTap()
                 drag.cancelSnapBack()
                 drag.cancelDropAnimation()
@@ -533,12 +535,6 @@ class GameView(context: Context) : BaseGameView(context) {
         }
         invalidate()
         return true
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        // Startzeitpunkt für den HUD-Timer (wie ExtraBaseGameView)
-        renderer.onAttached()
     }
 
     override fun onDetachedFromWindow() {
