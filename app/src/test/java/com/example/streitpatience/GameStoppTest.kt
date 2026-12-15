@@ -560,23 +560,80 @@ class GameStoppTest {
     }
 
     @Test
-    fun testWasteRule_Disabled_WasteFoundationMoveStillMandatoryP2() {
+    fun testWasteRule_Disabled_WasteFoundationMoveNotMandatoryP2() {
         game.newGame()
         clearBoard()
         game.rules = GameRules(wasteCardsPlayable = false)
-        // Hausregel AUS: Waste bleibt als normale Zug-Quelle gesperrt, aber
-        // der P2-Pflichtzug wird direkt nach der Foundation-Regel geprüft.
+        // Hausregel AUS (Issue #44): Der Waste ist keine gültige Quelle – weder
+        // für Züge noch für die Stopp-Pflichtzug-Prüfung. Eine Waste-Top-Karte,
+        // die auf einen Ass-Stapel passen würde, begründet keinen Stopp-Anspruch.
         val p = game.currentPlayer
         game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
         game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
         assertFalse("Ohne Flag bleibt der Waste als Quelle gesperrt",
             game.canMove(game.wastes[p], game.foundations[0]))
-        assertTrue("Trotzdem gilt P2: Ass vom Waste passt auf den leeren Ass-Stapel",
+        assertFalse("Ohne Flag ist die Waste-Karte auch kein Pflichtzug (P2)",
             game.hasFoundationMove(p))
 
         assertTrue(game.move(game.hands[p], game.wastes[p]))
 
-        assertEquals("P2 vom Waste ist auch ohne Flag Stopp-Grund", p, game.stoppClaimableFor)
+        assertNull("P2 vom Waste ist ohne Flag kein Stopp-Grund", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    @Test
+    fun testWasteRule_Disabled_TapHandFlipWaste_NoClaim() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = false)
+        // Issue #44: tapHand() bei leerer Hand und belegter Ablage wendet die
+        // Ablage – dabei darf die Waste-Top-Karte keinen Stopp-Anspruch erzeugen.
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tapHand(game.hands[p])
+        assertNull("Wenden der Ablage erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertEquals("Spieler bleibt am Zug", p, game.currentPlayer)
+    }
+
+    @Test
+    fun testWasteRule_Disabled_TapHandPassWithEmptyHandAndWaste_NoClaim() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = false)
+        // Issue #44: tapHand()-Passen (Hand und Ablage leer) prüft
+        // findFoundationMove(currentPlayer) – ohne weitere offene Karten darf
+        // daraus kein Stopp-Anspruch entstehen.
+        val p = game.currentPlayer
+        game.tapHand(game.hands[p])
+        assertNull(game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertEquals(1 - p, game.currentPlayer)
+    }
+
+    @Test
+    fun testWasteRule_Enabled_WasteFoundationCardStillMandatoryP2() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(wasteCardsPlayable = true)
+        // Hausregel AN: Verhalten unverändert – Waste-Top-Karte auf Ass-Stapel
+        // ist Pflichtzug P2 und Stopp-Grund.
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue("Mit Flag ist der Waste eine gültige Quelle",
+            game.canMove(game.wastes[p], game.foundations[0]))
+        assertTrue("Mit Flag gilt P2: Ass vom Waste passt auf den leeren Ass-Stapel",
+            game.hasFoundationMove(p))
+
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+
+        assertEquals("P2 vom Waste ist mit Flag Stopp-Grund", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals("Stopp-Dialog nennt die Waste-Karte als übersehenen Pflichtzug",
+            PileType.WASTE, info.missedFrom?.type)
     }
 
     @Test

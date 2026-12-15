@@ -365,6 +365,8 @@ class MainActivity : Activity() {
         // Karte fast über die volle Breite (wie Onboarding-Dialog)
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
+        DialogScrollFix.apply(dialog)
     }
 
     /**
@@ -447,6 +449,8 @@ class MainActivity : Activity() {
         // Karte fast über die volle Breite (wie Onboarding-Dialog)
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Regelliste im ScrollView deckeln, Buttons sichtbar halten
+        DialogScrollFix.apply(dialog, R.id.house_rules_scroll)
     }
 
     /**

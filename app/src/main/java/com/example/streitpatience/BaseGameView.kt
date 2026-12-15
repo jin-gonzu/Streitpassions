@@ -399,7 +399,9 @@ abstract class BaseGameView(context: Context) : View(context) {
      * - Titel mit Besitzer und Gesamtanzahl der Karten,
      * - alle aufgedeckten Karten, oberste zuerst, mit vollständiger Identität
      *   (öffentlich, da offen auf dem Tisch) – aufgedeckte Gegner-Karten
-     *   zusätzlich klar als „Gegner“ gekennzeichnet,
+     *   zusätzlich klar als „Gegner“ gekennzeichnet; verdeckte Karten als
+     *   Kartenrücken, damit die Ansicht alle tatsächlich auf dem Stapel
+     *   liegenden Karten zeigt (Issue #42),
      * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
      *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
      *   zulässige Information – im Bluetooth-Multiplayer könnte der Gegner
@@ -443,11 +445,15 @@ abstract class BaseGameView(context: Context) : View(context) {
             h * 0.08f, 14f * u, Color.WHITE
         )
 
-        // Aufgedeckte Karten, oberste zuerst (Akzeptanzkriterium)
-        val cards = inspection.faceUpCards
-        if (cards.isNotEmpty()) {
-            val cols = min(4, cards.size)
-            val rows = ceil(cards.size / cols.toFloat()).toInt()
+        // Tatsächlich auf dem Stapel liegende Karten (Issue #42: nie leer,
+        // solange Karten darauf liegen): aufgedeckte Karten zuerst – oberste
+        // zuerst, mit vollständiger Identität –, verdeckte als Kartenrücken
+        // (nie mit Identität, Regelfrage-Entscheidung siehe ReserveInspection).
+        val faceUp = inspection.faceUpCards
+        val total = inspection.totalCount
+        if (total > 0) {
+            val cols = min(4, total)
+            val rows = ceil(total / cols.toFloat()).toInt()
             // Platz für die „Gegner“-Kennzeichnung unter aufgedeckten
             // Gegner-Karten, falls vorhanden
             val labelH = if (inspection.opponentFaceUpCount > 0) 0.24f else 0.08f
@@ -462,21 +468,27 @@ abstract class BaseGameView(context: Context) : View(context) {
             val totalH = (rows - 1) * rowStep + ch
             val left = (w - totalW) / 2f
             val top = gridTop + (gridH - totalH) / 2f
-            cards.forEachIndexed { i, card ->
+            for (i in 0 until total) {
                 val col = i % cols
                 val row = i / cols
                 val rect = RectF(
                     left + col * (cw + gap), top + row * rowStep,
                     left + col * (cw + gap) + cw, top + row * rowStep + ch
                 )
-                drawCardFace(canvas, card, rect, highlighted = i == 0, u)
-                // Aufgedeckte Gegner-Karten klar kennzeichnen
-                if (card.owner != inspection.owner) {
-                    paint.style = Paint.Style.FILL
-                    paint.textAlign = Paint.Align.CENTER
-                    paint.textSize = 10f * u
-                    paint.color = accentOrange
-                    canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
+                val card = faceUp.getOrNull(i)
+                if (card != null) {
+                    drawCardFace(canvas, card, rect, highlighted = i == 0, u)
+                    // Aufgedeckte Gegner-Karten klar kennzeichnen
+                    if (card.owner != inspection.owner) {
+                        paint.style = Paint.Style.FILL
+                        paint.textAlign = Paint.Align.CENTER
+                        paint.textSize = 10f * u
+                        paint.color = accentOrange
+                        canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
+                    }
+                } else {
+                    // Verdeckte Karte: nur als Rücken, nie mit Identität
+                    drawCardBack(canvas, rect, highlighted = false, u)
                 }
             }
         }
@@ -583,10 +595,17 @@ abstract class BaseGameView(context: Context) : View(context) {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null && !moved && from.type == PileType.RESERVE) {
-                            // Issue #41: Tap ohne Drag-Bewegung auf den eigenen
-                            // 13er-Stapel (er ist nur am Zug als Quelle greifbar)
-                            // öffnet die Inspektions-Ansicht statt einen Drag
-                            // ergebnislos abzubrechen.
+                            // Issue #42: Tap ohne Drag-Bewegung auf einen 13er-Stapel
+                            // dreht die oberste Karte manuell um (freie Aktion ohne
+                            // Zugwechsel; der Stapel war als Quelle greifbar, also
+                            // sind Eingaben erlaubt) ...
+                            if (g.tapReserve(from)) {
+                                onLocalAction?.invoke()
+                                onAfterAction?.invoke()
+                            }
+                            // ... und öffnet zugleich die Inspektions-Ansicht
+                            // (Issue #41) mit den tatsächlich auf dem Stapel
+                            // liegenden Karten.
                             inspectReserve = from
                         } else if (g != null && from != null) {
                             // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
@@ -627,11 +646,19 @@ abstract class BaseGameView(context: Context) : View(context) {
                             // Issue #41: Tap auf einen 13er-Stapel (Reserve)
                             // öffnet die Inspektions-Ansicht – rein lesend, deshalb
                             // unabhängig davon, wer am Zug ist, und für beide
-                            // Spieler-Slots.
+                            // Spieler-Slots. Issue #42: Zugleich wird die oberste
+                            // Karte manuell umgedreht, soweit Eingaben erlaubt sind
+                            // (beide Spieler-Slots identisch).
                             g.reserves.firstOrNull { p ->
                                 val r = baseRectOf(p)
                                 r != null && r.contains(x, y) && r.contains(touchStart.x, touchStart.y)
-                            }?.let { inspectReserve = it }
+                            }?.let { pile ->
+                                if (inputAllowed() && g.tapReserve(pile)) {
+                                    onLocalAction?.invoke()
+                                    onAfterAction?.invoke()
+                                }
+                                inspectReserve = pile
+                            }
                         }
                     }
                 }

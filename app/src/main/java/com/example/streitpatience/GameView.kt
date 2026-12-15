@@ -456,8 +456,11 @@ class GameView(context: Context) : BaseGameView(context) {
                         if (!drag.moved && from.type == PileType.TABLEAU && from.cards.size >= 2) {
                             inspectPile = from
                         } else if (!drag.moved && from.type == PileType.RESERVE) {
-                            // Tap ohne Drag-Bewegung auf den eigenen 13er-Stapel:
-                            // Inspektions-Ansicht öffnen (Issue #41)
+                            // Issue #42: Tap ohne Drag-Bewegung auf den eigenen
+                            // 13er-Stapel dreht die oberste Karte manuell um
+                            // (freie Aktion ohne Zugwechsel) ...
+                            if (game.tapReserve(from)) onLocalAction?.invoke()
+                            // ... und öffnet zugleich die Inspektions-Ansicht (Issue #41)
                             inspectReserve = from
                         } else {
                             // Ziel = erster Stapel, über dem mind. DROP_OVERLAP_FRACTION
@@ -487,7 +490,15 @@ class GameView(context: Context) : BaseGameView(context) {
                             game.reserves.firstOrNull {
                                 topRect(it).contains(x, y) &&
                                     topRect(it).contains(drag.touchStart.x, drag.touchStart.y)
-                            }?.let { inspectReserve = it }
+                            }?.let { pile ->
+                                // Issue #42: Einzelklick dreht die oberste Karte um
+                                // (beide Spieler-Slots identisch), soweit Eingaben
+                                // erlaubt sind; die Ansicht öffnet sich immer (lesend).
+                                if (inputAllowed() && game.tapReserve(pile)) {
+                                    onLocalAction?.invoke()
+                                }
+                                inspectReserve = pile
+                            }
                         }
                         if (!isAiTurn()) {
                             val hand = game.hands[game.currentPlayer]

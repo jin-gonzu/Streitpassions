@@ -465,6 +465,40 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         }
     }
 
+    /**
+     * Antippen eines 13er-Stapels (Issue #42): Oberste Karte manuell umdrehen
+     * ([Card.faceUp] toggeln) – für beide Spieler-Slots identisch. Das
+     * Umdrehen ist wie tapHand() eine freie Aktion ohne Zugwechsel
+     * (Issue #3); der Historien-Eintrag ([MoveKind.REVEAL_RESERVE]) macht
+     * undo() die Umkehrung rückgängig. Außer dem faceUp der obersten Karte
+     * ändert sich nichts am Spielzustand.
+     * @return true, wenn die Karte umgedreht wurde
+     */
+    fun tapReserve(pile: Pile): Boolean {
+        if (winner != null || pile.type != PileType.RESERVE) return false
+        val top = pile.top ?: return false
+        if (BuildConfig.DEBUG) {
+            GameLog.add("Spieler $currentPlayer tapReserve: ${GameLog.pile(pile)} " +
+                "Top=${GameLog.card(top)} faceUp=${top.faceUp}")
+        }
+        val wasFaceUp = top.faceUp
+        moveHistory.add(MoveHistory(
+            from = pile,
+            to = pile,
+            card = top,
+            previousFromSize = pile.cards.size,
+            previousToSize = pile.cards.size,
+            fromWasFaceUp = wasFaceUp,
+            previousCurrentPlayer = currentPlayer,
+            wasEndsTurn = false,
+            kind = MoveKind.REVEAL_RESERVE,
+            previousStoppClaimableFor = stoppClaimableFor,
+            previousStoppHint = stoppHint
+        ))
+        top.faceUp = !wasFaceUp
+        return true
+    }
+
     internal fun checkWinner() {
         val p = currentPlayer
         if (hands[p].top == null && wastes[p].top == null && reserves[p].top == null) {
@@ -676,12 +710,11 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * P2 ist nur Pflicht, wenn kein Tableau-Pflichtzug (P1) möglich ist –
      * von welchem eigenen Stapel die Karte dabei kommt, ist egal.
      *
-     * Waste-Handhabung der Hausregel wasteCardsPlayable: Mit aktivem Flag ist
-     * der eigene Waste in isSource() eine gültige Quelle und wird wie die
-     * übrigen Stapel über canMove() geprüft. Mit deaktiviertem Flag bleibt der
-     * Waste als normale Zug-Quelle gesperrt – die Pflichtzug-Prüfung erfolgt
-     * hier direkt nach der Foundation-Regel (Ass auf leeren Stapel, sonst
-     * gleiche Farbe und Rang genau eins höher).
+     * Die Quelle wird wie überall über isSource() geprüft (Issue #44): Ist
+     * die Hausregel wasteCardsPlayable deaktiviert, ist der eigene Waste keine
+     * gültige Quelle – auch nicht für die Stopp-Pflichtzug-Prüfung. Eine
+     * oberste Waste-Karte, die auf einen Ass-Stapel passen würde, begründet dann
+     * keinen Stopp-Anspruch.
      */
     private fun findOwnPileFoundationMove(player: Int): Triple<Pile, Card, Pile>? {
         val originalPlayer = currentPlayer
@@ -689,24 +722,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             currentPlayer = player
             for (from in listOf(reserves[player], wastes[player], hands[player])) {
                 val card = from.top ?: continue
-                if (card.owner != player) continue
-                if (from.type == PileType.WASTE && !rules.wasteCardsPlayable) {
-                    // Hausregel aus: Waste ist in isSource() keine gültige
-                    // Quelle – Foundation-Regel direkt prüfen.
-                    if (!card.faceUp || winner != null) continue
-                    for (to in foundations) {
-                        val target = to.top
-                        val fits = if (target == null) {
-                            card.rank == 1
-                        } else {
-                            card.suit == target.suit && card.rank == target.rank + 1
-                        }
-                        if (fits) return Triple(from, card, to)
-                    }
-                } else if (isSource(from)) {
-                    for (to in foundations) {
-                        if (canMove(from, to)) return Triple(from, card, to)
-                    }
+                if (card.owner != player || !isSource(from)) continue
+                for (to in foundations) {
+                    if (canMove(from, to)) return Triple(from, card, to)
                 }
             }
             null

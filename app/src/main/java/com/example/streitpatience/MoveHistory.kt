@@ -6,10 +6,11 @@ import android.os.Parcel
  * Art eines Historien-Eintrags (Issue #14): Neben normalen Kartenbewegungen
  * ([MOVE]) werden auch tapHand-Aktionen in der Zug-Historie vermerkt, damit
  * undo() sie konsistent zurücknehmen kann: Aufdecken einer Handkarte
- * ([REVEAL_HAND]), Wenden der Ablage zurück auf die Hand ([WASTE_TO_HAND])
- * und Passen bei leerer Hand und leerer Ablage ([PASS]).
+ * ([REVEAL_HAND]), Wenden der Ablage zurück auf die Hand ([WASTE_TO_HAND]),
+ * Passen bei leerer Hand und leerer Ablage ([PASS]) und das manuelle Umdrehen
+ * der obersten 13er-Stapel-Karte ([REVEAL_RESERVE], Issue #42).
  */
-enum class MoveKind { MOVE, REVEAL_HAND, WASTE_TO_HAND, PASS }
+enum class MoveKind { MOVE, REVEAL_HAND, WASTE_TO_HAND, PASS, REVEAL_RESERVE }
 
 /**
  * Letzter ausgeführter Kartenzug für die Gegnerzug-Hervorhebung (TODO
@@ -77,6 +78,8 @@ internal fun Game.undoLastMove(): Boolean {
         MoveKind.PASS -> true
         MoveKind.REVEAL_HAND ->
             lastMove.to.cards.lastOrNull() === lastMove.card
+        MoveKind.REVEAL_RESERVE ->
+            lastMove.to.cards.lastOrNull() === lastMove.card
         MoveKind.WASTE_TO_HAND ->
             // Die gewendeten Karten liegen unverändert unten auf der Hand;
             // die alte Waste-Top-Karte ist die erste davon (die Hand wird
@@ -118,6 +121,12 @@ internal fun Game.undoLastMove(): Boolean {
         MoveKind.PASS -> return true
         MoveKind.REVEAL_HAND -> {
             // Aufgedeckte Handkarte wieder zudecken
+            lastMove.card?.faceUp = lastMove.fromWasFaceUp ?: false
+            return true
+        }
+        MoveKind.REVEAL_RESERVE -> {
+            // Manuell umgedrehte 13er-Karte wieder in den Zustand vor dem
+            // Umdrehen zurücksetzen (Issue #42)
             lastMove.card?.faceUp = lastMove.fromWasFaceUp ?: false
             return true
         }

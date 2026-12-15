@@ -61,5 +61,7 @@ internal class OnboardingDialogController(
         // Karte fast über die volle Breite; Höhe passt sich dem Inhalt an
         val width = (activity.resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Regelliste im ScrollView deckeln, Buttons sichtbar halten
+        DialogScrollFix.apply(dialog, R.id.onboarding_scroll)
     }
 }
