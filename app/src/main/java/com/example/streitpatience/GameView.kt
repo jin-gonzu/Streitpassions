@@ -456,12 +456,15 @@ class GameView(context: Context) : BaseGameView(context) {
                         if (!drag.moved && from.type == PileType.TABLEAU && from.cards.size >= 2) {
                             inspectPile = from
                         } else if (!drag.moved && from.type == PileType.RESERVE) {
-                            // Issue #42: Tap ohne Drag-Bewegung auf den eigenen
-                            // 13er-Stapel dreht die oberste Karte manuell um
-                            // (freie Aktion ohne Zugwechsel) ...
-                            if (game.tapReserve(from)) onLocalAction?.invoke()
-                            // ... und öffnet zugleich die Inspektions-Ansicht (Issue #41)
-                            inspectReserve = from
+                            // Issue #42: Tap ohne Drag-Bewegung auf den 13er-Stapel.
+                            // Verdeckte oberste Karte: manuell umdrehen (freie Aktion
+                            // ohne Zugwechsel). Offene oberste Karte: Inspektions-Ansicht.
+                            val top = from.top
+                            if (top != null && !top.faceUp) {
+                                if (game.tapReserve(from)) onLocalAction?.invoke()
+                            } else {
+                                inspectReserve = from
+                            }
                         } else {
                             // Ziel = erster Stapel, über dem mind. DROP_OVERLAP_FRACTION
                             // der gezogenen Karte liegt und der den Zug annimmt
@@ -491,13 +494,18 @@ class GameView(context: Context) : BaseGameView(context) {
                                 topRect(it).contains(x, y) &&
                                     topRect(it).contains(drag.touchStart.x, drag.touchStart.y)
                             }?.let { pile ->
-                                // Issue #42: Einzelklick dreht die oberste Karte um
-                                // (beide Spieler-Slots identisch), soweit Eingaben
-                                // erlaubt sind; die Ansicht öffnet sich immer (lesend).
-                                if (inputAllowed() && game.tapReserve(pile)) {
-                                    onLocalAction?.invoke()
+                                // Issue #42: Einzelklick auf 13er-Stapel. Verdeckte
+                                // oberste Karte: umdrehen (soweit Eingaben erlaubt,
+                                // beide Spieler-Slots identisch). Offene oberste
+                                // Karte: Inspektions-Ansicht öffnen (rein lesend).
+                                val top = pile.top
+                                if (top != null && !top.faceUp && inputAllowed()) {
+                                    if (game.tapReserve(pile)) {
+                                        onLocalAction?.invoke()
+                                    }
+                                } else {
+                                    inspectReserve = pile
                                 }
-                                inspectReserve = pile
                             }
                         }
                         if (!isAiTurn()) {

@@ -401,7 +401,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      *   (öffentlich, da offen auf dem Tisch) – aufgedeckte Gegner-Karten
      *   zusätzlich klar als „Gegner“ gekennzeichnet; verdeckte Karten als
      *   Kartenrücken, damit die Ansicht alle tatsächlich auf dem Stapel
-     *   liegenden Karten zeigt (Issue #42),
+     *   liegenden Karten zeigt,
      * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
      *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
      *   zulässige Information – im Bluetooth-Multiplayer könnte der Gegner
@@ -445,10 +445,10 @@ abstract class BaseGameView(context: Context) : View(context) {
             h * 0.08f, 14f * u, Color.WHITE
         )
 
-        // Tatsächlich auf dem Stapel liegende Karten (Issue #42: nie leer,
-        // solange Karten darauf liegen): aufgedeckte Karten zuerst – oberste
-        // zuerst, mit vollständiger Identität –, verdeckte als Kartenrücken
-        // (nie mit Identität, Regelfrage-Entscheidung siehe ReserveInspection).
+        // Tatsächlich auf dem Stapel liegende Karten: aufgedeckte Karten
+        // zuerst – oberste zuerst, mit vollständiger Identität –, verdeckte
+        // als Kartenrücken (nie mit Identität, Regelfrage-Entscheidung siehe
+        // ReserveInspection).
         val faceUp = inspection.faceUpCards
         val total = inspection.totalCount
         if (total > 0) {
@@ -595,18 +595,20 @@ abstract class BaseGameView(context: Context) : View(context) {
                         val g = game
                         val from = dragFrom
                         if (g != null && from != null && !moved && from.type == PileType.RESERVE) {
-                            // Issue #42: Tap ohne Drag-Bewegung auf einen 13er-Stapel
-                            // dreht die oberste Karte manuell um (freie Aktion ohne
-                            // Zugwechsel; der Stapel war als Quelle greifbar, also
-                            // sind Eingaben erlaubt) ...
-                            if (g.tapReserve(from)) {
-                                onLocalAction?.invoke()
-                                onAfterAction?.invoke()
+                            // Issue #42: Tap ohne Drag-Bewegung auf einen 13er-Stapel.
+                            // Verdeckte oberste Karte: manuell umdrehen (freie
+                            // Aktion ohne Zugwechsel; der Stapel war als Quelle
+                            // greifbar, also sind Eingaben erlaubt). Offene
+                            // oberste Karte: Inspektions-Ansicht öffnen.
+                            val top = from.top
+                            if (top != null && !top.faceUp) {
+                                if (g.tapReserve(from)) {
+                                    onLocalAction?.invoke()
+                                    onAfterAction?.invoke()
+                                }
+                            } else {
+                                inspectReserve = from
                             }
-                            // ... und öffnet zugleich die Inspektions-Ansicht
-                            // (Issue #41) mit den tatsächlich auf dem Stapel
-                            // liegenden Karten.
-                            inspectReserve = from
                         } else if (g != null && from != null) {
                             // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
                             val cx = dragPos.x + dragW / 2f
@@ -643,21 +645,25 @@ abstract class BaseGameView(context: Context) : View(context) {
                                     }
                                 }
                             }
-                            // Issue #41: Tap auf einen 13er-Stapel (Reserve)
-                            // öffnet die Inspektions-Ansicht – rein lesend, deshalb
-                            // unabhängig davon, wer am Zug ist, und für beide
-                            // Spieler-Slots. Issue #42: Zugleich wird die oberste
-                            // Karte manuell umgedreht, soweit Eingaben erlaubt sind
-                            // (beide Spieler-Slots identisch).
+                            // Issue #41/#42: Tap auf einen 13er-Stapel (Reserve):
+                            // Ist die oberste Karte verdeckt, dreht der Tap sie
+                            // manuell um (freie Aktion, beide Spieler-Slots
+                            // identisch, nur wenn Eingaben erlaubt). Ist sie
+                            // offen, öffnet sich die Inspektions-Ansicht (rein
+                            // lesend, unabhängig vom Zug).
                             g.reserves.firstOrNull { p ->
                                 val r = baseRectOf(p)
                                 r != null && r.contains(x, y) && r.contains(touchStart.x, touchStart.y)
                             }?.let { pile ->
-                                if (inputAllowed() && g.tapReserve(pile)) {
-                                    onLocalAction?.invoke()
-                                    onAfterAction?.invoke()
+                                val top = pile.top
+                                if (top != null && !top.faceUp && inputAllowed()) {
+                                    if (g.tapReserve(pile)) {
+                                        onLocalAction?.invoke()
+                                        onAfterAction?.invoke()
+                                    }
+                                } else {
+                                    inspectReserve = pile
                                 }
-                                inspectReserve = pile
                             }
                         }
                     }

@@ -9,11 +9,14 @@ import org.junit.Test
 
 /**
  * Tests zum manuellen Umdrehen der obersten 13er-Stapel-Karte (Issue #42):
- * Einzelklick auf einen 13er-Stapel dreht die oberste Karte um – eine freie
- * Aktion ohne Zugwechsel (Issue #3), für beide Spieler-Slots identisch, und
- * undo() stellt den Zustand vor dem Umdrehen wieder her. Außerdem: Die
- * Inspektions-Ansicht (Issue #41) liefert für einen echten Stapel die
- * tatsächlich liegenden Karten (nie leer bei belegtem Stapel).
+ * `tapReserve()` toggelt `faceUp` der obersten Karte – eine freie Aktion ohne
+ * Zugwechsel (Issue #3), für beide Spieler-Slots identisch, und undo() stellt
+ * den Zustand vor dem Umdrehen wieder her. In den Views (BaseGameView/GameView)
+ * löst ein Tap auf einen 13er-Stapel genau dann `tapReserve()` aus, wenn die
+ * oberste Karte verdeckt ist; bei offener Karte öffnet sich stattdessen die
+ * Inspektions-Ansicht (Issue #41). Außerdem: Die Inspektions-Ansicht liefert
+ * für einen echten Stapel die tatsächlich liegenden Karten (nie leer bei
+ * belegtem Stapel).
  */
 class ReserveFlipTest {
     private lateinit var game: Game
