@@ -345,9 +345,13 @@ class AiPlayerTest {
         val mediumMoves = (0L until 60L).map { seed ->
             AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
         }.toSet()
+        // Seit Issue #40 kommt für MEDIUM der Ausgrab-Ketten-Kandidat hinzu
+        // (♠3 als Vorbereitung auf die ♥4, Kettenwert 35 + 100 * 0.25 = 60,
+        // weil die Simulation danach den eigenen ♠2→Ass-Stapel-Zug findet):
+        // Alle drei Kandidaten müssen über den Zufallszweig wählbar bleiben.
         assertEquals(
-            "MEDIUM muss weiterhin beide Kandidaten wählen können",
-            2, mediumMoves.size
+            "MEDIUM muss weiterhin alle Kandidaten wählen können",
+            3, mediumMoves.size
         )
         // Der geschenkte Streit (Tableau → gegnerischer Dreizehner) muss
         // dabei tatsächlich vorkommen.
@@ -768,6 +772,10 @@ class AiPlayerTest {
         // und ist damit für MEDIUM nur noch über den Zufallszweig erreichbar.
         // MEDIUM muss den ruhigen Zug deshalb deutlich häufiger wählen als
         // EASY, das rein zufällig unter den Kandidaten wählt (~50 %).
+        // Issue #40: Seit der Ausgrab-Kette hat MEDIUM in dieser Stellung
+        // einen dritten Kandidaten (Vorbereitungs-Zug ♠3→♥4, Kettenwert 60)
+        // – der ruhige Zug bleibt bester Zug, wird im Zufallszweig aber nur
+        // noch mit 1/3 statt 1/2 gezogen: Erwartung ~2/3 statt ~3/4.
         giftScenario()
         var mediumQuiet = 0
         var easyQuiet = 0
@@ -779,7 +787,7 @@ class AiPlayerTest {
         }
         assertTrue(
             "MEDIUM muss den ruhigen Zug deutlich bevorzugen ($mediumQuiet/200)",
-            mediumQuiet >= 130
+            mediumQuiet >= 120
         )
         assertTrue(
             "EASY bleibt beim reinen Zufalls-Wählen (~$easyQuiet/200)",
@@ -880,5 +888,127 @@ class AiPlayerTest {
         game.wastes[1].cards.add(card(Suit.KARO, 2))
         val action = ai.chooseAction(game)
         assertTrue("Ohne Hausregel bleibt nur die Ablage wenden", action is AiAction.TapHand)
+    }
+
+    // ========== Issue #40: Ausgrab-Kette, eingegrabene Ass-Stapel-Karte freilegen ==========
+
+    /**
+     * Stellung aus Issue #40: Die 7♦ ist unter 6♠ und 5♥ eingegraben, der
+     * Ass-Stapel (offene 6♦) braucht sie. Die 5♥ passt auf die 6♣ von
+     * Stapel B – aber nur als Vorbereitungs-Zug, der bislang 0 Punkte
+     * bekommt und damit nie gespielt wird. Korrekte Zugfolge im selben
+     * Zug: 5♥ auf die 6♣ (Vorbereitung), 6♠ als Streit auf den Gegner-13er
+     * (5♠, Pik auf Pik, Rang ±1) und 7♦ auf den Ass-Stapel; Stapel A endet
+     * als neue Freistelle.
+     */
+    private fun buriedFoundationCardScenario() {
+        // Stapel A (unten → oben): 7♦, 6♠, 5♥ – die 7♦ ist eingegraben
+        game.tableau[0].cards.add(card(Suit.KARO, 7, 0))
+        game.tableau[0].cards.add(card(Suit.PIK, 6, 0))
+        game.tableau[0].cards.add(card(Suit.HERZ, 5, 0))
+        // Stapel B (unten → oben): 8♠, 7♥, 6♣ – Landestelle für die 5♥
+        game.tableau[1].cards.add(card(Suit.PIK, 8, 0))
+        game.tableau[1].cards.add(card(Suit.HERZ, 7, 0))
+        game.tableau[1].cards.add(card(Suit.KREUZ, 6, 0))
+        // Ass-Stapel braucht die 7♦ (6♦ offen)
+        game.foundations[0].cards.add(card(Suit.KARO, 6, 0))
+        // Gegner-13er: 5♠ offen – Streit-Ziel für die 6♠ (Pik auf Pik, ±1)
+        game.reserves[0].cards.add(card(Suit.PIK, 5, 0))
+        // Übrige Tableau-Felder blockieren, KI-Hand bleibt leer
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        keepAlive()
+    }
+
+    @Test
+    fun testTakeTurn_DigsOutBuriedFoundationCard() {
+        buriedFoundationCardScenario()
+        // Eigene 7♠ auf dem 13er: hält die KI im Spiel (checkWinner() wertet
+        // leere Hand/Ablage/13er als Sieg) und wird nach der Kette selbst
+        // als Folge-Streit auf die freigelegte 6♠ nachgelegt.
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        ai.takeTurn(game)
+        assertTrue("7♦ muss am Ende auf einem Ass-Stapel liegen",
+            game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertTrue("Stapel A muss leer sein (Freistelle)", game.tableau[0].cards.isEmpty())
+        assertTrue("6♠ muss als Streit auf dem Gegner-13er liegen",
+            game.reserves[0].cards.any { it.suit == Suit.PIK && it.rank == 6 })
+        assertEquals("7♠ muss als Folge-Streit oben auf dem Gegner-13er liegen",
+            Suit.PIK, game.reserves[0].top?.suit)
+        assertEquals(7, game.reserves[0].top?.rank)
+        // Abweichung vom Issue-Snippet (dort currentPlayer == 0): In dieser
+        // Stellung spielt die KI im selben Zug alle Restkarten ab (zuletzt
+        // die 7♠ als Streit) – der Zug endet regulär mit KI-Sieg statt mit
+        // Zugwechsel, takeTurn() bricht sauber ab. Ein currentPlayer-Wechsel
+        // auf 0 wäre hier unerreichbar: Die KI müsste Restkarten halten, und
+        // jede gehaltene Karte ginge auf die leere Freistelle (Score 69/70).
+        assertEquals("Zug muss regulär beendet werden (KI-Sieg, alle Restkarten gespielt)",
+            1, game.winner)
+    }
+
+    @Test
+    fun testTakeTurn_NoDigWithoutFollowUpTarget() {
+        // Gegenprobe „kein Folgeziel“: Liegt auf dem Gegner-13er statt der
+        // 5♠ die 9♥ (keine Streit-Passung zur freigelegten 6♠), bleibt der
+        // Kettenwert 0 und der Vorbereitungs-Zug verboten – die KI gibt den
+        // Zug ab, die 7♦ bleibt vergraben.
+        buriedFoundationCardScenario()
+        game.reserves[0].cards.clear()
+        game.reserves[0].cards.add(card(Suit.HERZ, 9, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        ai.takeTurn(game)
+        assertEquals("5♥ muss liegen bleiben (kein Graben ohne Auszahlung)",
+            3, game.tableau[0].cards.size)
+        assertFalse("7♦ muss vergraben bleiben",
+            game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertEquals("Zug muss abgegeben werden", 0, game.currentPlayer)
+        assertEquals("Am Gegner-13er darf nichts geändert worden sein",
+            Suit.HERZ, game.reserves[0].top?.suit)
+        assertEquals(9, game.reserves[0].top?.rank)
+    }
+
+    @Test
+    fun testChooseAction_PlaysUnburiedCardDirectlyWithoutDetour() {
+        // Gegenprobe „kein Umweg nötig“: Ist die 7♦ bereits oberste Karte
+        // von Stapel A, wird sie wie bisher direkt gespielt (100 Punkte) –
+        // die Kette erfindet keine Vorbereitungs-Züge, wenn der Ass-Stapel-
+        // Zug sofort möglich ist.
+        buriedFoundationCardScenario()
+        game.tableau[0].cards.clear()
+        game.tableau[0].cards.add(card(Suit.KARO, 7, 0))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame("7♦ muss direkt vom Stapel A gespielt werden", game.tableau[0], action.from)
+        assertSame("Ziel muss der Ass-Stapel mit der 6♦ sein", game.foundations[0], action.to)
+    }
+
+    @Test
+    fun testTakeTurn_EasyDoesNotDigOutBuriedCard() {
+        // Gegenprobe „EASY ohne Kette“ (Stufen-Modell): EASY bewertet gar
+        // keine Kette – der Vorbereitungs-Zug bleibt außerhalb der Kandidaten,
+        // die KI gibt den Zug ab und verhält sich unverändert.
+        buriedFoundationCardScenario()
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        AiPlayer(1, AiDifficulty.EASY, 123L).takeTurn(game)
+        assertEquals("EASY darf die 5♥ nicht als Vorbereitung ablegen",
+            3, game.tableau[0].cards.size)
+        assertFalse("7♦ muss vergraben bleiben",
+            game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertEquals("Zug muss abgegeben werden", 0, game.currentPlayer)
+    }
+
+    @Test
+    fun testTakeTurn_MediumDigsOutBuriedFoundationCard() {
+        // Stufen-Modell: MEDIUM bewertet die Kette nur abgeschwächt (Faktor
+        // halbiert), der Vorbereitungs-Zug bleibt aber über der Mindest-
+        // punktzahl – die Kette wird auch auf MEDIUM gespielt.
+        buriedFoundationCardScenario()
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
+        assertTrue("MEDIUM muss die 7♦ ebenfalls freilegen",
+            game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertTrue("Stapel A muss leer sein (Freistelle)", game.tableau[0].cards.isEmpty())
     }
 }

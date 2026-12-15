@@ -150,6 +150,9 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
         // Gezogene Karte(n) als Geist oben aufzeichnen (Computer-Zone kopfüber)
         drawDraggedCards(canvas, u, v) { isTopZonePile(it) }
 
+        // 13er-Stapel-Inspektion (Issue #41): über allem außer dem End-Screen
+        drawReserveInspectOverlay(canvas)
+
         // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem.
         // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab – die teure
         // Live-Prüfung isBlocked() ist redundant: Eine Blockade entsteht nur durch

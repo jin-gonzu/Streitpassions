@@ -595,4 +595,89 @@ class GameStoppTest {
         assertTrue(game.claimStopp(1 - p))
         assertEquals("Stopp-Rufer ist direkt am Zug", 1 - p, game.currentPlayer)
     }
+
+    // ========== Issue #38: KI klopft nicht immer trotz möglichem Tableau-Pflichtzug ==========
+
+    @Test
+    fun testStopp_TableauToFoundation_WithSecondPendingTableauMove_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Zwei Tableau-Pflichtzüge (P1) gleichzeitig: ♦2 auf Ass-Stapel 0
+        // (♦A liegt) und ♥2 auf Ass-Stapel 1 (♥A liegt).
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.foundations[1].cards.add(Card(Suit.HERZ, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 2, p, true))
+        // Verdeckte Reserve-Karte, damit das Spiel nach dem Zug nicht gewonnen ist
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        // Spieler erfüllt EINEN der beiden Pflichtzüge (♦2 auf Ass-Stapel 0) ...
+        assertTrue(game.move(game.tableau[0], game.foundations[0]))
+        // ... übersieht aber den zweiten (♥2): Der Anspruch muss bestehen
+        // bleiben, sonst klopft die KI nie (Issue #38).
+        assertEquals("Zweiter Tableau-Pflichtzug bleibt Stopp-Grund", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals("Übersehen ist die ♥2 des anderen Tableau-Stapels", Suit.HERZ, info.missedCard?.suit)
+        assertEquals(2, info.missedCard?.rank)
+        assertEquals(PileType.TABLEAU, info.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, info.missedTo?.type)
+    }
+
+    @Test
+    fun testStopp_TableauAceToFoundation_EnablingSecondTableauCard_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // ♦A im Tableau passt auf den leeren Ass-Stapel; die Tableau-♦2 wird
+        // erst DURCH diesen Zug spielbar und war vorher nicht übersehbar.
+        game.tableau[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[1].cards.add(Card(Suit.KARO, 2, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        assertTrue(game.move(game.tableau[0], game.foundations[0]))
+        assertNull("Er durch den Zug ermöglichter Pflichtzug löst keinen Stopp aus", game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    @Test
+    fun testStopp_SequenceMove_WithPendingTableauMove_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Offener Tableau-Pflichtzug (P1): ♦2 auf den Ass-Stapel mit ♦A.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        // Kartenfolge ♠4/♥3 im Tableau wandert auf ein leeres Tableau-Feld –
+        // der Pflichtzug wird dadurch übersehen (Issue #38: moveSequence
+        // prüfte den Stopp-Anspruch gar nicht).
+        game.tableau[1].cards.add(Card(Suit.PIK, 4, p, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 3, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        assertTrue(game.moveSequence(game.tableau[1], 0, game.tableau[2]))
+        assertEquals("Folgen-Zug übersteht den offenen Tableau-Pflichtzug", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+    }
+
+    @Test
+    fun testStopp_UndoOfSequenceMove_PreservesStoppClaim() {
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Offener Tableau-Pflichtzug (P1): ♦2 auf den Ass-Stapel mit ♦A.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        // Mid-turn-Ablegezug erzeugt den Anspruch (♥5 vom Stapel aufs Tableau)
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        game.reserves[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.reserves[p], game.tableau[3]))
+        assertEquals(p, game.stoppClaimableFor)
+        // Kartenfolge ♠4/♥3 verschieben und wieder zurücknehmen: Der
+        // Stopp-Anspruch von vorher darf dabei nicht verloren gehen.
+        game.tableau[1].cards.add(Card(Suit.PIK, 4, p, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 3, p, true))
+        assertTrue(game.moveSequence(game.tableau[1], 0, game.tableau[2]))
+        assertTrue(game.undo())
+        assertEquals("Undo des Folgen-Zugs stellt den Stopp-Anspruch wieder her", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+    }
 }

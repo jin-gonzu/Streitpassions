@@ -184,6 +184,9 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
         // Gezogene Karte(n) als Geist oben aufzeichnen
         drawDraggedCards(canvas, u, v)
 
+        // 13er-Stapel-Inspektion (Issue #41): über allem außer dem End-Screen
+        drawReserveInspectOverlay(canvas)
+
         // End-Screen-Overlay (Issue #25: isGameOver() deckt das Blockade-Ende
         // isDraw ab; eine Blockade kann im laufenden Spiel nicht bestehen).
         drawEndScreenOverlay(canvas)

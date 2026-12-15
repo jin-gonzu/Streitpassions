@@ -18,6 +18,7 @@
 - **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
 - **Bluetooth-Multiplayer** für zwei Geräte (Host/Gast, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`)
 - **Vier Spielfeld-Layouts** (klassisch, Zonen, Extra, Extra senkrecht) mit konsistenten Aktions-Buttons (Issue #29)
+- **13er-Stapel inspizieren** (Issue #41): Tap auf einen 13er-Stapel (Reserve) öffnet in allen Layouts eine Ansicht mit Kartenanzahl, allen aufgedeckten Karten (oberste zuerst) und den Gegner-Karten; ein Tap schließt sie, der Spielzustand bleibt unverändert
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben
 - **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder BT-Remote) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
 - **Rückgängig (Undo)** über die Zug-Historie (`MoveHistory.kt`), auch nach Rotation/Prozess-Tod (Parcelable, Issue #20)
@@ -118,6 +119,12 @@ In den Einstellungen (Zahnrad im Spiel) lassen sich Hausregeln ein- und ausschal
 Hausregel des Product Owners („In meinen Regeln darf man auch immer Karten von Waste nehmen und legen“): Die oberste aufgedeckte Karte der eigenen Ablage (Waste) darf jederzeit als Zug-Quelle genommen und gelegt werden – auf die Ass-Stapel, das Tableau oder als Streit auf gegnerische Stapel. Ein solcher Zug beendet den Zug nicht, und der eigene Waste bleibt als *Ziel* der Handkarte vorbehalten (Ablegen beendet weiterhin den Zug). Nur die oberste Karte zählt; die darunterliegenden werden erst über das Wenden der Ablage auf die Hand zurückgeholt.
 
 Die Regel greift an allen Stellen gleichzeitig: Zug-Validierung (`isSource()`), Stopp-Pflichtzug-Prüfung (Waste zählt als Pflichtzug-Quelle der Stufe P2: Tableau → Ass-Stapel hat immer Vorrang, danach zählt jeder eigene Stapel – Dreizehner/Waste/Hand), Drag & Drop in allen Layouts (der eigene Waste wird greifbar), Zug-Hinweise/Priorisierung (`MovePrioritizer`) und der Computergegner, der Waste-Züge wie Hand- und Dreizehner-Züge bewertet. Bei ausgeschalteter Regel gilt das Standardverhalten der Vollregeln (der Waste bleibt dann als normale Zug-Quelle gesperrt, die P2-Pflichtzug-Prüfung erfolgt direkt nach der Ass-Stapel-Regel).
+
+## 13er-Stapel inspizieren (Issue #41)
+
+Ein Tap auf einen der beiden 13er-Stapel (Reserve, beide Spieler-Slots) öffnet in allen vier Layouts dieselbe Ansicht (`BaseGameView.drawReserveInspectOverlay`, zentral in der Basis-View): Gesamtanzahl der Karten, alle aufgedeckten Karten vergrößert – **oberste zuerst, mit vollständiger Identität** – und die Gegner-Karten klar gekennzeichnet („Gegner“-Label unter aufgedeckten Gegner-Karten, Anzahl-Zeile für die verdeckten). Ein beliebiger Tap schließt die Ansicht wieder; der Spielzustand bleibt dabei unverändert. Die Ansicht ist rein lesend: Während sie offen ist, startet kein Drag, Klopfen/„Stopp!“ und Undo feuern nicht – und umgekehrt stört der Hook keine dieser Interaktionen. Inspezieren ist auch am Zug des Gegners bzw. des Computergegners möglich. Die Inhaltsaufbereitung liegt bewusst testbar außerhalb der View in `ReserveInspection`/`Pile.reserveInspection()` (`ReserveInspectionTest`).
+
+**Regelfrage-Entscheidung – verdeckte Gegner-Karten:** Verdeckte Gegner-Karten auf dem 13er-Stapel werden **nur als Anzahl** angezeigt, nie mit Identität (Farbe/Rang). Begründung: Die Identität einer verdeckten Karte ist nach den Streitpatience-Regeln keine zulässige Information; würde die Ansicht sie zeigen, könnte im Bluetooth-Multiplayer ein Spieler Information von der Anzeige des gegnerischen Geräts mitnehmen bzw. ein Bluff des Gegners wäre aufdeckbar, ohne eine Karte zu spielen. Aufgedeckte Karten (eigene wie gegnerische) sind dagegen ohnehin offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt.
 
 ## KI-Gegner: Schwierigkeitsgrade (Issue #17)
 

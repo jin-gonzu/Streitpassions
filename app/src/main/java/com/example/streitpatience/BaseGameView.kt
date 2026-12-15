@@ -15,6 +15,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.min
 
 /**
  * Gemeinsame Basis aller vier Spielfeld-Layouts ([GameView], [ZonesGameView],
@@ -357,6 +359,122 @@ abstract class BaseGameView(context: Context) : View(context) {
     protected fun stoppClaimAllowed(): Boolean =
         game?.stoppClaimAllowedFor(localPlayer) ?: false
 
+    // ========== 13er-Stapel-Inspektion (Issue #41) ==========
+
+    /**
+     * Gerade inspizierter 13er-Stapel (Reserve) oder null. Tap auf einen der
+     * beiden 13er-Stapel (beide Spieler-Slots) öffnet die zentrale Ansicht
+     * ([drawReserveInspectOverlay]); ein beliebiger Tap schließt sie wieder.
+     * Rein lesend: Der Spielzustand bleibt unverändert, und Drag/Undo/Stopp
+     * werden nicht gestört – solange die Ansicht offen ist, startet kein Drag,
+     * Klopfen und Einstellungen feuern nicht.
+     */
+    internal var inspectReserve: Pile? = null
+
+    /**
+     * Issue #41: Ansicht eines 13er-Stapels (Reserve) über dem Brett – zentral
+     * in der Basis, damit alle Layouts dieselbe Ansicht zeigen. Inhalt (siehe
+     * [ReserveInspection] zur Regelfrage-Entscheidung):
+     * - Titel mit Besitzer und Gesamtanzahl der Karten,
+     * - alle aufgedeckten Karten, oberste zuerst, mit vollständiger Identität
+     *   (öffentlich, da offen auf dem Tisch) – aufgedeckte Gegner-Karten
+     *   zusätzlich klar als „Gegner“ gekennzeichnet,
+     * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
+     *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
+     *   zulässige Information – im Bluetooth-Multiplayer könnte der Gegner
+     *   sonst bluffen bzw. Information von der Anzeige des anderen Geräts
+     *   mitnehmen; konservative Entscheidung, dokumentiert in README und
+     *   ReserveInspection).
+     * Ein beliebiger Tap schließt die Ansicht; der Spielzustand ändert sich
+     * dabei nicht.
+     */
+    protected fun drawReserveInspectOverlay(canvas: Canvas) {
+        val pile = inspectReserve ?: return
+        val g = game ?: return
+        // Partieende oder neues Spiel (anderes Game-Objekt) unter offener
+        // Ansicht: still schließen statt veraltete Daten zu zeigen.
+        if (g.isGameOver() || g.reserves.none { it === pile }) {
+            inspectReserve = null
+            return
+        }
+        val inspection = pile.reserveInspection()
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val u = w / REF_W
+
+        // Abdunkelung wie im Detail-Overlay des klassischen Layouts
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(170, 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, paint)
+
+        fun centerText(text: String, centerY: Float, size: Float, color: Int) {
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = size
+            paint.color = color
+            canvas.drawText(text, w / 2f, centerY - (paint.descent() + paint.ascent()) / 2f, paint)
+        }
+
+        // Titel: Besitzer + Gesamtanzahl (Akzeptanzkriterium „Anzahl der Karten“)
+        centerText(
+            "13er-Stapel ${playerNames[inspection.owner]} – ${inspection.totalCount} Karten",
+            h * 0.08f, 14f * u, Color.WHITE
+        )
+
+        // Aufgedeckte Karten, oberste zuerst (Akzeptanzkriterium)
+        val cards = inspection.faceUpCards
+        if (cards.isNotEmpty()) {
+            val cols = min(4, cards.size)
+            val rows = ceil(cards.size / cols.toFloat()).toInt()
+            // Platz für die „Gegner“-Kennzeichnung unter aufgedeckten
+            // Gegner-Karten, falls vorhanden
+            val labelH = if (inspection.opponentFaceUpCount > 0) 0.24f else 0.08f
+            val gridTop = h * 0.13f
+            val gridH = h * 0.64f
+            val availW = w * 0.94f
+            val cw = min(availW / cols, gridH / (rows * (1f + labelH) * 1.45f))
+            val ch = cw * 1.45f
+            val gap = cw * 0.08f
+            val rowStep = ch * (1f + labelH)
+            val totalW = cols * cw + (cols - 1) * gap
+            val totalH = (rows - 1) * rowStep + ch
+            val left = (w - totalW) / 2f
+            val top = gridTop + (gridH - totalH) / 2f
+            cards.forEachIndexed { i, card ->
+                val col = i % cols
+                val row = i / cols
+                val rect = RectF(
+                    left + col * (cw + gap), top + row * rowStep,
+                    left + col * (cw + gap) + cw, top + row * rowStep + ch
+                )
+                drawCardFace(canvas, card, rect, highlighted = i == 0, u)
+                // Aufgedeckte Gegner-Karten klar kennzeichnen
+                if (card.owner != inspection.owner) {
+                    paint.style = Paint.Style.FILL
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = 10f * u
+                    paint.color = ORANGE
+                    canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
+                }
+            }
+        }
+
+        // Verdeckte Karten: NUR Anzahl, nie Identität (Regelfrage-Entscheidung)
+        val footerY = h * 0.85f
+        val opponentTotal = inspection.opponentFaceUpCount + inspection.faceDownOpponentCount
+        centerText(
+            "Gegner-Karten: $opponentTotal " +
+                "(aufgedeckt ${inspection.opponentFaceUpCount}, verdeckt ${inspection.faceDownOpponentCount})",
+            footerY, 12f * u, ORANGE
+        )
+        centerText(
+            if (inspection.faceDownCount > 0) "Verdeckt: ${inspection.faceDownCount} Karten"
+            else "Alle Karten aufgedeckt",
+            footerY + 16f * u, 12f * u, Color.WHITE
+        )
+        centerText("Tippen zum Schließen", footerY + 32f * u, 11f * u, withAlpha(Color.WHITE, 180))
+    }
+
     // ========== Touch-/Drop-Skelett ==========
 
     @SuppressLint("ClickableViewAccessibility")
@@ -371,10 +489,13 @@ abstract class BaseGameView(context: Context) : View(context) {
                 // die teure Live-Prüfung isBlocked() entfällt.
                 val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
-                downOnSettings = !gOver && !downOnBack && settingsRect.contains(x, y)
+                downOnSettings = !gOver && !downOnBack && inspectReserve == null &&
+                    settingsRect.contains(x, y)
                 downOnKnock = !gOver && !downOnBack && !downOnSettings &&
-                    knockRect.contains(x, y)
-                if (!downOnBack && !downOnSettings && !downOnKnock && !gOver && inputAllowed()) {
+                    inspectReserve == null && knockRect.contains(x, y)
+                if (!downOnBack && !downOnSettings && !downOnKnock && !gOver &&
+                    inspectReserve == null && inputAllowed()
+                ) {
                     val g = game ?: return true
                     // Karten greifen: im Tableau jede Karte, sonst nur die oberste
                     val pile = g.allPiles.firstOrNull { p ->
@@ -421,6 +542,10 @@ abstract class BaseGameView(context: Context) : View(context) {
                         handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
+                    // Issue #41: Offene 13er-Stapel-Ansicht schließt ein
+                    // beliebiger Tap; Drag (dragFrom == null, siehe ACTION_DOWN)
+                    // und Klopfen feuern dabei nicht.
+                    inspectReserve != null -> inspectReserve = null
                     // „Stopp!“ rufen: der lokale Spieler als Gegner des Säumigen –
                     // auch mitten in dessen Zug (Issue #22); die Claim-Logik
                     // (caller = Nicht-Säumiger, claimStopp, Stopp-Dialog, Sync)
@@ -433,7 +558,13 @@ abstract class BaseGameView(context: Context) : View(context) {
                     else -> {
                         val g = game
                         val from = dragFrom
-                        if (g != null && from != null) {
+                        if (g != null && from != null && !moved && from.type == PileType.RESERVE) {
+                            // Issue #41: Tap ohne Drag-Bewegung auf den eigenen
+                            // 13er-Stapel (er ist nur am Zug als Quelle greifbar)
+                            // öffnet die Inspektions-Ansicht statt einen Drag
+                            // ergebnislos abzubrechen.
+                            inspectReserve = from
+                        } else if (g != null && from != null) {
                             // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
                             val cx = dragPos.x + dragW / 2f
                             val cy = dragPos.y + dragH / 2f
@@ -469,6 +600,14 @@ abstract class BaseGameView(context: Context) : View(context) {
                                     }
                                 }
                             }
+                            // Issue #41: Tap auf einen 13er-Stapel (Reserve)
+                            // öffnet die Inspektions-Ansicht – rein lesend, deshalb
+                            // unabhängig davon, wer am Zug ist, und für beide
+                            // Spieler-Slots.
+                            g.reserves.firstOrNull { p ->
+                                val r = baseRectOf(p)
+                                r != null && r.contains(x, y) && r.contains(touchStart.x, touchStart.y)
+                            }?.let { inspectReserve = it }
                         }
                     }
                 }

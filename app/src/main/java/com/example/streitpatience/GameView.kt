@@ -344,6 +344,9 @@ class GameView(context: Context) : BaseGameView(context) {
         // offen ist; sonst zeigt die Zeile die Statuszeile.
         renderer.drawActionsBar(canvas, isStoppClaimable() && stoppClaimAllowed())
         renderer.drawInspectOverlay(canvas)
+        // 13er-Stapel-Inspektion (Issue #41): zentrale Ansicht der Basis,
+        // über allem außer dem End-Screen.
+        drawReserveInspectOverlay(canvas)
         renderer.drawEndScreen(canvas)
     }
 
@@ -379,7 +382,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 val gOver = game.isGameOver()
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnSettings = !gOver && !downOnBack &&
-                    inspectPile == null && settingsRect.contains(x, y)
+                    inspectPile == null && inspectReserve == null && settingsRect.contains(x, y)
                 if (downOnBack || downOnSettings) {
                     // Aktion folgt bei ACTION_UP
                 } else {
@@ -391,7 +394,7 @@ class GameView(context: Context) : BaseGameView(context) {
                     // nach jedem Zug, eine frische Blockade ohne Spielende kann
                     // im laufenden Spiel nicht bestehen.
                     val pile = game.allPiles
-                        .takeIf { inspectPile == null && !game.isGameOver() && inputAllowed() }
+                        .takeIf { inspectPile == null && inspectReserve == null && !game.isGameOver() && inputAllowed() }
                         ?.firstOrNull { p ->
                             game.isSource(p) &&
                                 (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
@@ -438,6 +441,10 @@ class GameView(context: Context) : BaseGameView(context) {
                     downOnSettings && settingsRect.contains(x, y) -> onSettingsClick?.invoke()
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
+                    // 13er-Stapel-Inspektion offen: beliebiger Tap schließt sie
+                    // (Issue #41); Drag ist bei offener Ansicht nicht möglich
+                    // (siehe ACTION_DOWN), Klopfen feuert nicht.
+                    inspectReserve != null -> inspectReserve = null
                     // Klopfen („Stopp!“-Ruf) in der unteren Interaktionszeile:
                     // die Claim-Logik (caller = Nicht-Säumiger, claimStopp,
                     // Stopp-Dialog, Sync) liegt in MainActivity (Issue #29b/#23)
@@ -448,6 +455,10 @@ class GameView(context: Context) : BaseGameView(context) {
                         // Tap ohne Drag-Bewegung auf einer Reihe: Detailansicht öffnen
                         if (!drag.moved && from.type == PileType.TABLEAU && from.cards.size >= 2) {
                             inspectPile = from
+                        } else if (!drag.moved && from.type == PileType.RESERVE) {
+                            // Tap ohne Drag-Bewegung auf den eigenen 13er-Stapel:
+                            // Inspektions-Ansicht öffnen (Issue #41)
+                            inspectReserve = from
                         } else {
                             // Ziel = erster Stapel, über dem mind. DROP_OVERLAP_FRACTION
                             // der gezogenen Karte liegt und der den Zug annimmt
@@ -468,25 +479,35 @@ class GameView(context: Context) : BaseGameView(context) {
                             }
                         }
                     }
-                    // Während des KI-Zugs sind keine Eingaben möglich
-                    else -> if (!isAiTurn()) {
-                        val hand = game.hands[game.currentPlayer]
-                        val rect = topRect(hand)
-                        if (rect.contains(x, y) && rect.contains(drag.touchStart.x, drag.touchStart.y)) {
-                            val before = game.currentPlayer to
-                                (hand.cards.size to hand.top?.faceUp)
-                            game.tapHand(hand)
-                            val after = game.currentPlayer to
-                                (hand.cards.size to hand.top?.faceUp)
-                            if (before != after) onLocalAction?.invoke()
-                        } else if (!drag.moved) {
-                            // Tap auf eine lange Reihe (auch abseits der obersten Karte)
-                            val tapped = game.tableau.firstOrNull {
-                                it.cards.size >= 2 &&
-                                    pileRect(it).contains(x, y) &&
-                                    pileRect(it).contains(drag.touchStart.x, drag.touchStart.y)
+                    // Während des KI-Zugs sind keine Züge möglich; die rein
+                    // lesende 13er-Stapel-Inspektion (Issue #41) bleibt auch
+                    // dann erlaubt – für beide Spieler-Slots.
+                    else -> {
+                        if (!drag.moved) {
+                            game.reserves.firstOrNull {
+                                topRect(it).contains(x, y) &&
+                                    topRect(it).contains(drag.touchStart.x, drag.touchStart.y)
+                            }?.let { inspectReserve = it }
+                        }
+                        if (!isAiTurn()) {
+                            val hand = game.hands[game.currentPlayer]
+                            val rect = topRect(hand)
+                            if (rect.contains(x, y) && rect.contains(drag.touchStart.x, drag.touchStart.y)) {
+                                val before = game.currentPlayer to
+                                    (hand.cards.size to hand.top?.faceUp)
+                                game.tapHand(hand)
+                                val after = game.currentPlayer to
+                                    (hand.cards.size to hand.top?.faceUp)
+                                if (before != after) onLocalAction?.invoke()
+                            } else if (!drag.moved) {
+                                // Tap auf eine lange Reihe (auch abseits der obersten Karte)
+                                val tapped = game.tableau.firstOrNull {
+                                    it.cards.size >= 2 &&
+                                        pileRect(it).contains(x, y) &&
+                                        pileRect(it).contains(drag.touchStart.x, drag.touchStart.y)
+                                }
+                                if (tapped != null) inspectPile = tapped
                             }
-                            if (tapped != null) inspectPile = tapped
                         }
                     }
                 }

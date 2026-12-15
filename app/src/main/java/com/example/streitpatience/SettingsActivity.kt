@@ -1,6 +1,7 @@
 package com.example.streitpatience
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -13,21 +14,18 @@ import android.widget.TextView
 import android.widget.LinearLayout
 
 /**
- * Einstellungen für Hausregeln: "Stopp!"-Regel, Zugpriorisierung und Handkarten-Regel.
- * Die Auswahl wird über GameSettings in SharedPreferences gespeichert und in
- * MainActivity.onResume() auf das laufende Spiel angewendet.
+ * Einstellungen (Issue #39: in logische Abschnitte gruppiert):
+ * Hausregeln (Stopp-Regel, Zugpriorisierung, Handkarten-Regel, Kartenfolgen,
+ * Waste-Spielen), Anzeige & Darstellung (Layout, Kartenstil) und Sonstiges
+ * (nur Debug: Log-Export). Die Auswahl wird über GameSettings in
+ * SharedPreferences gespeichert und in MainActivity.onResume() auf das
+ * laufende Spiel angewendet.
  */
 class SettingsActivity : Activity() {
 
     private lateinit var settings: GameSettings
     private lateinit var layoutSettings: LayoutSettings
-    private lateinit var stoppSwitch: Switch
-    private lateinit var priorityFree: RadioButton
-    private lateinit var priorityEnforced: RadioButton
-    private lateinit var handFree: RadioButton
-    private lateinit var handMustPlay: RadioButton
-    private lateinit var sequenceSwitch: Switch
-    private lateinit var wasteSwitch: Switch
+    private lateinit var houseRules: HouseRulesControls
     private lateinit var layoutClassic: RadioButton
     private lateinit var layoutZones: RadioButton
     private lateinit var layoutExtra: RadioButton
@@ -44,38 +42,9 @@ class SettingsActivity : Activity() {
         val density = resources.displayMetrics.density
         fun padding(dp: Int) = (dp * density).toInt()
 
-        stoppSwitch = Switch(this).apply {
-            text = getString(R.string.settings_stopp_rule)
-            isChecked = rules.stoppRuleEnabled
-        }
-        priorityFree = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_priority_free)
-            isChecked = !rules.movePriorityEnforced
-        }
-        priorityEnforced = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_priority_enforced)
-            isChecked = rules.movePriorityEnforced
-        }
-        handFree = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_hand_free)
-            isChecked = rules.handCardRule == HandCardRuleOption.FREE
-        }
-        handMustPlay = RadioButton(this).apply {
-            id = View.generateViewId()
-            text = getString(R.string.settings_hand_must_play)
-            isChecked = rules.handCardRule == HandCardRuleOption.MUST_PLAY
-        }
-        sequenceSwitch = Switch(this).apply {
-            text = getString(R.string.settings_sequence_moves)
-            isChecked = rules.sequenceMovesEnabled
-        }
-        wasteSwitch = Switch(this).apply {
-            text = getString(R.string.settings_waste_cards)
-            isChecked = rules.wasteCardsPlayable
-        }
+        // Hausregeln: gemeinsame Controls (Issue #39, auch im Onboarding-Dialog)
+        houseRules = HouseRulesControls(this, rules)
+
         layoutClassic = RadioButton(this).apply {
             id = View.generateViewId()
             text = getString(R.string.settings_layout_classic)
@@ -97,6 +66,22 @@ class SettingsActivity : Activity() {
             isChecked = layoutMode == LayoutMode.EXTRA_VERTICAL
         }
 
+        /** Abschnitts-Überschrift (Issue #39): deutlich über den Optionen. */
+        fun sectionHeading(textRes: Int) = TextView(this).apply {
+            text = getString(textRes)
+            textSize = 18f
+            setTextColor(Color.rgb(24, 92, 60))
+            setPadding(0, padding(24), 0, padding(8))
+        }
+
+        /** Feine Trennlinie zwischen zwei Abschnitten (Issue #39). */
+        fun divider() = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, padding(1)
+            )
+            setBackgroundColor(Color.rgb(200, 200, 200))
+        }
+
         fun heading(textRes: Int) = TextView(this).apply {
             text = getString(textRes)
             textSize = 16f
@@ -109,14 +94,6 @@ class SettingsActivity : Activity() {
             setPadding(padding(4), 0, 0, padding(8))
         }
 
-        val priorityGroup = RadioGroup(this).apply {
-            addView(priorityFree)
-            addView(priorityEnforced)
-        }
-        val handGroup = RadioGroup(this).apply {
-            addView(handFree)
-            addView(handMustPlay)
-        }
         val layoutGroup = RadioGroup(this).apply {
             addView(layoutClassic)
             addView(layoutZones)
@@ -151,7 +128,6 @@ class SettingsActivity : Activity() {
         val debugSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (BuildConfig.DEBUG) View.VISIBLE else View.GONE
-            setPadding(0, padding(24), 0, 0)
             addView(Button(this@SettingsActivity).apply {
                 text = "Debug-Log exportieren"
                 setOnClickListener {
@@ -180,39 +156,33 @@ class SettingsActivity : Activity() {
                 textSize = 22f
                 setPadding(0, 0, 0, padding(12))
             })
+            // Abschnitt: Hausregeln (Issue #39)
+            addView(sectionHeading(R.string.settings_section_house_rules))
+            addView(divider())
+            addView(houseRules.root)
+            // Abschnitt: Anzeige & Darstellung (Issue #39)
+            addView(sectionHeading(R.string.settings_section_display))
+            addView(divider())
             addView(heading(R.string.settings_layout_title))
+            addView(description(R.string.settings_layout_subtitle))
             addView(layoutGroup)
             addView(heading(R.string.settings_card_style_title))
             addView(cardStyleSwitch)
             addView(description(R.string.card_style_modern))
-            addView(stoppSwitch)
-            addView(description(R.string.settings_stopp_desc))
-            addView(heading(R.string.settings_priority_title))
-            addView(priorityGroup)
-            addView(heading(R.string.settings_hand_title))
-            addView(handGroup)
-            addView(sequenceSwitch)
-            addView(description(R.string.settings_sequence_desc))
-            addView(wasteSwitch)
-            addView(description(R.string.settings_waste_desc))
             addView(buttonRow)
-            addView(debugSection)
+            // Abschnitt: Sonstiges (Issue #39; nur Debug sichtbar)
+            if (BuildConfig.DEBUG) {
+                addView(sectionHeading(R.string.settings_section_misc))
+                addView(divider())
+                addView(debugSection)
+            }
         }
 
         setContentView(ScrollView(this).apply { addView(content) })
     }
 
     private fun saveAndFinish() {
-        settings.save(
-            GameRules(
-                stoppRuleEnabled = stoppSwitch.isChecked,
-                movePriorityEnforced = priorityEnforced.isChecked,
-                handCardRule = if (handMustPlay.isChecked) HandCardRuleOption.MUST_PLAY
-                else HandCardRuleOption.FREE,
-                sequenceMovesEnabled = sequenceSwitch.isChecked,
-                wasteCardsPlayable = wasteSwitch.isChecked
-            )
-        )
+        settings.save(houseRules.selected())
         layoutSettings.save(
             when {
                 layoutExtraVertical.isChecked -> LayoutMode.EXTRA_VERTICAL

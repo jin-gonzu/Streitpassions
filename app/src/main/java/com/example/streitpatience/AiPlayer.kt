@@ -49,6 +49,23 @@ import kotlin.math.roundToInt
  *
  * Reine Kotlin-Logik ohne Android-Abhängigkeiten, damit sie in
  * Unit-Tests vollständige Züge spielen kann.
+ *
+ * Issue #40 (Ausgrab-Kette): Ein Tableau→Tableau-Zug, der eine Karte
+ * freilegt (Quellstapel hält danach noch Karten), bleibt in scoreMove()
+ * mit 0 Punkten unter der Mindestpunktzahl – die KI könnte eingegrabene
+ * Karten nie freilegen. bestMove() gibt solchen Vorbereitungs-Zügen
+ * deshalb einen Kettenwert: Basis-Score plus Faktor × Score des besten
+ * eigenen Folgezug im selben Zug (Tiefe 1), ermittelt auf einer Zustands-
+ * kopie (serialize/deserialize wie in rankByOpponentReply(), Issue #31).
+ * Ein Prefilter simuliert nur, wenn die neu aufgedeckte Karte schon jetzt
+ * ein sofortiges Ziel hat (foundation-fertig, Streit-Passung, Tableau-
+ * Ziel). Die Greedy-Schleife in takeTurn() zieht die Restkette danach
+ * automatisch. Stufen (Issue #36-Modell): HARD wichtet den Folgezug zur
+ * Hälfte (ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85 – zwischen
+ * Freistelle 80 und Streit 89), MEDIUM nur zu einem Viertel, EASY bewertet
+ * gar keine Kette. Auf-0-abgewertete Züge aus #30/#32/#34 bleiben verboten:
+ * Der Kettenwert greift ausschließlich bei der sonst unbewerteten
+ * Tableau-Umsortierung, nicht bei den abgewerteten Zugklassen.
  */
 sealed interface AiAction {
     /**
@@ -332,10 +349,16 @@ class AiPlayer(
             for (to in game.allPiles) {
                 if (from === to) continue
                 val score = scoreMove(game, from, to)
-                if (score > MIN_MOVE_SCORE) {
-                    candidates.add(AiAction.Play(from, to) to score)
+                // Issue #40 (Ausgrab-Kette): Bleibt die Basis-Bewertung unter
+                // der Mindestpunktzahl, bekommt ein Vorbereitungs-Zug im
+                // Tableau (Quellstapel hält danach noch Karten) stattdessen
+                // einen Kettenwert aus der Zug-Simulation (EASY: keine Kette).
+                val effectiveScore =
+                    if (score > MIN_MOVE_SCORE) score else digChainScore(game, from, to)
+                if (effectiveScore > MIN_MOVE_SCORE) {
+                    candidates.add(AiAction.Play(from, to) to effectiveScore)
                     if (BuildConfig.DEBUG) {
-                        GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
+                        GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$effectiveScore")
                     }
                 }
             }
@@ -579,6 +602,90 @@ class AiPlayer(
     }
 
     /**
+     * Issue #40 (Ausgrab-Kette): Kettenwert eines Vorbereitungs-Zugs – eines
+     * einzelnen Tableau→Tableau-Zugs, dessen Quellstapel danach noch Karten
+     * hält (from.cards.size > 1) und somit eine Karte freilegt. Solche Züge
+     * bleiben in scoreMove() mit 0 Punkten unter der Mindestpunktzahl; hier
+     * bekommen sie stattdessen Basis + Faktor × Score des besten eigenen
+     * Folgezug im selben Zug: Der Zug wird wie in rankByOpponentReply()
+     * (Issue #31) auf einer Zustandskopie (serialize/deserialize) ausgeführt
+     * und danach der stärkste eigene Zug bewertet (bestReplyScore für die
+     * KI selbst, Tiefe 1). Die Greedy-Schleife in takeTurn() zieht die
+     * Restkette danach automatisch.
+     *
+     * Stufen (Issue #36-Modell): HARD nutzt den vollen Faktor (ein 100er-
+     * Folgezug hebt den Vorbereitungs-Zug auf 85 – zwischen Freistelle 80
+     * und Streit 89), MEDIUM den halbierten Faktor; EASY bewertet gar keine
+     * Kette (die Kandidaten bleiben bei den Basis-Scores).
+     *
+     * Auf-0-abgewertete Züge aus #30/#32/#34 können durch den Kettenwert
+     * nicht wiederbelebt werden: Er greift ausschließlich bei der sonst
+     * unbewerteten Tableau-Umsortierung; die Abwertungen betreffen andere
+     * Zugklassen (eigene Karte auf gegnerischen Dreizehner, Gegner-Karte
+     * auf leeres Tableau, Freistelle ohne Folgekarte).
+     *
+     * @return Effektiver Score des Zugs oder 0 (kein Kettenwert)
+     */
+    private fun digChainScore(game: Game, from: Pile, to: Pile): Int {
+        if (difficulty == AiDifficulty.EASY) return 0
+        if (from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return 0
+        if (from.cards.size <= 1 || !game.canMove(from, to)) return 0
+        // Prefilter (Performance – bestMove() läuft im KI-Zug auf dem
+        // UI-Thread-Pfad, aiStep): Ohne sofortiges Ziel der freigelegten
+        // Karte kann die Simulation keinen bewerteten Folgezug finden.
+        if (!exposedCardHasImmediateTarget(game, from)) return 0
+        val fromIndex = game.allPiles.indexOf(from)
+        val toIndex = game.allPiles.indexOf(to)
+        if (fromIndex < 0 || toIndex < 0) return 0
+        val sim = Game.emptyState()
+        sim.deserialize(game.serialize())
+        if (!sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])) return 0
+        val followUp = bestReplyScore(sim, player)
+        if (followUp <= 0) return 0
+        val factor =
+            if (difficulty == AiDifficulty.HARD) DIG_CHAIN_FACTOR else DIG_CHAIN_FACTOR_MEDIUM
+        val score = (DIG_CHAIN_BASE + followUp * factor).roundToInt()
+        if (BuildConfig.DEBUG) {
+            GameLog.add("KI #40: Vorbereitung ${GameLog.pile(from)} -> ${GameLog.pile(to)} " +
+                "freilegt Folgezug Score=$followUp (Kettenwert $score)")
+        }
+        return score
+    }
+
+    /**
+     * Issue #40 (Prefilter): True, wenn die Karte, die der Kandidatenzug im
+     * Tableau-Stapel [from] neu aufdeckt, schon jetzt ein sofortiges Ziel
+     * hat – foundation-fertig ist (Ass bzw. laut baseCanMove auf einen
+     * Ass-Stapel spielbar, Logik wie isFoundationReady()), als Streit auf
+     * einen Gegnerstapel passt (fitsOpponent-Logik: gleiche Farbe, Rang
+     * ±1, über baseCanMove gegen gegnerische Ablage/Dreizehner geprüft)
+     * oder auf ein BELEGTES Tableau-Feld darf (wie hasImmediateTableau-
+     * Target()). Nur dann wird der Zug simuliert, sonst bleibt er 0 Punkte.
+     *
+     * Geprüft wird ohne Zustandskopie: Der Kandidatenzug ändert weder
+     * Ass-Stapel noch Gegnerstapel noch andere Tableau-Felder, und der
+     * eigene Quell-Stapel scheidet als Ziel der freigelegten Karte aus.
+     * Die freigelegte Karte selbst muss offen liegen, sonst hätte der
+     * Folgezug keine gültige Quelle.
+     */
+    private fun exposedCardHasImmediateTarget(game: Game, from: Pile): Boolean {
+        val exposed = from.cards[from.cards.size - 2]
+        if (!exposed.faceUp) return false
+        // Pile ist ein reiner Wert ohne Spielzustand; baseCanMove() wertet
+        // nur die offene oberste Karte der Quelle und das Ziel aus (wie in
+        // hasFollowUpCardForEmptyTableau()).
+        val source = Pile(PileType.TABLEAU).apply { cards.add(exposed) }
+        val foundationReady = exposed.rank == 1 ||
+            game.foundations.any { game.baseCanMove(source, it) }
+        val streitTarget = game.baseCanMove(source, game.wastes[1 - player]) ||
+            game.baseCanMove(source, game.reserves[1 - player])
+        val tableauTarget = game.tableau.any {
+            it !== from && it.top != null && game.baseCanMove(source, it)
+        }
+        return foundationReady || streitTarget || tableauTarget
+    }
+
+    /**
      * Basis-Score eines Kandidaten (Issue #33: Einzelzug oder Folge) – für
      * die Debug-Logzeilen in chooseAction()/bestMove(), damit dort für
      * Folgen-Züge nicht irrtümlich der Einzelkarten-Score mitgedruckt wird.
@@ -810,6 +917,27 @@ class AiPlayer(
          * Zug, aber die Abstufung ist deutlich weicher als bei HARD.
          */
         private const val OPPONENT_REPLY_FACTOR_MEDIUM = 0.25
+
+        /**
+         * Issue #40 (Ausgrab-Kette): Basis-Score eines Vorbereitungs-Zugs
+         * (Tableau→Tableau, der eine Karte freilegt), bevor der Score des
+         * besten eigenen Folgezug eingerechnet wird.
+         */
+        private const val DIG_CHAIN_BASE = 35
+
+        /**
+         * Issue #40: HARD wichtet den Score des besten Folgezug zur Hälfte
+         * in den Kettenwert ein – ein 100er-Folgezug hebt den Vorbereitungs-
+         * Zug auf 85, über der Freistelle (80) und unter dem Streit (89).
+         */
+        private const val DIG_CHAIN_FACTOR = 0.5
+
+        /**
+         * Issue #40 (#36-Stufen): MEDIUM wichtet den Folgezug nur zu einem
+         * Viertel – die Ausgrab-Kette ist angedeutet, bleibt aber deutlich
+         * schwächer bewertet als bei HARD.
+         */
+        private const val DIG_CHAIN_FACTOR_MEDIUM = 0.25
 
         /** Issue #33: Basis-Score eines Folgen-Zugs (Tableau → Tableau). */
         private const val SEQUENCE_MOVE_SCORE = 75

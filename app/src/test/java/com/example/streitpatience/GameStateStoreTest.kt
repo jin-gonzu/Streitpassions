@@ -203,6 +203,40 @@ class GameStateStoreTest {
         assertEquals(AiDifficulty.HARD, GameStateStore(prefs).loadAiDifficulty())
     }
 
+    // ========== Onboarding-Flag (Issue #39) ==========
+
+    @Test
+    fun testOnboarding_DefaultNotDone() {
+        val store = GameStateStore(InMemoryPrefs())
+
+        // Frische Installation: Dialog wird beim ersten Start angezeigt
+        assertFalse(store.isOnboardingDone())
+    }
+
+    @Test
+    fun testOnboarding_MarkDone_PersistsAcrossRestarts() {
+        val prefs = InMemoryPrefs()
+        GameStateStore(prefs).markOnboardingDone()
+
+        // Nach dem ersten App-Start erscheint der Dialog nie wieder
+        assertTrue(GameStateStore(prefs).isOnboardingDone())
+    }
+
+    @Test
+    fun testOnboarding_FlagDoesNotTouchSavedGame() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val game = Game()
+        store.saveGameState(game, gameStarted = true)
+        val savedJson = prefs.getString("savedGame", null)
+
+        // Onboarding-Flag setzen lässt laufende Partien unberührt
+        store.markOnboardingDone()
+
+        assertEquals(savedJson, prefs.getString("savedGame", null))
+        assertTrue(store.isOnboardingDone())
+    }
+
     @Test
     fun testAiDifficulty_CorruptValueFallsBackToMedium() {
         val prefs = InMemoryPrefs()

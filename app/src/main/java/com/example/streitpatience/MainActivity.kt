@@ -226,7 +226,15 @@ class MainActivity : Activity() {
 
         // Startmenü zeigen; Partie beginnt erst nach "Spiel starten"
         // (ein wiederhergestellter Spielstand überspringt das Menü)
-        if (!gameRestored) showStartMenu()
+        if (!gameRestored) {
+            showStartMenu()
+            // Issue #39: Beim allerersten App-Start (ohne laufende Partie)
+            // einmalig die Hausregeln abfragen; danach Prefs-Flag
+            // (onboardingDone), der Dialog erscheint nie wieder. Gewählte
+            // Regeln gelten als Standard für neue Partien; laufende/
+            // gespeicherte Partien behalten ihr serialisiertes Regelwerk.
+            OnboardingDialogController(this, persistence, GameSettings(this)).showIfNeeded()
+        }
 
         // Update-Prüfung beim App-Start
         updateManager.checkForUpdate()

@@ -90,6 +90,21 @@ class GameStateStore internal constructor(
         prefs.edit().putString(KEY_AI_DIFFICULTY, difficulty.name).apply()
     }
 
+    // ========== Onboarding-Flag (Issue #39) ==========
+
+    /**
+     * True, sobald der Hausregel-Onboarding-Dialog beim ersten App-Start
+     * einmal angezeigt und abgeschlossen wurde (Übernehmen oder
+     * Überspringen). Danach erscheint der Dialog nie wieder; die Regeln
+     * sind später über die Einstellungen änderbar.
+     */
+    fun isOnboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+    /** Markiert das Onboarding als erledigt (Issue #39). */
+    fun markOnboardingDone() {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
+    }
+
     // ========== Spielstand-Checkpoint ==========
 
     /**
@@ -150,5 +165,6 @@ class GameStateStore internal constructor(
         private const val KEY_NAME_BLACK = "nameBlack"
         private const val KEY_VS_AI = "vsAi"
         private const val KEY_AI_DIFFICULTY = "aiDifficulty"
+        private const val KEY_ONBOARDING_DONE = "onboardingDone"
     }
 }

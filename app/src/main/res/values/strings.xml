@@ -63,8 +63,11 @@
     <string name="update_error_generic">Update-Prüfung fehlgeschlagen</string>
     <string name="update_error_sha256">Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)</string>
 
-    <!-- Einstellungen (Hausregeln) -->
-    <string name="settings_title">Hausregeln</string>
+    <!-- Einstellungen: Seite in Abschnitte gruppiert (Issue #39) -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_section_house_rules">Hausregeln</string>
+    <string name="settings_section_display">Anzeige &amp; Darstellung</string>
+    <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Stopp!“-Regel</string>
     <string name="settings_stopp_desc">Übergeht ein Spieler einen möglichen Ass-Stapel-Zug, darf der Gegner „Stopp!“ rufen, ist danach selbst am Zug und der Gegner muss seine Handkarte zurücklegen.</string>
@@ -83,6 +86,7 @@
 
     <!-- Layout-Auswahl -->
     <string name="settings_layout_title">Layout</string>
+    <string name="settings_layout_subtitle">Anordnung des Spielfelds</string>
     <string name="settings_layout_classic">Klassisch</string>
     <string name="settings_layout_zones">Zonen</string>
     <string name="settings_layout_extra">Extra</string>
@@ -90,6 +94,12 @@
     <string name="settings_card_style_title">Kartenstil</string>
     <string name="card_style_modern">Modern (Symbol + Zahl)</string>
     <string name="card_style_classic">Klassisch (Kartengrafiken)</string>
+
+    <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->
+    <string name="onboarding_title">Willkommen bei Streitpatience!</string>
+    <string name="onboarding_message">Wähle deine Hausregeln – sie gelten als Standard für neue Partien und lassen sich später jederzeit in den Einstellungen ändern.</string>
+    <string name="onboarding_apply">Übernehmen</string>
+    <string name="onboarding_skip">Überspringen</string>
 
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>

@@ -245,6 +245,12 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun moveSequence(from: Pile, startIndex: Int, to: Pile): Boolean {
         if (!canMoveSequence(from, startIndex, to)) return false
         val count = from.cards.size - startIndex
+        // Issue #38: Auch ein Folgen-Zug muss den Stopp-Anspruch pflegen wie
+        // move() – vorher übersah moveSequence() einen offenen Pflichtzug
+        // komplett, und undo() löschte einen bestehenden Anspruch (der Status
+        // vor dem Zug wurde nicht in der Historie vermerkt).
+        val preTableauMoves = if (rules.stoppRuleEnabled) findAllFoundationMovesFrom(currentPlayer, PileType.TABLEAU) else emptyList()
+        val preOwnMove = if (rules.stoppRuleEnabled) findOwnPileFoundationMove(currentPlayer) else null
         moveHistory.add(
             MoveHistory(
                 from = from,
@@ -256,12 +262,18 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                 previousCurrentPlayer = currentPlayer,
                 wasEndsTurn = false,
                 cardCount = count,
-                insertIndex = startIndex
+                insertIndex = startIndex,
+                previousStoppClaimableFor = stoppClaimableFor,
+                previousStoppHint = stoppHint
             )
         )
         to.cards.addAll(from.cards.subList(startIndex, from.cards.size))
         from.cards.subList(startIndex, from.cards.size).clear()
+        stoppHint = false
         checkWinner()
+        val stoppMove = computeStoppClaimableFor(from, to, preTableauMoves, preOwnMove)
+        stoppClaimableFor = if (stoppMove != null) currentPlayer else null
+        stoppClaimableMove = stoppMove
         return true
     }
 
@@ -314,7 +326,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Pflichtzüge VOR dem Zug erfassen: Ein Zug auf den Ass-Stapel darf keinen
         // Stopp-Anspruch wegen eines erst dadurch freigeschalteten Pflichtzugs
         // (z. B. ♦2 erst nach ♦A) erzeugen – dieser Zug war dann korrekt.
-        val preTableauMove = if (rules.stoppRuleEnabled) findFoundationMoveFrom(currentPlayer, PileType.TABLEAU) else null
+        // Issue #38: ALLE Tableau-Pflichtzüge erfassen (Liste, nicht nur der
+        // erste) – erfüllt der Spieler einen von ihnen, bleiben die übrigen
+        // anrechenbar.
+        val preTableauMoves = if (rules.stoppRuleEnabled) findAllFoundationMovesFrom(currentPlayer, PileType.TABLEAU) else emptyList()
         val preOwnMove = if (rules.stoppRuleEnabled) findOwnPileFoundationMove(currentPlayer) else null
 
         to.cards.add(from.cards.removeAt(from.cards.lastIndex))
@@ -339,7 +354,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Stopp-Anspruch direkt nach dem Ablegen prüfen (nicht erst beim Zugwechsel):
         // Hat der ziehende Spieler danach noch einen Pflichtzug (Ass-Stapel) von
         // Tableau oder eigenem Stapel, darf der Gegner sofort "Stopp!" rufen.
-        val stoppMove = computeStoppClaimableFor(from, to, preTableauMove, preOwnMove)
+        val stoppMove = computeStoppClaimableFor(from, to, preTableauMoves, preOwnMove)
         stoppClaimableFor = if (stoppMove != null) currentPlayer else null
         stoppClaimableMove = stoppMove
         if (endsTurn) {
@@ -610,19 +625,32 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * Sucht einen möglichen Pflichtzug (Ass-Stapel) von einer Quelle des Typs [sourceType]
      * des Spielers [player].
      */
-    private fun findFoundationMoveFrom(player: Int, sourceType: PileType): Triple<Pile, Card, Pile>? {
+    private fun findFoundationMoveFrom(player: Int, sourceType: PileType): Triple<Pile, Card, Pile>? =
+        findAllFoundationMovesFrom(player, sourceType).firstOrNull()
+
+    /**
+     * Alle aktuell möglichen Pflichtzüge (Ass-Stapel) von Quellen des Typs
+     * [sourceType] des Spielers [player]. Issue #38: Liste statt nur des
+     * ersten Treffers – sind mehrere Tableau-Pflichtzüge gleichzeitig offen,
+     * bleibt bei Erfüllung eines davon der Rest anrechenbar.
+     */
+    private fun findAllFoundationMovesFrom(player: Int, sourceType: PileType): List<Triple<Pile, Card, Pile>> {
         val originalPlayer = currentPlayer
         return try {
             currentPlayer = player
+            val moves = mutableListOf<Triple<Pile, Card, Pile>>()
             for (from in allPiles) {
                 if (from.type != sourceType) continue
                 val card = from.top ?: continue
                 if (card.owner != player || !isSource(from)) continue
                 for (to in foundations) {
-                    if (canMove(from, to)) return Triple(from, card, to)
+                    if (canMove(from, to)) {
+                        moves.add(Triple(from, card, to))
+                        break
+                    }
                 }
             }
-            null
+            moves
         } finally {
             currentPlayer = originalPlayer
         }
@@ -677,14 +705,17 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * Stopp-Anspruch direkt nach einem Ablegen von [from] nach [to] – als konkreter
      * Pflichtzug, der übersehen wurde (für den Fehler-Dialog nach "Stopp!").
      * Maßstab sind ausschließlich die VOR dem Zug erfassten Pflichtzüge
-     * ([preTableauMove]/[preOwnMove]): Nur die schon offene oberste Karte war
+     * ([preTableauMoves]/[preOwnMove]): Nur die schon offene oberste Karte war
      * spielbar – ein erst durch den Zug aufgedeckter Pflichtzug (z. B. die Karte
      * unter der vom Dreizehner-Stapel genommenen Karte oder ♦2 erst nach ♦A)
      * kann nicht übersehen worden sein.
      * Pflichtzüge in zwei Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer
      * Pflicht und Vorrang vor allem); P2 = beliebiger eigener Stapel
      * (Dreizehner/Waste/Hand) → Ass-Stapel, Pflicht nur wenn P1 nicht möglich.
-     * - Tableau → Ass-Stapel ist der Pflichtzug P1 selbst: kein Anspruch.
+     * - Tableau → Ass-Stapel: Der Pflichtzug P1 wurde gerade erfüllt – aber nur
+     *   für genau diese eine Karte (Issue #38). Bestanden schon VOR dem Zug
+     *   weitere Tableau-Pflichtzüge, bleiben sie anrechenbar, solange sie auch
+     *   nach dem Zug noch ausführbar sind (siehe [remainingPreTableauMove]).
      * - Eigener Stapel → Ass-Stapel: Der Pflichtzug P2 wurde gerade erfüllt
      *   (egal von welchem eigenen Stapel die Karte kam); nur ein bereits
      *   möglicher Tableau-Pflichtzug (P1) bleibt anrechenbar.
@@ -694,16 +725,39 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     private fun computeStoppClaimableFor(
         from: Pile,
         to: Pile,
-        preTableauMove: Triple<Pile, Card, Pile>?,
+        preTableauMoves: List<Triple<Pile, Card, Pile>>,
         preOwnMove: Triple<Pile, Card, Pile>?
     ): Triple<Pile, Card, Pile>? {
         if (!rules.stoppRuleEnabled || winner != null) return null
         return when {
-            to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU -> null
-            to.type == PileType.FOUNDATION -> preTableauMove
-            else -> preTableauMove ?: preOwnMove
+            to.type == PileType.FOUNDATION && from.type == PileType.TABLEAU ->
+                // P1 wurde gerade erfüllt – aber nur für genau diese eine Karte:
+                // Bestanden schon VOR dem Zug weitere Tableau-Pflichtzüge,
+                // bleiben sie anrechenbar (Issue #38).
+                remainingPreTableauMove(preTableauMoves)
+            to.type == PileType.FOUNDATION ->
+                // P2 wurde gerade erfüllt (egal von welchem eigenen Stapel):
+                // Nur ein zuvor möglicher Tableau-Pflichtzug (P1) bleibt
+                // anrechenbar.
+                remainingPreTableauMove(preTableauMoves)
+            else -> preTableauMoves.firstOrNull() ?: preOwnMove
         }
     }
+
+    /**
+     * Issue #38: Erster der VOR dem Zug erfassten Tableau-Pflichtzüge, der auch
+     * NACH dem Zug noch ausführbar ist – die Karte liegt noch oben auf ihrem
+     * Stapel und passt noch auf einen Ass-Stapel. Der gerade erfüllte Pflichtzug
+     * (Karte liegt nicht mehr oben) und neu ermöglichte Karten (z. B. ♦2 erst
+     * nach ♦A, weil sich der Ass-Stapel-Inhalt geändert hat) fallen heraus.
+     */
+    private fun remainingPreTableauMove(
+        preTableauMoves: List<Triple<Pile, Card, Pile>>
+    ): Triple<Pile, Card, Pile>? =
+        preTableauMoves.firstOrNull { candidate ->
+            candidate.first.top === candidate.second &&
+                foundations.any { foundation -> canMove(candidate.first, foundation) }
+        }
 
     /**
      * Der Gegner [byPlayer] ruft "Stopp!", weil der in [stoppClaimableFor]
