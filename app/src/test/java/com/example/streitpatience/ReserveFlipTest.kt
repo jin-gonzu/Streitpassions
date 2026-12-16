@@ -55,7 +55,17 @@ class ReserveFlipTest {
 
     @Test
     fun tapReserve_changesNothingButTopFaceUp() {
-        val reserve = game.reserves[game.currentPlayer]
+        // Deterministisches Brett ohne offenen Pflichtzug (Ass-Stapel):
+        // Bei offenem Pflichtzug setzt tapReserve() regelkonform einen
+        // Stopp-Anspruch (PO-Regel, Commit zu Issue #42) – das darf hier
+        // nicht zufällig vom gemischten Blatt abhängen.
+        for (pile in game.allPiles) pile.cards.clear()
+        game.clearMoveHistory()
+        game.resetGameState()
+        game.currentPlayer = 0
+        val reserve = game.reserves[0]
+        reserve.cards.add(Card(Suit.HERZ, 7, 0, faceUp = true))
+
         val playerBefore = game.currentPlayer
         val sizesBefore = game.allPiles.map { it.cards.size }
         val stoppClaimBefore = game.stoppClaimableFor
