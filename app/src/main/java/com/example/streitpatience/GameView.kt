@@ -40,6 +40,11 @@ class GameView(context: Context) : BaseGameView(context) {
     /** Oberkante des Spielfelds = Unterkante der HUD-Leiste (+ Lücke). */
     internal var boardTop = 0f
 
+    private companion object {
+        /** Zusatzpuffer zwischen Header-Trennlinie und oberer Spielerzone. */
+        const val TOP_ZONE_GAP = 6f
+    }
+
     /** Rendering (Zeichnen) und Drag/Touch/Animationen: spezialisierte Helfer. */
     internal val renderer = GameViewRenderer(this)
     internal val drag = GameDragController(this)
@@ -233,7 +238,9 @@ class GameView(context: Context) : BaseGameView(context) {
         positions.clear()
         // HUD-Leiste oben (Issue #29): Das Spielfeld beginnt unterhalb der Leiste
         // (Höhe wie in der Vorlage ExtraBaseGameView: 38 von 448 Referenz-Einheiten)
-        boardTop = (HUD_H + GAP_AFTER_HUD) * (h / REF_H)
+        // + TOP_ZONE_GAP: obere Spielerzone rutscht sichtbar unter die weiße
+        // Trennlinie des Headers (Überlappung in der klassischen Ansicht)
+        boardTop = (HUD_H + GAP_AFTER_HUD + TOP_ZONE_GAP) * (h / REF_H)
         // Untere Interaktionszeile (Issue #29b): Spielfeld endet oberhalb der
         // Zeile (48 Referenz-Einheiten, analog hudRect/GAP_AFTER_HUD oben) –
         // die Zeile verdeckt keine Stapel, der grüne Tisch scheint durch.
