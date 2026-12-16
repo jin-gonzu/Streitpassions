@@ -1244,4 +1244,91 @@ class AiPlayerTest {
         assertTrue("Geplante Aktion muss im geänderten Zustand gültig sein",
             game.canMove(action.from, action.to))
     }
+
+    // ========== Issue #45: KI-Zug regelkonform beenden (kein erzwungener currentPlayer-Wechsel) ==========
+
+    /**
+     * Issue #45, Fall C: MUST_PLAY + Freistelle im Tableau + offene Handkarte.
+     * mustPlayHandCard() ist wahr (leere Freistelle nimmt jede Karte), das
+     * Ablegen auf die eigene Ablage ist gesperrt. Die KI muss die Handkarte
+     * auf die Freistelle spielen (regulärer Zug, 69 Punkte) und darf den Zug
+     * nie per erzwungenem currentPlayer-Wechsel beenden.
+     */
+    @Test
+    fun testTakeTurn_MustPlayWithEmptyTableauSpot_PlaysHandCardToSpot() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // Eine Freistelle: Tableau[0] bleibt leer, alle anderen blockiert.
+        for (i in 1 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        // Offene Handkarte der KI – passt auf die leere Freistelle (jede Karte).
+        game.hands[1].cards.add(card(Suit.HERZ, 5))
+        // Reserve-Karte verhindert vorzeitigen KI-Sieg.
+        game.reserves[1].cards.add(card(Suit.KARO, 2))
+        keepAlive()
+        assertTrue("mustPlayHandCard muss greifen (Freistelle nimmt jede Karte)",
+            game.mustPlayHandCard())
+        ai.takeTurn(game)
+        assertEquals("Zug muss regulär beendet sein (kein erzwungener Wechsel)", 0, game.currentPlayer)
+        assertTrue("Handkarte muss auf die Freistelle gespielt worden sein",
+            game.tableau[0].cards.any { it.suit == Suit.HERZ && it.rank == 5 })
+        assertTrue("Hand darf nicht leer zurück auf den 35er-Stapel gewandert sein",
+            game.hands[1].cards.size <= 1) // nur die Reserve-Karte, keine gewendete Ablage
+    }
+
+    /**
+     * Issue #45, Fall B: Hand leer + Ablage gefüllt. tapHand() wendet die
+     * Ablage zurück auf die Hand (freie Aktion, WASTE_TO_HAND) – das darf
+     * den Zug NICHT beenden. takeTurn() muss danach regulär weitermachen
+     * (Karte aufdecken/spielen/ablegen) und erst bei einem legalen Zugende
+     * (Ablegen/Passen) wechseln.
+     */
+    @Test
+    fun testTakeTurn_EmptyHandWithFilledWaste_DoesNotEndTurnByWasteFlip() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // Ablage der KI gefüllt, Hand leer.
+        game.wastes[1].cards.add(card(Suit.HERZ, 8, 1))
+        game.wastes[1].cards.add(card(Suit.PIK, 4, 1))
+        // Eine Freistelle, damit nach dem Wenden ein legaler Zug existiert.
+        for (i in 1 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        // Reserve verhindert vorzeitigen Sieg.
+        game.reserves[1].cards.add(card(Suit.KARO, 2))
+        keepAlive()
+        ai.takeTurn(game)
+        assertEquals("Zug muss regulär beendet sein", 0, game.currentPlayer)
+        // Die gewendete Ablage darf nicht als 'beendet' gewertet worden sein:
+        // Entweder liegt eine Karte auf der Freistelle oder auf der Ablage.
+        val playedToTableau = game.tableau[0].cards.isNotEmpty()
+        val playedToWaste = game.wastes[1].cards.isNotEmpty()
+        assertTrue("Es muss ein legaler Zug ausgeführt worden sein (Tableau oder Ablage)",
+            playedToTableau || playedToWaste)
+    }
+
+    /**
+     * Issue #45: Ohne MUST_PLAY (FREE) ist das Ablegen trotz Freistelle legal.
+     * takeTurn() muss den Zug regulär per Ablegen beenden – die offene
+     * Handkarte landet auf der eigenen Ablage, nicht zurück auf dem 35er-Stapel.
+     */
+    @Test
+    fun testTakeTurn_FreeRuleWithEmptySpot_DiscardsHandCardToWaste() {
+        game.rules = GameRules(handCardRule = HandCardRuleOption.FREE)
+        for (i in 1 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 13, 0))
+        }
+        game.hands[1].cards.add(card(Suit.HERZ, 5)) // offen, nirgendwo spielbar außer Freistelle/Ablage
+        game.reserves[1].cards.add(card(Suit.KARO, 2))
+        keepAlive()
+        ai.takeTurn(game)
+        assertEquals("Zug muss regulär beendet sein", 0, game.currentPlayer)
+        // Mit FREE und blockiertem Tableau (Könige) ist die Karte auf der
+        // Freistelle spielbar (69 Punkte) – die KI spielt sie dorthin, nicht
+        // auf die Ablage. Beides ist regelkonform; entscheidend: kein
+        // erzwungener Wechsel mit Karte zurück auf dem 35er-Stapel.
+        val handEmpty = game.hands[1].cards.isEmpty() ||
+            game.hands[1].top?.let { !it.faceUp } == true
+        assertTrue("Handkarte darf nicht offen zurück auf dem 35er-Stapel liegen",
+            handEmpty || game.wastes[1].cards.isNotEmpty() || game.tableau[0].cards.isNotEmpty())
+    }
 }

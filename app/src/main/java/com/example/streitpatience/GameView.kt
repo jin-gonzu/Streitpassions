@@ -184,13 +184,15 @@ class GameView(context: Context) : BaseGameView(context) {
             }
         } else {
             if (BuildConfig.DEBUG) GameLog.add("aiStep: maxAiStepsPerTurn erreicht, Sicherheitsnetz")
-            // Sicherheitsnetz: Zug der KI notfalls erzwingen (ablegen oder abgeben).
-            // Die oberste Handkarte wird NICHT direkt per faceUp aufgedeckt: Ohne
-            // Historien-Eintrag ließe undo() sie aufgedeckt (Issue #27). tapHand()
-            // deckt sie beim folgenden Schritt regulär auf (Issue #14); erst dann
-            // nimmt move() sie auf die Ablage an.
-            val hand = game.hands[1]
-            if (!game.move(hand, game.wastes[1])) game.tapHand(hand)
+            // Sicherheitsnetz (Issue #45): Reguläre KI-Aktion ausführen statt
+            // rohem move/tapHand – bei MUST_PLAY + Freistelle löst chooseAction()
+            // den Zug regelkonform auf (Handkarte → Freistelle), statt in eine
+            // Endlosschleife zu geraten oder den Zug regelwidrig zu beenden.
+            try {
+                ai.executeNext(game)
+            } catch (e: Exception) {
+                Log.e(TAG, "KI-Sicherheitsnetz (maxAiStepsPerTurn) fehlgeschlagen", e)
+            }
         }
         invalidate()
         scheduleAiIfTurn()
@@ -201,35 +203,31 @@ class GameView(context: Context) : BaseGameView(context) {
     }
 
     /**
-     * Issue #36: Not-Ausgang nach wiederholt fehlgeschlagenen KI-Schritten
-     * (siehe [aiRetryGuard]): Statt eines Endlos-Retrys wird der KI-Zug als
-     * 'passen' behandelt und abgegeben. Bevorzugt werden reguläre Spiel-
-     * Aktionen mit Historien-Eintrag (tapHand = echte Zug-Abgabe bzw.
-     * Ablegen auf die eigene Ablage als Zugende); erst wenn auch das
-     * fehlschlägt oder den Zug nicht beendet, wird der Zugwechsel als
-     * letzter Fallback erzwungen. Jeder Pfad macht entweder den Zug beendet
-     * oder Fortschritt (Karte aufdecken/Ablage wenden) – ein Endlos-Retry
-     * kann daraus nicht mehr entstehen.
+     * Issue #36/#45: Not-Ausgang nach wiederholt fehlgeschlagenen KI-Schritten
+     * (siehe [aiRetryGuard]): Statt eines Endlos-Retrys wird versucht, den
+     * KI-Zug regelkonform zu beenden. Nur bei leerer Hand UND leerer Ablage
+     * ist der PASS über tapHand() ein legales Zugende; in jedem anderen Fall
+     * wird eine reguläre KI-Aktion ausgeführt ([AiPlayer.executeNext]) –
+     * chooseAction() findet z. B. bei MUST_PLAY + Freistelle den legalen
+     * Hand→Freistelle-Zug, sonst das Ablegen auf die eigene Ablage.
+     * Ein erzwungener `currentPlayer`-Wechsel aus der View entfällt (Issue #45):
+     * Er umging die Zugende-Regel in Game.kt – die Ablage wanderte zurück auf
+     * den 35er-Stapel bzw. die offene Handkarte blieb liegen.
      */
     private fun passAiTurn() {
         val hand = game.hands[1]
         try {
             if (hand.cards.isEmpty() && game.wastes[1].cards.isEmpty()) {
-                // Leere Hand + leere Ablage: tapHand gibt den Zug regulär ab.
+                // Fall A: Leere Hand + leere Ablage → legaler PASS via tapHand.
                 game.tapHand(hand)
-            } else if (!game.move(hand, game.wastes[1])) {
-                // Ablegen nicht möglich (z. B. Karte verdeckt): tapHand deckt
-                // auf bzw. wendet die Ablage – der nächste Schritt kann den
-                // Zug dann regulär oder erneut über diesen Not-Ausgang beenden.
-                game.tapHand(hand)
+            } else {
+                // Fall B/C (Issue #45): Reguläre KI-Aktion ausführen statt
+                // erzwungenem Zugwechsel – so endet der Zug nur über ein
+                // legales Ablegen/Passen oder die KI macht regulären Fortschritt.
+                ai.executeNext(game)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Auch die Abgabe des KI-Zugs schlug fehl", e)
-        }
-        if (game.currentPlayer == 1 && !game.isGameOver()) {
-            Log.e(TAG, "Zugwechsel nach KI-Abbruch wird erzwungen (Not-Fallback)")
-            if (BuildConfig.DEBUG) GameLog.add("KI-Not-Fallback: Zugwechsel erzwungen")
-            game.currentPlayer = 0
         }
     }
 
