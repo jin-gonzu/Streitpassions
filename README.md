@@ -26,6 +26,29 @@
 - Blockade-Erkennung: Spiel endet als Unentschieden
 - **Selbst-Update-System:** Prüft beim Start auf neue GitHub-Releases, lädt die APK per `DownloadManager` herunter, verifiziert die SHA256-Prüfsumme gegen `version.json` und installiert über den `FileProvider`
 
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/classic_eigener_zug.svg" width="270" alt="Klassisches Layout, eigener Zug"></td>
+    <td><img src="docs/screenshots/drag_ziel_hervorhebung.svg" width="270" alt="Drag mit hervorgehobenen Zielen"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Klassisches Layout – eigener Zug (Zonen-Panels, Count-Chips, HUD-Pille)</sub></td>
+    <td align="center"><sub>Drag &amp; Drop – gültige Ziele grün hervorgehoben</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/gegnerzug_stopp.svg" width="270" alt="Gegnerzug mit Stopp-Anspruch"></td>
+    <td><img src="docs/screenshots/menue.svg" width="270" alt="Ueberlauf-Menue"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Gegnerzug – „Stopp!“-Pille aktiv, letzter Gegnerzug blau markiert</sub></td>
+    <td align="center"><sub>Überlauf-Menü (⋮)</sub></td>
+  </tr>
+</table>
+
+<sub>Vektor-Rekonstruktion des Spielfelds aus den Canvas-Zeichenfunktionen (`GameViewRenderer` / `BoardLayout`): Layout, Farben, Schrift- und Kartenmaße entsprechen exakt dem Code.</sub>
+
 ## Projektstruktur
 
 ```
