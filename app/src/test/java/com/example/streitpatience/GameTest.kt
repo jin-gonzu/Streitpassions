@@ -777,6 +777,8 @@ class GameTest {
     @Test
     fun testTapHand_EmptyHand_FlipsWasteAsFreeAction() {
         game.newGame()
+        // Deterministisch: keine offenen Pflichtzuege auf dem Zufallsbrett
+        game.allPiles.forEach { it.cards.clear() }
         // Leere die Hand und fülle den Waste
         game.currentPlayer = 0
         game.hands[0].cards.clear()
@@ -822,6 +824,9 @@ class GameTest {
     @Test
     fun testTapHand_RevealCard_KeepsPlayerAndStoppState() {
         game.newGame()
+        // Deterministisch: keine offenen Pflichtzuege auf dem Zufallsbrett
+        game.allPiles.forEach { it.cards.clear() }
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, false))
         game.currentPlayer = 0
         val initialPlayer = game.currentPlayer
         val initialHandSize = game.hands[0].cards.size

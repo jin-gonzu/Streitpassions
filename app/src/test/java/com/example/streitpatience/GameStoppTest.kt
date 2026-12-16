@@ -1016,24 +1016,30 @@ class GameStoppTest {
     }
 
     /**
-     * Hausregel AN: Das Wenden der Ablage (tapHand bei leerer Hand, belegter
-     * Ablage) ist eine freie Aktion und erzeugt keinen Stopp-Anspruch –
-     * auch wenn die oberste Waste-Karte auf einen Ass-Stapel passen würde.
-     * (Bisher nur für wasteCardsPlayable = false getestet.)
+     * PO-Regel: Ablage wenden (tapHand bei leerer Hand, belegter Ablage) ist
+     * bei offenem Pflichtzug eine Pflichtzugverletzung. Hausregel AN
+     * (wasteCardsPlayable): Die offene Waste-Top (Karo-Ass) ist selbst P2 –
+     * wendet der Spieler stattdessen, entsteht ein Stopp-Anspruch.
      */
     @Test
-    fun testWasteRule_Enabled_TapHandFlipWaste_NoClaim() {
+    fun testWasteRule_Enabled_TapHandFlipWaste_IsClaimable() {
         game.newGame()
         clearBoard()
         game.rules = classicRules() // wasteCardsPlayable = true
         val p = game.currentPlayer
-        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true)) // würde auf leeren Ass-Stapel passen
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true)) // P2: Waste-Ass auf leeren Ass-Stapel
         game.tapHand(game.hands[p]) // Hand leer -> Ablage wenden
-        assertNull("Wenden der Ablage erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
-        assertNull(game.stoppClaimableMove)
-        assertEquals("Spieler bleibt am Zug (freie Aktion)", p, game.currentPlayer)
+        assertEquals("Wenden trotz offenem Waste-P2 -> Anspruch", p, game.stoppClaimableFor)
+        assertEquals(PileType.WASTE, game.stoppClaimableMove?.first?.type)
+        assertEquals("Spieler bleibt am Zug (freie Aktion, aber Anspruch offen)", p, game.currentPlayer)
         assertEquals("Karten liegen jetzt verdeckt auf der Hand", 1, game.hands[p].cards.size)
-        assertFalse("Gewendete Karte ist verdeckt", game.hands[p].top!!.faceUp)
+
+        assertTrue(game.claimStopp(1 - p))
+        assertFalse("Ablage wiederhergestellt: Hand leer", game.hands[p].cards.isNotEmpty())
+        assertEquals("Karo-Ass liegt wieder oben auf der Ablage", Suit.KARO, game.wastes[p].top?.suit)
+        assertEquals(1, game.wastes[p].top?.rank)
+        assertTrue("Ablage-Karte wieder offen", game.wastes[p].top!!.faceUp)
+        assertEquals(1 - p, game.currentPlayer)
     }
 
     /**
@@ -1170,23 +1176,35 @@ class GameStoppTest {
     }
 
     /**
-     * Ablage wenden (Waste -> Hand) bleibt freie Aktion ohne Stopp-Anspruch,
-     * auch wenn ein P1 offen ist (PO: nur das Aufdecken ist Fehler; Wenden
-     * ist Issue #44 / testWasteRule_Enabled_TapHandFlipWaste_NoClaim).
+     * PO-Regel: Auch das Wenden der Ablage ist bei offenem P1 eine
+     * Pflichtzugverletzung (Tableau-Ass offen, Spieler wendet stattdessen).
      */
     @Test
-    fun testStopp_WasteFlip_WithOpenTableauP1_NotClaimable() {
+    fun testStopp_WasteFlip_WithOpenTableauP1_IsClaimable() {
         game.newGame()
         clearBoard()
         game.rules = classicRules()
         val p = game.currentPlayer
         game.tableau[0].cards.add(Card(Suit.PIK, 1, p, true)) // P1 offen
         game.wastes[p].cards.add(Card(Suit.KARO, 7, p, true))
+        game.wastes[p].cards.add(Card(Suit.HERZ, 9, p, true))  // zwei Ablage-Karten
         game.tapHand(game.hands[p]) // Hand leer -> Ablage wenden
-        assertNull("Wenden ist freie Aktion, kein Anspruch trotz P1", game.stoppClaimableFor)
+        assertEquals("Wenden trotz offenem P1 -> Anspruch", p, game.stoppClaimableFor)
+        assertEquals(PileType.TABLEAU, game.stoppClaimableMove?.first?.type)
         assertEquals(p, game.currentPlayer)
-        assertEquals(1, game.hands[p].cards.size)
-        assertFalse(game.claimStopp(1 - p))
+        assertEquals(2, game.hands[p].cards.size)
+
+        assertTrue(game.claimStopp(1 - p))
+        // Ablage vollständig wiederhergestellt: Reihenfolge und faceUp.
+        assertTrue("Hand nach Stopp leer", game.hands[p].cards.isEmpty())
+        assertEquals(2, game.wastes[p].cards.size)
+        assertEquals(Suit.KARO, game.wastes[p].cards[0].suit)
+        assertEquals(7, game.wastes[p].cards[0].rank)
+        assertEquals(Suit.HERZ, game.wastes[p].top?.suit)
+        assertEquals(9, game.wastes[p].top?.rank)
+        assertTrue(game.wastes[p].cards.all { it.faceUp })
+        assertEquals(1 - p, game.currentPlayer)
+        assertEquals(PileType.WASTE, game.lastStopp?.playedFrom?.type)
     }
 
     // ========== Fehler-Erkennung: weitere P1/P2-Szenarien ==========
