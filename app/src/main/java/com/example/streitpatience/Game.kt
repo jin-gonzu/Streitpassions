@@ -322,11 +322,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         val previousFromSize = from.cards.size
         val previousToSize = to.cards.size
         val fromWasFaceUp = if (from.type == PileType.RESERVE && from.cards.size > 1) from.cards[from.cards.lastIndex - 1].faceUp else null
-        // Hausregel autoRevealReserveTop = false: Die Top-Karte des eigenen
-        // 13er-Stapels darf verdeckt genommen werden (isSource) und wird erst
-        // beim Nehmen aufgedeckt – undo() muss sie danach wieder zudecken.
-        val takenWasFaceUp = if (from.type == PileType.RESERVE && !card.faceUp) false else null
-        
+
         // Pflichtzüge VOR dem Zug erfassen: Ein Zug auf den Ass-Stapel darf keinen
         // Stopp-Anspruch wegen eines erst dadurch freigeschalteten Pflichtzugs
         // (z. B. ♦2 erst nach ♦A) erzeugen – dieser Zug war dann korrekt.
@@ -341,11 +337,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             // Hausregel autoRevealReserveTop (Default true = bisheriges
             // Verhalten): Nur bei automatischer Aufdeckung wird die neue
             // Top-Karte des 13er-Stapels aufgedeckt; bei false bleibt sie
-            // verdeckt, bis sie genommen wird.
+            // verdeckt, bis der Spieler sie per tapReserve() aufdeckt.
+            // Die genommene Karte war bereits offen (isSource verlangt
+            // faceUp) und bleibt offen.
             if (rules.autoRevealReserveTop) from.top?.faceUp = true
-            // Die genommene Karte liegt nach dem Nehmen offen – bei verdeckter
-            // Top-Karte (Regel aus) wird sie genau in diesem Moment aufgedeckt.
-            card.faceUp = true
         }
         
         // Speichere den Zug in der Historie
@@ -356,7 +351,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             previousFromSize = previousFromSize,
             previousToSize = previousToSize,
             fromWasFaceUp = fromWasFaceUp,
-            takenWasFaceUp = takenWasFaceUp,
             previousCurrentPlayer = currentPlayer,
             wasEndsTurn = endsTurn,
             previousStoppClaimableFor = stoppClaimableFor,
@@ -828,10 +822,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             if (lastMove.fromWasFaceUp != null && lastMove.from.cards.size >= 2) {
                 lastMove.from.cards[lastMove.from.cards.lastIndex - 1].faceUp = lastMove.fromWasFaceUp
             }
-            // Hausregel autoRevealReserveTop = false: Wurde die verdeckte
-            // Top-Karte des 13er-Stapels genommen (und dabei aufgedeckt),
-            // wird auch sie wieder zugedeckt.
-            if (lastMove.takenWasFaceUp != null) lastMove.card?.faceUp = lastMove.takenWasFaceUp
             moveHistory.remove(lastMove)
             if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
         }

@@ -33,13 +33,6 @@ data class MoveHistory(
     val previousFromSize: Int,
     val previousToSize: Int,
     val fromWasFaceUp: Boolean? = null,
-    /**
-     * Face-Up-Zustand der GEBENENEN Karte vor dem Zug (null = unverändert).
-     * Nur gesetzt, wenn eine verdeckte Top-Karte des 13er-Stapels genommen
-     * wurde (Hausregel autoRevealReserveTop = false) – undo() deckt sie
-     * wieder zu.
-     */
-    val takenWasFaceUp: Boolean? = null,
     val previousCurrentPlayer: Int,
     val wasEndsTurn: Boolean,
     /** Anzahl der Karten bei einem Kartenfolgen-Zug (1 = normaler Einzelzug). */
@@ -156,11 +149,6 @@ internal fun Game.undoLastMove(): Boolean {
     // Entferne die Karte aus dem Ziel-Stapel und lege sie zurück auf den Quell-Stapel
     lastMove.from.cards.add(lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex))
 
-    // Hausregel autoRevealReserveTop = false: Wurde die verdeckte Top-Karte des
-    // 13er-Stapels genommen (und dabei in move() aufgedeckt), stellt undo()
-    // den verdeckten Zustand wieder her.
-    if (lastMove.takenWasFaceUp != null) lastMove.card?.faceUp = lastMove.takenWasFaceUp
-
     // Stelle den Face-Up-Status der freigelegten Reserve-Karte wieder her
     if (lastMove.from.type == PileType.RESERVE && lastMove.fromWasFaceUp != null) {
         lastMove.from.cards.getOrNull(lastMove.from.cards.lastIndex - 1)
@@ -197,7 +185,6 @@ internal fun writeMoveHistory(
         dest.writeInt(m.insertIndex)
         dest.writeInt(m.previousStoppClaimableFor ?: -1)
         dest.writeInt(if (m.previousStoppHint) 1 else 0)
-        dest.writeInt(when (m.takenWasFaceUp) { null -> -1; false -> 0; true -> 1 })
     }
 }
 
@@ -229,8 +216,7 @@ internal fun readMoveHistory(src: Parcel, allPiles: List<Pile>): MutableList<Mov
             insertIndex = src.readInt(),
             kind = kind,
             previousStoppClaimableFor = src.readInt().takeIf { it >= 0 },
-            previousStoppHint = src.readInt() == 1,
-            takenWasFaceUp = src.readInt().let { v -> if (v < 0) null else v == 1 }
+            previousStoppHint = src.readInt() == 1
         ))
     }
     return history

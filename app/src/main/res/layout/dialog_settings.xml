@@ -339,6 +339,86 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Abschnitt: KI -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="@string/settings_section_ai"
+                android:textAllCaps="true"
+                android:letterSpacing="0.15"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <!-- KI-Geschwindigkeit: Erklärtext links, 3 Optionen untereinander rechts -->
+            <LinearLayout
+                android:id="@+id/settings_ai_speed_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_settings_tile"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/settings_ai_speed_sub"
+                        android:textColor="@color/onboarding_ink_soft"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/settings_ai_speed_segment"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_cardstyle_segment"
+                    android:padding="3dp">
+
+                    <TextView
+                        android:id="@+id/settings_ai_speed_fast"
+                        android:layout_width="110dp"
+                        android:layout_height="30dp"
+                        android:gravity="center"
+                        android:text="@string/ai_speed_fast"
+                        android:textColor="@color/onboarding_ink_soft"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/settings_ai_speed_normal"
+                        android:layout_width="110dp"
+                        android:layout_height="30dp"
+                        android:gravity="center"
+                        android:text="@string/ai_speed_normal"
+                        android:textColor="@color/onboarding_ink_soft"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/settings_ai_speed_slow"
+                        android:layout_width="110dp"
+                        android:layout_height="30dp"
+                        android:gravity="center"
+                        android:text="@string/ai_speed_slow"
+                        android:textColor="@color/onboarding_ink_soft"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- Hilfe: Zug-Hinweise als Switch-Zeile (Stil der Hausregel-Zeilen) -->
             <LinearLayout
                 android:layout_width="match_parent"

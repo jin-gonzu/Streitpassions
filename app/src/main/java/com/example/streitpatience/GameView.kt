@@ -81,8 +81,12 @@ class GameView(context: Context) : BaseGameView(context) {
             invalidate()
         }
 
-    /** Verzögerung zwischen zwei KI-Aktionen in Millisekunden (im Debug länger, damit man mitverfolgen kann). */
-    private val aiStepDelayMs = if (BuildConfig.DEBUG) 1500L else 2000L
+    /**
+     * Verzögerung zwischen zwei KI-Aktionen in Millisekunden – aus den
+     * Einstellungen (KI-Geschwindigkeit: schnell 500 / normal 2000 / langsam
+     * 5000). MainActivity setzt den Wert bei Einstellungsänderung.
+     */
+    var aiStepDelayMs: Long = LayoutSettings(context).loadAiSpeed().delayMs
 
     /** Sicherheitsnetz: maximale KI-Aktionen pro Zug. */
     private val maxAiStepsPerTurn = 400
@@ -348,6 +352,11 @@ class GameView(context: Context) : BaseGameView(context) {
         // Schattierung, einziger Button „Klopfen“, solange ein Stopp-Anspruch
         // offen ist; sonst zeigt die Zeile die Statuszeile.
         renderer.drawActionsBar(canvas, isStoppClaimable() && stoppClaimAllowed())
+
+        // Debug-Builds: Badge, wann der Spieler gegen die KI einen Fehler gemacht
+        // hat und klopfen könnte (offener Stopp-Anspruch gegen Spieler 0) –
+        // im Release wird dieser Aufruf über BuildConfig.DEBUG nie erreicht.
+        if (BuildConfig.DEBUG) renderer.drawDebugStoppIndicator(canvas)
         renderer.drawInspectOverlay(canvas)
         // 13er-Stapel-Inspektion (Issue #41): zentrale Ansicht der Basis,
         // über allem außer dem End-Screen.

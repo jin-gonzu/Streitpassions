@@ -93,6 +93,7 @@
     <!-- Layout-Auswahl -->
     <string name="settings_section_layout">Spielbrett-Layout</string>
     <string name="settings_section_cards">Karten</string>
+    <string name="settings_section_ai">KI</string>
     <string name="settings_layout_classic">Klassisch</string>
     <string name="settings_layout_classic_sub">4 Reihen, Ass-Stapel Mitte</string>
     <string name="settings_layout_zones">Zonen</string>
@@ -107,6 +108,10 @@
     <string name="card_style_classic_short">Klassisch</string>
     <string name="settings_hint_title">Hilfe</string>
     <string name="settings_hint_desc">Beim Ziehen einer Karte werden erlaubte Ziele grün markiert.</string>
+    <string name="settings_ai_speed_sub">Tempo des Computergegners zwischen seinen Zügen</string>
+    <string name="ai_speed_fast">Schnell</string>
+    <string name="ai_speed_normal">Normal</string>
+    <string name="ai_speed_slow">Langsam</string>
     <string name="settings_changes_instant">Änderungen werden sofort übernommen</string>
 
     <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->

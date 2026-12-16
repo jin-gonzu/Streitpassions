@@ -475,6 +475,65 @@ internal class GameViewRenderer(private val view: GameView) {
         }
     }
 
+    // ========== Debug-Indikator „Klopfen möglich“ (nur Debug-Builds) ==========
+
+    /** Vorheriger stoppClaimableFor-Wert für die Flanken-Erkennung im GameLog. */
+    private var prevDebugStoppClaimable: Int? = null
+
+    /**
+     * Nur Debug (Aufruf in GameView.onDraw hinter BuildConfig.DEBUG): Badge,
+     * sobald gegen den menschlichen Spieler („ich“, gegen die KI Spieler 0) ein
+     * offener Stopp-Anspruch besteht – die KI also „Stopp!“ rufen könnte
+     * (game.stoppClaimableFor == 0). Das Badge liegt zentriert direkt über der
+     * unteren Interaktionszeile (mit Klopfen-Pille) und nennt den übersehenen
+     * Pflichtzug (game.stoppClaimableMove). Im Release-Build wird die Funktion
+     * nie aufgerufen.
+     */
+    fun drawDebugStoppIndicator(canvas: Canvas) {
+        val g = view.game
+        val claimable = g.stoppClaimableFor
+        if (g.vsAi && !g.isGameOver() && claimable == 0 && prevDebugStoppClaimable != 0) {
+            val m = g.stoppClaimableMove
+            GameLog.add(
+                "DEBUG Stopp-Anspruch gegen Spieler 0 (ich) offen – KI könnte klopfen" +
+                    (m?.let { " – Pflichtzug: ${GameLog.card(it.second)} ${it.first.type} -> ${it.third.type}" } ?: "")
+            )
+        }
+        prevDebugStoppClaimable = claimable
+        if (!g.vsAi || g.isGameOver() || claimable != 0) return
+
+        val u = (view.width / REF_W).coerceAtLeast(1f)
+        val move = g.stoppClaimableMove
+        val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
+        val text = "DEBUG: Stopp! möglich – KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.MONOSPACE
+        paint.textSize = 11f * u
+        val padX = 10f * u
+        val padY = 5f * u
+        val tw = paint.measureText(text)
+        val cx = view.width / 2f
+        val bottom = view.actionsRect.top - 6f * u
+        val rect = RectF(
+            cx - tw / 2f - padX, bottom - paint.textSize - 2 * padY,
+            cx + tw / 2f + padX, bottom
+        )
+        // halbtransparente rote Pille mit weißem Rand
+        paint.color = Color.argb(210, 178, 34, 34)
+        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * u
+        paint.color = Color.WHITE
+        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint)
+        // Text mittig in der Pille
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        canvas.drawText(text, cx, rect.centerY() - (paint.ascent() + paint.descent()) / 2f, paint)
+        paint.typeface = null
+    }
+
     fun drawCard(
         canvas: Canvas,
         card: Card,

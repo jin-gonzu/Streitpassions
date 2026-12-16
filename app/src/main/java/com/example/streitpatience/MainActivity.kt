@@ -507,6 +507,9 @@ class MainActivity : Activity() {
                 extraGameView.invalidate()
                 extraVerticalGameView.invalidate()
             },
+            onAiSpeedChanged = { speed ->
+                gameView.aiStepDelayMs = speed.delayMs
+            },
             onClose = { dialog.dismiss() }
         )
         dialog.show()

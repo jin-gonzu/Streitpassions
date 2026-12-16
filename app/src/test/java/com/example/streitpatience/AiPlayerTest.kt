@@ -43,6 +43,27 @@ class AiPlayerTest {
     }
 
     @Test
+    fun testChooseAction_RevealsFaceDownReserveTop() {
+        // Eigene 13er-Top-Karte verdeckt: Die KI deckt sie per tapReserve auf
+        // (freie Aktion), bevor sie irgendeinen Kartenzug wählt.
+        game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+        game.hands[0].cards.add(card(Suit.HERZ, 1, 0))
+        val action = ai.chooseAction(game)
+        assertEquals(AiAction.TapReserve, action)
+        assertTrue(ai.executeNext(game))
+        assertTrue(game.reserves[1].top?.faceUp == true)
+    }
+
+    @Test
+    fun testChooseAction_FaceUpReserveTopDoesNotTapReserve() {
+        // Eigene 13er-Top-Karte bereits offen: kein TapReserve, sondern normaler Zug
+        game.reserves[1].cards.add(card(Suit.HERZ, 1, 1, true))
+        game.hands[0].cards.add(card(Suit.HERZ, 2, 0))
+        val action = ai.chooseAction(game)
+        assertTrue("Erwartet Play (Ass auf leeren Ass-Stapel), war $action", action is AiAction.Play)
+    }
+
+    @Test
     fun testChooseAction_NoneWhenNotAiTurn() {
         game.currentPlayer = 0
         assertTrue(ai.chooseAction(game) is AiAction.None)
@@ -642,7 +663,8 @@ class AiPlayerTest {
         // Schwelle. Der Ass-Stapel-Zug (99, Tempo) muss dem Streit
         // (92 + 15 = 107) weichen.
         foundationVsStreitScenario()
-        repeat(4) { game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, false)) }
+        // Reserve-Karten aufgedeckt, damit die KI nicht zuerst tapReserve wählt
+        repeat(4) { game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, true)) }
         val action = ai.chooseAction(game)
         assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
         action as AiAction.Play
@@ -655,7 +677,8 @@ class AiPlayerTest {
         // Gegenprobe: Nahezu ausgeglichene Lage (2 vs. 1 Restkarten) ->
         // Status quo, der Ass-Stapel-Zug (99) bleibt vor dem Streit (92).
         foundationVsStreitScenario()
-        game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, false))
+        // Reserve-Karte aufgedeckt, damit die KI nicht zuerst tapReserve wählt
+        game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, true))
         val action = ai.chooseAction(game)
         assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
         action as AiAction.Play

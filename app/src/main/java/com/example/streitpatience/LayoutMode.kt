@@ -51,10 +51,19 @@ class LayoutSettings(context: Context) {
         prefs.edit().putBoolean(KEY_MOVE_HINTS, enabled).apply()
     }
 
+    /** Geschwindigkeit des Computergegners (Default: NORMAL). */
+    fun loadAiSpeed(): AiSpeed =
+        AiSpeed.fromValue(prefs.getString(KEY_AI_SPEED, null))
+
+    fun saveAiSpeed(speed: AiSpeed) {
+        prefs.edit().putString(KEY_AI_SPEED, speed.value).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "streitpatience_layout"
         const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_CARD_STYLE = "card_style"
         private const val KEY_MOVE_HINTS = "move_hints"
+        private const val KEY_AI_SPEED = "ai_speed"
     }
 }

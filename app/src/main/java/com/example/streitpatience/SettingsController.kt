@@ -29,6 +29,7 @@ internal class SettingsController(
     private val onLayoutChanged: (LayoutMode) -> Unit,
     private val onCardStyleChanged: (CardStyle) -> Unit,
     private val onMoveHintsChanged: (Boolean) -> Unit,
+    private val onAiSpeedChanged: (AiSpeed) -> Unit,
     private val onClose: () -> Unit
 ) {
 
@@ -47,6 +48,8 @@ internal class SettingsController(
 
     private val layoutTiles: List<LayoutTile>
     private val cardStyleOptions: List<Pair<TextView, CardStyle>>
+    private val aiSpeedOptions: List<Pair<TextView, AiSpeed>>
+    private var selectedAiSpeed: AiSpeed = layoutSettings.loadAiSpeed()
 
     init {
         layoutTiles = listOf(
@@ -78,6 +81,21 @@ internal class SettingsController(
             }
         }
         applyCardStyleSelection()
+
+        aiSpeedOptions = listOf(
+            root.findViewById<TextView>(R.id.settings_ai_speed_fast) to AiSpeed.FAST,
+            root.findViewById<TextView>(R.id.settings_ai_speed_normal) to AiSpeed.NORMAL,
+            root.findViewById<TextView>(R.id.settings_ai_speed_slow) to AiSpeed.SLOW
+        )
+        for ((view, speed) in aiSpeedOptions) {
+            view.setOnClickListener {
+                selectedAiSpeed = speed
+                layoutSettings.saveAiSpeed(speed)   // sofort übernehmen
+                applyAiSpeedSelection()
+                onAiSpeedChanged(speed)
+            }
+        }
+        applyAiSpeedSelection()
 
         val hintSwitch = root.findViewById<android.widget.Switch>(R.id.settings_hint_switch)
         hintSwitch.isChecked = layoutSettings.loadMoveHints()
@@ -140,6 +158,17 @@ internal class SettingsController(
         val inkSoft = ContextCompat.getColor(context, R.color.onboarding_ink_soft)
         for ((view, style) in cardStyleOptions) {
             val active = style == selectedCardStyle
+            view.background = if (active) ContextCompat.getDrawable(context, R.drawable.bg_cardstyle_pill_active) else null
+            view.setTextColor(if (active) 0xFFFFFFFF.toInt() else inkSoft)
+            view.paint.isFakeBoldText = active
+        }
+    }
+
+    /** Aktive KI-Speed-Pille: Terrakotta mit weißem Text; inaktiv transparent. */
+    private fun applyAiSpeedSelection() {
+        val inkSoft = ContextCompat.getColor(context, R.color.onboarding_ink_soft)
+        for ((view, speed) in aiSpeedOptions) {
+            val active = speed == selectedAiSpeed
             view.background = if (active) ContextCompat.getDrawable(context, R.drawable.bg_cardstyle_pill_active) else null
             view.setTextColor(if (active) 0xFFFFFFFF.toInt() else inkSoft)
             view.paint.isFakeBoldText = active

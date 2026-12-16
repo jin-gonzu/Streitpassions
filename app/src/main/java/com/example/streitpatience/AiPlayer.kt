@@ -92,6 +92,14 @@ sealed interface AiAction {
     ) : CardMove
 
     data object TapHand : AiAction
+
+    /**
+     * Eigene 13er-Stapel-Top-Karte manuell aufdecken (Game.tapReserve).
+     * Freie Aktion ohne Zugwechsel – die KI führt sie immer aus, wenn die
+     * Top-Karte ihres Dreizehner-Stapels verdeckt ist, damit die Karte
+     * spielbar wird (reine Information, kein Risiko).
+     */
+    data object TapReserve : AiAction
     data object None : AiAction
 }
 
@@ -268,6 +276,10 @@ class AiPlayer(
         }
         visitedTurnStates.add(boardKey(game))
 
+        // Eigene verdeckte 13er-Top-Karte immer zuerst aufdecken – freie
+        // Aktion, macht die Karte spielbar, nie schädlich.
+        revealReserveIfFaceDown(game)?.let { return it }
+
         // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
         if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
             val expected = if (planPos == 0) planBaseKey else planAfterKeys[planPos - 1]
@@ -305,11 +317,23 @@ class AiPlayer(
     }
 
     /**
-     * Fallback ohne bewerteten Zug: Handkarte aufdecken, aufgedeckte Handkarte
-     * auf die eigene Ablage legen (Zugende), Ablage zurücknehmen oder – bei
-     * leerer Hand und Ablage – den Zug abgeben (TapHand/Passen).
+     * Prüft, ob die oberste Karte des eigenen 13er-Stapels verdeckt liegt,
+     * und gibt dann [AiAction.TapReserve] zurück – sonst null. Die KI deckt
+     * die Karte immer auf: reine Informationsaktion ohne Zugwechsel.
+     */
+    private fun revealReserveIfFaceDown(game: Game): AiAction? {
+        val top = game.reserves[player].top ?: return null
+        return if (!top.faceUp) AiAction.TapReserve else null
+    }
+
+    /**
+     * Fallback ohne bewerteten Zug: Verdeckte 13er-Top-Karte aufdecken,
+     * Handkarte aufdecken, aufgedeckte Handkarte auf die eigene Ablage legen
+     * (Zugende), Ablage zurücknehmen oder – bei leerer Hand und Ablage – den
+     * Zug abgeben (TapHand/Passen).
      */
     private fun fallbackAction(game: Game): AiAction {
+        revealReserveIfFaceDown(game)?.let { return it }
         val hand = game.hands[player]
         val top = hand.top
         if (top != null && !top.faceUp) {
@@ -365,13 +389,15 @@ class AiPlayer(
                 if (BuildConfig.DEBUG) GameLog.add("KI planTurn: Loop in der Planung erkannt – Abbruch")
                 break
             }
-            val simAction: AiAction = bestMove(sim) ?: fallbackAction(sim)
+            val simAction: AiAction =
+                revealReserveIfFaceDown(sim) ?: bestMove(sim) ?: fallbackAction(sim)
             if (simAction is AiAction.None) break
             when (simAction) {
                 is AiAction.Play -> sim.move(simAction.from, simAction.to)
                 is AiAction.PlaySequence ->
                     sim.moveSequence(simAction.from, simAction.startIndex, simAction.to)
                 is AiAction.TapHand -> sim.tapHand(sim.hands[player])
+                is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
                 AiAction.None -> {}
             }
             turnPlan.add(toRealAction(game, sim, simAction))
@@ -393,7 +419,7 @@ class AiPlayer(
                 action.startIndex,
                 game.allPiles[sim.allPiles.indexOf(action.to)]
             )
-            else -> action // TapHand/None referenzieren keine Stapel
+            else -> action // TapHand/TapReserve/None referenzieren keine Stapel
         }
 
     /**
@@ -403,7 +429,7 @@ class AiPlayer(
     fun executeNext(game: Game): Boolean {
         if (BuildConfig.DEBUG) GameLog.add("KI executeNext: chooseAction aufrufen (currentPlayer=${game.currentPlayer})")
         val action = chooseAction(game)
-        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; is AiAction.PlaySequence -> "PlaySequence(${GameLog.pile(action.from)} ab Index ${action.startIndex} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.None -> "None" }}")
+        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; is AiAction.PlaySequence -> "PlaySequence(${GameLog.pile(action.from)} ab Index ${action.startIndex} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.TapReserve -> "TapReserve"; AiAction.None -> "None" }}")
         return when (action) {
             is AiAction.Play -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
@@ -445,6 +471,18 @@ class AiPlayer(
                 visitedTurnStates.add(boardKey(game))
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand fertig")
                 true
+            }
+            is AiAction.TapReserve -> {
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapReserve starten")
+                val ok = game.tapReserve(game.reserves[player])
+                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapReserve Ergebnis=$ok")
+                if (ok) {
+                    onPlannedActionDone(action)
+                    visitedTurnStates.add(boardKey(game))
+                } else {
+                    clearTurnPlan()
+                }
+                ok
             }
             AiAction.None -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: None -> false")

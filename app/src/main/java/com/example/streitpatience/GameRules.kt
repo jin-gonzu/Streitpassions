@@ -28,9 +28,10 @@ data class GameRules(
     /**
      * Hausregel: Nach einem Zug vom eigenen 13er-Stapel (RESERVE) wird die
      * neue oberste Karte automatisch aufgedeckt (bisheriges Verhalten).
-     * Standard true; false = die Top-Karte des 13er-Stapels bleibt verdeckt,
-     * bis sie tatsächlich genommen wird – sie darf trotzdem gezogen werden
-     * ([Game.isSource]) und wird erst beim Nehmen aufgedeckt (Game.move()).
+     * Standard true; false = die Top-Karte des 13er-Stapels bleibt nach dem
+     * Zug verdeckt und ist erst spielbar, wenn der Spieler sie per Tap
+     * aufdeckt ([Game.tapReserve]). Eine verdeckte Karte ist nie eine
+     * gültige Zug-Quelle – sie kann nicht „blind" genommen werden.
      */
     val autoRevealReserveTop: Boolean = true,
 ) {
@@ -86,9 +87,11 @@ data class GameRules(
          * - Version 2 fügt "wasteCardsPlayable" hinzu (Hausregel: oberste
          *   Waste-Karte als Zug-Quelle).
          * - Version 3 fügt "autoRevealReserveTop" hinzu (Hausregel: automatische
-         *   Aufdeckung der 13er-Top-Karte nach einem Zug vom Stapel). Versionen
-         *   1/2 kennen das Feld noch nicht – der opt-Default true entspricht
-         *   dem bisherigen Verhalten (immer automatisch aufdecken).
+         *   Aufdeckung der 13er-Top-Karte nach einem Zug vom Stapel; bei false
+         *   bleibt sie verdeckt und muss per Tap aufgedeckt werden – spielbar
+         *   ist nur eine aufgedeckte Karte). Versionen 1/2 kennen das Feld
+         *   noch nicht – der opt-Default true entspricht dem bisherigen Verhalten
+         *   (immer automatisch aufdecken).
          * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
          *   wird bewusst als Standard-GameRules gelesen, statt Felder
          *   fehlzuinterpretieren. Sollte sich das Format je ändern, muss
@@ -153,8 +156,9 @@ enum class HandCardRuleOption {
  * Ziel der Hand vorbehalten).
  *
  * Hausregel autoRevealReserveTop: Bei false bleibt die Top-Karte des eigenen
- * 13er-Stapels nach einem Zug verdeckt. Sie darf trotzdem genommen werden
- * (verdeckt, "blind") und wird erst beim Nehmen aufgedeckt (Game.move()).
+ * 13er-Stapels nach einem Zug verdeckt; sie ist dann nicht spielbar, bis
+ * der Spieler sie per Tap aufdeckt (Game.tapReserve). Eine verdeckte Karte
+ * ist nie eine gültige Zug-Quelle – Blind Draw gibt es nicht.
  */
 fun Game.isSource(pile: Pile): Boolean {
     if (winner != null) return false
@@ -162,9 +166,7 @@ fun Game.isSource(pile: Pile): Boolean {
     return when (pile.type) {
         PileType.TABLEAU -> topFaceUp
         PileType.HAND -> topFaceUp && pile.owner == currentPlayer
-        PileType.RESERVE ->
-            pile.owner == currentPlayer &&
-                (topFaceUp || !rules.autoRevealReserveTop)
+        PileType.RESERVE -> pile.owner == currentPlayer && topFaceUp
         PileType.WASTE -> topFaceUp && pile.owner == currentPlayer && rules.wasteCardsPlayable
         else -> false
     }
