@@ -105,6 +105,8 @@
     <string name="settings_card_style_sub">Modern per Canvas oder klassische PNGs</string>
     <string name="card_style_modern_short">Modern</string>
     <string name="card_style_classic_short">Klassisch</string>
+    <string name="settings_hint_title">Hilfe</string>
+    <string name="settings_hint_desc">Beim Ziehen einer Karte werden erlaubte Ziele grün markiert.</string>
     <string name="settings_changes_instant">Änderungen werden sofort übernommen</string>
 
     <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->

@@ -168,6 +168,7 @@ class MainActivity : Activity() {
         playerBlack = savedNames.black
         layoutMode = LayoutSettings(this).load()
         applyCardStyles()
+        applyMoveHints()
         val savedAiDifficulty = persistence.loadAiDifficulty()
         applyAiDifficulty(savedAiDifficulty)
 
@@ -268,6 +269,15 @@ class MainActivity : Activity() {
     /**
      * Lädt den gespeicherten globalen Kartenstil in alle Views.
      */
+    /** Hilfe-Einstellung (Zug-Hinweise) in alle Views laden. */
+    private fun applyMoveHints() {
+        val enabled = LayoutSettings(this).loadMoveHints()
+        gameView.moveHintsEnabled = enabled
+        zonesGameView.moveHintsEnabled = enabled
+        extraGameView.moveHintsEnabled = enabled
+        extraVerticalGameView.moveHintsEnabled = enabled
+    }
+
     private fun applyCardStyles() {
         val style = LayoutSettings(this).loadCardStyle()
         gameView.cardStyle = style
@@ -485,6 +495,13 @@ class MainActivity : Activity() {
             },
             onCardStyleChanged = {
                 applyCardStyles()
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+            },
+            onMoveHintsChanged = {
+                applyMoveHints()
                 gameView.invalidate()
                 zonesGameView.invalidate()
                 extraGameView.invalidate()

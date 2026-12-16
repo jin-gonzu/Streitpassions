@@ -28,6 +28,7 @@ internal class SettingsController(
     root: View,
     private val onLayoutChanged: (LayoutMode) -> Unit,
     private val onCardStyleChanged: (CardStyle) -> Unit,
+    private val onMoveHintsChanged: (Boolean) -> Unit,
     private val onClose: () -> Unit
 ) {
 
@@ -77,6 +78,13 @@ internal class SettingsController(
             }
         }
         applyCardStyleSelection()
+
+        val hintSwitch = root.findViewById<android.widget.Switch>(R.id.settings_hint_switch)
+        hintSwitch.isChecked = layoutSettings.loadMoveHints()
+        hintSwitch.setOnCheckedChangeListener { _, checked ->
+            layoutSettings.saveMoveHints(checked)   // sofort übernehmen
+            onMoveHintsChanged(checked)
+        }
 
         root.findViewById<View>(R.id.settings_back).setOnClickListener { onClose() }
 

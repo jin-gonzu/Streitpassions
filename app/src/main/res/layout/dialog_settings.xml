@@ -339,6 +339,48 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Hilfe: Zug-Hinweise als Switch-Zeile (Stil der Hausregel-Zeilen) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_hint_title"
+                        android:textColor="@color/onboarding_ink"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/settings_hint_desc"
+                        android:textColor="@color/onboarding_ink_soft"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/settings_hint_switch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:thumbTint="@color/switch_thumb"
+                    android:trackTint="@color/switch_track" />
+            </LinearLayout>
+
             <!-- Sonstiges: Debug-Log als Text-Link (nur Debug sichtbar) -->
             <LinearLayout
                 android:id="@+id/settings_misc_section"

@@ -150,6 +150,7 @@ internal class GameViewRenderer(private val view: GameView) {
 
     /** Gültige Ziel-Stapel während des Ziehens hervorheben. */
     fun drawValidTargets(canvas: Canvas) {
+        if (!view.moveHintsEnabled) return
         view.drag.dragFrom?.let { from ->
             val start = from.cards.size - view.drag.dragCount
             for (pile in view.game.allPiles) {

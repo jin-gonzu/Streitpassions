@@ -142,6 +142,9 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Darstellungsstil der Karten (das klassische GameView delegiert an seinen Renderer). */
     open var cardStyle: CardStyle = CardStyle.MODERN
 
+    /** Hilfe: gültige Ziele beim Ziehen grün markieren (Einstellung „Hilfe“, Default an). */
+    open var moveHintsEnabled: Boolean = true
+
     /**
      * Schwierigkeit des Computergegners (Issue #17) für die HUD-Anzeige
      * („Computer (Mittel) ist am Zug“). Das klassische [GameView] überschreibt

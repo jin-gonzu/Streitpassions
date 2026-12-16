@@ -43,9 +43,18 @@ class LayoutSettings(context: Context) {
         prefs.edit().putString(KEY_CARD_STYLE, style.value).apply()
     }
 
+    /** Zug-Hinweise (Hilfe): gültige Ziele beim Ziehen grün markieren (Default: an). */
+    fun loadMoveHints(): Boolean =
+        prefs.getBoolean(KEY_MOVE_HINTS, true)
+
+    fun saveMoveHints(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOVE_HINTS, enabled).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "streitpatience_layout"
         const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_CARD_STYLE = "card_style"
+        private const val KEY_MOVE_HINTS = "move_hints"
     }
 }
