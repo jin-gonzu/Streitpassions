@@ -26,6 +26,12 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // android.util.Log ist in Unit-Tests nicht gemockt – default-Werte
+        // zurückgeben statt RuntimeException (Game.kt loggt per Log.d)
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

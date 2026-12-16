@@ -117,9 +117,17 @@ class GameView(context: Context) : BaseGameView(context) {
         aiRetryGuard.reset()
         // KI klopft sofort, wenn der menschliche Spieler nach seinem Ablegen noch
         // einen Pflichtzug (Ass-Stapel) hat – auch mitten im Zug des Menschen.
-        if (game.vsAi && game.winner == null && game.stoppClaimableFor == 0 && game.claimStopp(1)) {
-            if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp)")
-            game.lastStopp?.let { onStoppClaimed?.invoke(it) }
+        if (game.vsAi && game.winner == null && game.stoppClaimableFor == 0) {
+            val ok = game.claimStopp(1)
+            if (!ok) {
+                // Diagnose für Bug-Reports (logcat): warum wurde der Stopp verweigert?
+                Log.w(TAG, "KI-Stopp gegen Spieler 0 verweigert: " +
+                    "isDraw=${game.isDraw} stoppRuleEnabled=${game.rules.stoppRuleEnabled} " +
+                    "stoppClaimableMove=${game.stoppClaimableMove != null}")
+            } else {
+                if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp)")
+                game.lastStopp?.let { onStoppClaimed?.invoke(it) }
+            }
         }
         scheduleAiIfTurn()
         invalidate()

@@ -2,6 +2,7 @@ package com.example.streitpatience
 
 import android.os.Parcel
 import android.os.Parcelable
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -441,6 +442,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             if (stoppMove != null) {
                 stoppClaimableFor = currentPlayer
                 stoppClaimableMove = stoppMove
+                if (BuildConfig.DEBUG) Log.d("Game", "tapHand Wenden: Stopp-Anspruch gegen Spieler $currentPlayer (${stoppMove.second})")
             }
             // Das Wenden der Ablage ist eine freie Aktion und kein eigener Zug
             // (Issue #3): Der Spieler bleibt am Zug. (Ein offener Pflichtzug
@@ -475,6 +477,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                 if (stoppMove != null) {
                     stoppClaimableFor = currentPlayer
                     stoppClaimableMove = stoppMove
+                    if (BuildConfig.DEBUG) Log.d("Game", "tapHand Reveal: Stopp-Anspruch gegen Spieler $currentPlayer (${stoppMove.second})")
                 }
             }
         }
@@ -518,6 +521,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         if (stoppMove != null) {
             stoppClaimableFor = currentPlayer
             stoppClaimableMove = stoppMove
+            if (BuildConfig.DEBUG) Log.d("Game", "tapReserve: Stopp-Anspruch gegen Spieler $currentPlayer (${stoppMove.second})")
         }
         return true
     }
