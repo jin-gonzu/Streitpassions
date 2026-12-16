@@ -245,4 +245,176 @@ class AiClaimStoppTest {
         assertEquals(0, game.lastStopp?.caller)
         assertEquals(PileType.TABLEAU, game.lastStopp?.missedFrom?.type)
     }
+
+    // ========== Bug-Report: ♠K auf Ablage, ♠D auf Ass-Stapel, Mensch wendet die Ablage ==========
+
+    /**
+     * Gemeldetes Szenario: Auf der eigenen Ablage liegt ♠K, auf einem
+     * Ass-Stapel ♠D – ♠K→Ass-Stapel ist P2-Pflichtzug (wasteCardsPlayable an).
+     * Der Mensch wendet stattdessen die Ablage ("umgedreht in die Hand").
+     * -> Anspruch gegen Spieler 0, KI klopft, Ablage wird wiederhergestellt.
+     */
+    @Test
+    fun testAiClaims_WasteFlipWithKingOnQueenInFoundation() {
+        game.foundations[0].cards.add(card(Suit.PIK, 12))           // ♠D im Ass-Stapel
+        game.wastes[0].cards.add(card(Suit.PIK, 13))                // ♠K auf der Ablage -> P2
+        // Hand leer -> tapHand wendet die Ablage
+        game.tapHand(game.hands[0])
+        assertEquals(1, game.hands[0].cards.size)
+        assertEquals("Wenden trotz P2 (♠K→♠D) -> Anspruch", 0, game.stoppClaimableFor)
+        assertEquals(Suit.PIK, game.stoppClaimableMove?.second?.suit)
+        assertEquals(13, game.stoppClaimableMove?.second?.rank)
+        assertTrue("KI klopft", aiWouldKlopfen(game))
+        assertAiClaimedCorrectly()
+        assertTrue("Ablage wiederhergestellt", game.hands[0].cards.isEmpty())
+        assertEquals(Suit.PIK, game.wastes[0].top?.suit)
+        assertEquals(13, game.wastes[0].top?.rank)
+        assertTrue(game.wastes[0].top!!.faceUp)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, game.lastStopp?.missedTo?.type)
+    }
+
+    /**
+     * Gleiche Lage, aber zuvor ein Streit-Mid-turn-Zug: Der Mensch legte eine
+     * Karte auf den gegnerischen Ablagestapel, obwohl ♠K→Ass-Stapel offen war.
+     * Der Anspruch entsteht schon nach dem Streit-Zug – die KI klopft sofort.
+     */
+    @Test
+    fun testAiClaims_StreitMoveWithOpenWasteKingP2() {
+        game.foundations[0].cards.add(card(Suit.PIK, 12))           // ♠D
+        game.wastes[0].cards.add(card(Suit.PIK, 13))                // ♠K -> P2 offen
+        game.hands[0].cards.add(card(Suit.PIK, 5))
+        game.wastes[1].cards.add(card(Suit.PIK, 6, 1))              // gegnerischer Waste: ♠6
+        game.reserves[0].cards.add(card(Suit.KREUZ, 8, 0, false))   // verhindert Soforstsieg
+        assertTrue("Streit ♠5 auf gegnerischen Waste legal",
+            game.move(game.hands[0], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+        assertEquals("Anspruch schon nach dem Streit-Zug", 0, game.stoppClaimableFor)
+        assertTrue("KI klopft sofort nach dem Streit", aiWouldKlopfen(game))
+        assertAiClaimedCorrectly()
+        assertEquals("Streit-Karte ♠5 zurück auf der Hand", Suit.PIK, game.hands[0].top?.suit)
+        assertEquals(1, game.wastes[1].cards.size)
+    }
+
+    /**
+     * Negativ/Doku: Liegt auf dem Ass-Stapel ♠B (Rang 11), passt ♠K (13)
+     * NICHT (braucht Rang 12 = Dame). Wenden ist dann kein Fehler.
+     */
+    @Test
+    fun testAiDoesNotClaim_KingOnJackInFoundationIsNotP2() {
+        game.foundations[0].cards.add(card(Suit.PIK, 11))           // ♠B: König passt nicht (13 != 12)
+        game.wastes[0].cards.add(card(Suit.PIK, 13))                // ♠K
+        game.tapHand(game.hands[0])                                 // wenden
+        assertNull("♠K auf ♠B ist kein legaler Foundation-Zug -> kein Anspruch",
+            game.stoppClaimableFor)
+        assertFalse(aiWouldKlopfen(game))
+    }
+
+    /**
+     * Bug-Report: Ablage = [♠D, ♣10] (♣10 oben). Der Mensch spielt ♣10 vom
+     * Waste aufs (leere) Tableau – danach ist ♠D oben und auf einen Ass-Stapel
+     * spielbar (P2). Issue #19: Der erst dadurch freigelegte Pflichtzug ist
+     * nach dem ♣10-Zug noch KEIN Anspruch. Deckt der Mensch danach eine
+     * Handkarte auf (Reveal), ist das ein Fehler -> Anspruch -> KI klopft.
+     */
+    @Test
+    fun testAiClaims_RevealAfterWasteCardUncoversQueenForFoundation() {
+        game.foundations[0].cards.add(card(Suit.PIK, 11))           // ♠B im Ass-Stapel -> ♠D passt
+        game.wastes[0].cards.add(card(Suit.PIK, 12))                // ♠D unten
+        game.wastes[0].cards.add(card(Suit.KREUZ, 10))              // ♣10 oben
+        game.hands[0].cards.add(card(Suit.HERZ, 7, 0, false))       // verdeckte Handkarte
+        game.reserves[0].cards.add(card(Suit.KARO, 3, 0, false))    // verhindert Soforstsieg
+        // 1. ♣10 vom Waste aufs leere Tableau (mid-turn).
+        assertTrue(game.move(game.wastes[0], game.tableau[0]))
+        assertEquals("♣10 oben auf Tableau", Suit.KREUZ, game.tableau[0].top?.suit)
+        assertEquals("♠D jetzt oben auf der Ablage", Suit.PIK, game.wastes[0].top?.suit)
+        assertNull("Erst freigeschlekter Pflichtzug (♠D) nach dem ♣10-Zug ist kein Anspruch (Issue #19)",
+            game.stoppClaimableFor)
+        // 2. Handkarte aufdecken statt ♠D auf den Ass-Stapel zu spielen.
+        game.tapHand(game.hands[0])
+        assertTrue(game.hands[0].top!!.faceUp)
+        assertEquals("Reveal mit nun offenem P2 (♠D→Ass-Stapel) -> Anspruch", 0, game.stoppClaimableFor)
+        assertTrue("KI klopft", aiWouldKlopfen(game))
+        assertAiClaimedCorrectly()
+        assertFalse("Handkarte wieder zugedeckt", game.hands[0].top!!.faceUp)
+        assertEquals(Suit.PIK, game.lastStopp?.missedCard?.suit)
+        assertEquals(12, game.lastStopp?.missedCard?.rank)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, game.lastStopp?.missedTo?.type)
+    }
+
+    /**
+     * Negativ: Ohne den vorgelagerten ♣10-Zug (♠D liegt unter der ♣10, ist
+     * also nicht oberste Karte) ist der Reveal kein Fehler – die ♠D ist noch
+     * nicht spielbar (isSource prüft nur die Top-Karte).
+     */
+    @Test
+    fun testAiDoesNotClaim_RevealWhileQueenStillBuriedInWaste() {
+        game.foundations[0].cards.add(card(Suit.PIK, 11))           // ♠B: ♠D würde passen
+        game.wastes[0].cards.add(card(Suit.PIK, 12))                // ♠D unten
+        game.wastes[0].cards.add(card(Suit.KREUZ, 10))              // ♣10 oben -> ♠D nicht top
+        game.hands[0].cards.add(card(Suit.HERZ, 7, 0, false))
+        game.tapHand(game.hands[0])                                 // Reveal
+        assertNull("♠D unter ♣10 nicht spielbar -> kein P2 -> kein Anspruch",
+            game.stoppClaimableFor)
+        assertFalse(aiWouldKlopfen(game))
+        assertTrue(game.hands[0].top!!.faceUp) // Reveal bleibt bestehen
+    }
+
+    /**
+     * Bug-Report mit MUST_PLAY (wie in den Einstellungen des Users): Ablage
+     * = [♠D, ♣10], ♣10 aufs Tableau gespielt, ♠D oben, Ass-Stapel hat ♠B.
+     * Handkarte verdeckt -> Reveal. P2 (♠D→Ass-Stapel) muss erkannt werden,
+     * KI klopft. (Reveal-Prüfung läuft im Pre-State: Handkarte noch verdeckt,
+     * MUST_PLAY sperrt daher nicht.)
+     */
+    @Test
+    fun testAiClaims_RevealAfterUncoveringQueen_MustPlayActive() {
+        game.rules = GameRules(
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            wasteCardsPlayable = true,
+            stoppRuleEnabled = true
+        )
+        game.foundations[0].cards.add(card(Suit.PIK, 11))           // ♠B
+        game.wastes[0].cards.add(card(Suit.PIK, 12))                // ♠D unten
+        game.wastes[0].cards.add(card(Suit.KREUZ, 10))              // ♣10 oben
+        game.hands[0].cards.add(card(Suit.HERZ, 7, 0, false))       // verdeckte Handkarte
+        game.reserves[0].cards.add(card(Suit.KARO, 3, 0, false))
+        assertTrue(game.move(game.wastes[0], game.tableau[0]))      // ♣10 weg
+        assertNull("Nach ♣10-Zug noch kein Anspruch (Issue #19)", game.stoppClaimableFor)
+        game.tapHand(game.hands[0])                                 // Reveal trotz P2
+        assertEquals("MUST_PLAY aktiv: Reveal mit offenem P2 -> Anspruch", 0, game.stoppClaimableFor)
+        assertEquals(PileType.WASTE, game.stoppClaimableMove?.first?.type)
+        assertTrue("KI klopft auch mit MUST_PLAY", aiWouldKlopfen(game))
+        assertAiClaimedCorrectly()
+        assertFalse("Handkarte zugedeckt", game.hands[0].top!!.faceUp)
+    }
+
+    /**
+     * Analoge PO-Regel für den 13er-Stapel: Dreht der Mensch die 13er-Top um
+     * (tapReserve), obwohl ein P2 offen ist (♠D auf Ablage, ♠B im Ass-Stapel),
+     * -> Anspruch, KI klopft, Karte wird zurückgedreht.
+     */
+    @Test
+    fun testAiClaims_TapReserveWithOpenP2() {
+        game.foundations[0].cards.add(card(Suit.PIK, 11))           // ♠B
+        game.wastes[0].cards.add(card(Suit.PIK, 12))                // ♠D -> P2
+        game.reserves[0].cards.add(card(Suit.KREUZ, 9, 0, false))   // 13er-Top verdeckt
+        assertTrue(game.tapReserve(game.reserves[0]))               // 13er umdrehen trotz P2
+        assertTrue(game.reserves[0].top!!.faceUp)
+        assertEquals("tapReserve trotz P2 -> Anspruch", 0, game.stoppClaimableFor)
+        assertTrue("KI klopft", aiWouldKlopfen(game))
+        assertAiClaimedCorrectly()
+        assertFalse("13er-Top wieder zugedeckt", game.reserves[0].top!!.faceUp)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+    }
+
+    /** Negativ: tapReserve ohne offenen Pflichtzug -> kein Anspruch. */
+    @Test
+    fun testAiDoesNotClaim_TapReserveWithoutFoundationMove() {
+        game.reserves[0].cards.add(card(Suit.KREUZ, 9, 0, false))
+        assertTrue(game.tapReserve(game.reserves[0]))
+        assertNull(game.stoppClaimableFor)
+        assertFalse(aiWouldKlopfen(game))
+    }
 }

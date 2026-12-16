@@ -496,6 +496,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             GameLog.add("Spieler $currentPlayer tapReserve: ${GameLog.pile(pile)} " +
                 "Top=${GameLog.card(top)} faceUp=${top.faceUp}")
         }
+        // PO-Regel (wie Reveal/Wenden): Dreht der Spieler die 13er-Top um,
+        // obwohl ein Pflichtzug (P1/P2) offen ist, entsteht ein Stopp-Anspruch.
+        // Pre-State: Die Reserve-Top ist noch im Ausgangszustand.
+        val stoppMove = if (rules.stoppRuleEnabled) findFoundationMove(currentPlayer) else null
         val wasFaceUp = top.faceUp
         moveHistory.add(MoveHistory(
             from = pile,
@@ -511,6 +515,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             previousStoppHint = stoppHint
         ))
         top.faceUp = !wasFaceUp
+        if (stoppMove != null) {
+            stoppClaimableFor = currentPlayer
+            stoppClaimableMove = stoppMove
+        }
         return true
     }
 
@@ -830,7 +838,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         val lastEntry = moveHistory.lastOrNull {
             it.previousCurrentPlayer == offender &&
                 (it.kind == MoveKind.MOVE || it.kind == MoveKind.REVEAL_HAND ||
-                    it.kind == MoveKind.WASTE_TO_HAND)
+                    it.kind == MoveKind.WASTE_TO_HAND || it.kind == MoveKind.REVEAL_RESERVE)
         }
         if (lastEntry != null) {
             when (lastEntry.kind) {
@@ -839,6 +847,12 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                     lastEntry.card?.faceUp = false
                     moveHistory.remove(lastEntry)
                     if (BuildConfig.DEBUG) GameLog.add("Stopp: Handkarte von Spieler $offender wieder zugedeckt")
+                }
+                MoveKind.REVEAL_RESERVE -> {
+                    // Manuell umgedrehte 13er-Karte in den Ausgangszustand zurück.
+                    lastEntry.card?.faceUp = lastEntry.fromWasFaceUp ?: false
+                    moveHistory.remove(lastEntry)
+                    if (BuildConfig.DEBUG) GameLog.add("Stopp: 13er-Karte von Spieler $offender zurückgedreht")
                 }
                 MoveKind.WASTE_TO_HAND -> {
                     // Gewendete Karten zurück auf die Ablage: umgekehrte
