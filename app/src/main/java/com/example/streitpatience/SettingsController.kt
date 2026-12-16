@@ -8,20 +8,20 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 
 /**
- * Inhalt der Einstellungs-Karte (Dialog `dialog_settings.xml`, geöffnet über
- * dem Spiel wie der Hausregeln-Dialog). XML-View-basiert, Zugriff per
- * findViewById (AGENTS.md).
+ * Inhalt der Einstellungs-Karte (`settings_content.xml`, eingesetzt in die
+ * gemeinsame Dialog-Karte dialog_card.xml, geöffnet über dem Spiel wie der
+ * Hausregeln-Dialog). XML-View-basiert, Zugriff per findViewById (AGENTS.md).
  *
- * - Kopf: Zurück-Pfeil ruft [onClose] auf, Titel + Herz-Icon.
+ * - Kopf (Zurück-Pfeil, Titel, Herz-Icon) liefert die Dialog-Karte.
  * - Layout: 2x2-Kacheln mit Mini-Skizze; Antippen speichert sofort
  *   ([LayoutSettings.save]) und meldet [onLayoutChanged] (sofortiges
  *   Umschalten des Spielfelds), aktive Kachel weiß + Terrakotta-Rand + ✓.
  * - Kartenstil: Modern|Klassisch-Segment; Antippen speichert sofort und
  *   meldet [onCardStyleChanged].
+ * - KI-Tempo: Schnell|Normal|Langsam-Segment; Antippen speichert sofort
+ *   und meldet [onAiSpeedChanged].
+ * - Hilfe-Switch: speichert sofort und meldet [onMoveHintsChanged].
  * - Debug-Log als Text-Link (nur Debug sichtbar).
- *
- * Die ehemalige SettingsActivity entfiel – die Karte ist jetzt ein Dialog
- * in der MainActivity.
  */
 internal class SettingsController(
     private val context: Context,
@@ -29,8 +29,7 @@ internal class SettingsController(
     private val onLayoutChanged: (LayoutMode) -> Unit,
     private val onCardStyleChanged: (CardStyle) -> Unit,
     private val onMoveHintsChanged: (Boolean) -> Unit,
-    private val onAiSpeedChanged: (AiSpeed) -> Unit,
-    private val onClose: () -> Unit
+    private val onAiSpeedChanged: (AiSpeed) -> Unit
 ) {
 
     private val layoutSettings = LayoutSettings(context)
@@ -99,12 +98,12 @@ internal class SettingsController(
 
         val hintSwitch = root.findViewById<android.widget.Switch>(R.id.settings_hint_switch)
         hintSwitch.isChecked = layoutSettings.loadMoveHints()
+        // Label nachreichen wie bei den Hausregel-Switches (HouseRulesControls)
+        hintSwitch.contentDescription = context.getString(R.string.settings_hint_title)
         hintSwitch.setOnCheckedChangeListener { _, checked ->
             layoutSettings.saveMoveHints(checked)   // sofort übernehmen
             onMoveHintsChanged(checked)
         }
-
-        root.findViewById<View>(R.id.settings_back).setOnClickListener { onClose() }
 
         if (BuildConfig.DEBUG) {
             root.findViewById<View>(R.id.settings_misc_section).visibility = View.VISIBLE

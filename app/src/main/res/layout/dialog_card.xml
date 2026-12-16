@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hausregeln-Dialog des Überlauf-Menüs (⋮) im Spiel: runde Karte auf
-     CardWhite (Wiederverwendung der Onboarding-Styles), Kopf mit Zurück-Pfeil,
-     Terracotta-Icon-Kasten + Titel, Hinweistext, Hausregel-Zeilen
-     (HouseRulesControls, werden aus MainActivity.showHouseRulesDialog
-     eingefügt). Änderungen werden sofort gespeichert – es gibt keine
-     „Übernehmen“/„Abbrechen“-Buttons mehr. -->
+<!-- Gemeinsame Dialog-Karte für Hausregeln und Einstellungen (Struktur des
+     Hausregeln-Dialogs): runde CardWhite-Karte, fixer Kopf mit Zurück-Pfeil,
+     Icon-Kasten + Titel, Hinweistext; nur der Inhalt (card_content) scrollt.
+     Titel, Icon und Hinweis setzt MainActivity.showCardDialog je nach
+     Dialog, den Inhalt füllt der Aufrufer in card_content ein. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -23,7 +22,7 @@
         android:gravity="center_vertical">
 
         <TextView
-            android:id="@+id/house_rules_back"
+            android:id="@+id/card_back"
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:gravity="center"
@@ -35,11 +34,11 @@
             android:contentDescription="@string/dialog_back" />
 
         <TextView
+            android:id="@+id/card_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="14dp"
-            android:text="@string/house_rules_dialog_title"
             android:textColor="@color/onboarding_ink"
             android:textSize="19sp"
             android:textStyle="bold" />
@@ -51,10 +50,10 @@
             android:background="@drawable/bg_onboarding_icon">
 
             <TextView
+                android:id="@+id/card_icon"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:text="@string/onboarding_icon"
                 android:textColor="@color/onboarding_terracotta"
                 android:textSize="22sp" />
         </FrameLayout>
@@ -62,16 +61,16 @@
 
     <!-- Hinweis -->
     <TextView
+        android:id="@+id/card_hint"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:text="@string/house_rules_dialog_message"
         android:textColor="@color/onboarding_ink_soft"
         android:textSize="13sp" />
 
-    <!-- Hausregeln: Zeilen werden aus HouseRulesControls eingefügt -->
+    <!-- Inhalt: nur dieser Bereich scrollt, der Kopf bleibt fix -->
     <ScrollView
-        android:id="@+id/house_rules_scroll"
+        android:id="@+id/card_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
@@ -79,7 +78,7 @@
         android:scrollbars="none">
 
         <LinearLayout
-            android:id="@+id/house_rules_list"
+            android:id="@+id/card_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />

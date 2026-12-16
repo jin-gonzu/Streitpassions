@@ -460,67 +460,99 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Dialog „Hausregeln“ aus dem Überlauf-Menü (⋮): zeigt die sechs
-     * konfigurierbaren Hausregeln in den gemeinsamen Controls
-     * ([HouseRulesControls], dieselben Zeilen wie im Onboarding).
-     *
-     * Jede Switch-Änderung wird sofort über [GameSettings] gespeichert und
-     * auf das laufende Spiel angewendet – außer in einer laufenden
-     * Bluetooth-Partie (Desync-Schutz, gleiche Guard wie in onResume).
-     * Der Zurück-Pfeil oben schließt den Dialog.
+     * Gemeinsame Dialog-Karte für Hausregeln und Einstellungen (Struktur des
+     * Hausregeln-Dialogs, Layout `dialog_card.xml`): CardWhite-Karte mit
+     * fixem Kopf (Zurück-Pfeil, Icon [iconRes], Titel [titleRes]), Hinweistext
+     * [hintRes] und ScrollView – nur der von [buildContent] in card_content
+     * eingesetzte Inhalt scrollt, der Kopf bleibt fix. Der Zurück-Pfeil
+     * schließt den Dialog.
      */
-    /**
-     * Einstellungs-Karte als Dialog über dem laufenden Spiel (wie der
-     * Hausregeln-Dialog): weiße CardWhite-Karte, im Hintergrund bleibt das
-     * Spiel sichtbar. Änderungen (Layout, Kartenstil) werden sofort gespeichert
-     * und live auf die Views angewendet.
-     */
-    private fun showSettingsDialog() {
+    private fun showCardDialog(
+        titleRes: Int,
+        iconRes: Int,
+        hintRes: Int,
+        buildContent: (LinearLayout) -> Unit
+    ): Dialog {
         val dialog = Dialog(this)
-        dialog.setContentView(R.layout.dialog_settings)
+        dialog.setContentView(R.layout.dialog_card)
         dialog.setCancelable(true)
         // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        SettingsController(
-            this,
-            dialog.findViewById(android.R.id.content),
-            onLayoutChanged = { mode ->
-                layoutMode = mode
-                applyLayoutMode()
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
-            },
-            onCardStyleChanged = {
-                applyCardStyles()
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
-            },
-            onMoveHintsChanged = {
-                applyMoveHints()
-                gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
-            },
-            onAiSpeedChanged = { speed ->
-                gameView.aiStepDelayMs = speed.delayMs
-            },
-            onClose = { dialog.dismiss() }
-        )
+        dialog.findViewById<TextView>(R.id.card_title).setText(titleRes)
+        dialog.findViewById<TextView>(R.id.card_icon).setText(iconRes)
+        dialog.findViewById<TextView>(R.id.card_hint).setText(hintRes)
+        dialog.findViewById<View>(R.id.card_back).setOnClickListener {
+            dialog.dismiss()
+        }
+        buildContent(dialog.findViewById(R.id.card_content))
+
         dialog.show()
 
-        // Karte fast über die volle Breite (wie Hausregeln-Dialog)
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        // Issue #43: Inhalt der Karte deckeln, damit Kopf + Fußzeile sichtbar bleiben
-        DialogScrollFix.apply(dialog, R.id.settings_scroll)
+        // Issue #43: Inhalt deckeln, damit der fixe Kopf sichtbar bleibt
+        DialogScrollFix.apply(dialog, R.id.card_scroll)
+        return dialog
     }
 
+    /**
+     * Einstellungs-Karte über dem laufenden Spiel: gemeinsame Dialog-Karte,
+     * Inhalt aus `settings_content.xml` ([SettingsController]). Änderungen
+     * (Layout, Kartenstil, Hilfe, KI-Tempo) werden sofort gespeichert und
+     * live auf die Views angewendet.
+     */
+    private fun showSettingsDialog() {
+        showCardDialog(
+            R.string.settings_title,
+            R.string.settings_icon,
+            R.string.settings_changes_instant
+        ) { content ->
+            val settingsRoot = layoutInflater.inflate(R.layout.settings_content, content, false)
+            content.addView(settingsRoot)
+            SettingsController(
+                this,
+                settingsRoot,
+                onLayoutChanged = { mode ->
+                    layoutMode = mode
+                    applyLayoutMode()
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                },
+                onCardStyleChanged = {
+                    applyCardStyles()
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                },
+                onMoveHintsChanged = {
+                    applyMoveHints()
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                },
+                onAiSpeedChanged = { speed ->
+                    gameView.aiStepDelayMs = speed.delayMs
+                }
+            )
+        }
+    }
+
+    /**
+     * Dialog „Hausregeln“ aus dem Überlauf-Menü (⋮): zeigt die konfigurierbaren
+     * Hausregeln in den gemeinsamen Controls ([HouseRulesControls], dieselben
+     * Zeilen wie im Onboarding).
+     *
+     * Jede Switch-Änderung wird sofort über [GameSettings] gespeichert und
+     * auf das laufende Spiel angewendet – außer in einer laufenden
+     * Bluetooth-Partie (Desync-Schutz, gleiche Guard wie in onResume).
+     * Der Zurück-Pfeil der Karte schließt den Dialog.
+     */
     private fun showHouseRulesDialog() {
         val settings = GameSettings(this)
         val controls = HouseRulesControls(this, settings.load()) { rules ->
@@ -536,24 +568,13 @@ class MainActivity : Activity() {
                 extraVerticalGameView.invalidate()
             }
         }
-
-        val dialog = Dialog(this)
-        dialog.setContentView(R.layout.dialog_house_rules)
-        dialog.setCancelable(true)
-        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
-        dialog.findViewById<LinearLayout>(R.id.house_rules_list).addView(controls.root)
-        dialog.findViewById<View>(R.id.house_rules_back).setOnClickListener {
-            dialog.dismiss()
+        showCardDialog(
+            R.string.house_rules_dialog_title,
+            R.string.onboarding_icon,
+            R.string.house_rules_dialog_message
+        ) { content ->
+            content.addView(controls.root)
         }
-        dialog.show()
-
-        // Karte fast über die volle Breite (wie Onboarding-Dialog)
-        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
-        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        // Issue #43: Regelliste im ScrollView deckeln, Buttons sichtbar halten
-        DialogScrollFix.apply(dialog, R.id.house_rules_scroll)
     }
 
     /**
