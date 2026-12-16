@@ -758,4 +758,125 @@ class GameStoppTest {
         assertEquals("Undo des Folgen-Zugs stellt den Stopp-Anspruch wieder her", p, game.stoppClaimableFor)
         assertTrue(game.claimStopp(1 - p))
     }
+
+    // ========== QA-Lücken (Issue #45 QA-Review): claimStopp Edge Cases ==========
+
+    @Test
+    fun testStopp_ClaimRejectedWhenGameOver() {
+        // Lücke 1: claimStopp prüft winner != null – auch mit offenem Anspruch
+        // darf nach Spielende nicht mehr geklopft werden.
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        reserveAce(p)
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertEquals(p, game.stoppClaimableFor)
+
+        game.isDraw = true // Spiel als beendet markieren
+        assertFalse("Nach Spielende darf nicht mehr gestoppt werden", game.claimStopp(1 - p))
+        assertEquals("Anspruch bleibt bestehen (aber nicht einlösbar)", p, game.stoppClaimableFor)
+        assertEquals("Zug wechselt nicht", 1 - p, game.currentPlayer)
+    }
+
+    @Test
+    fun testStopp_DoubleClaimRejected() {
+        // Lücke 2: Nach erfolgreichem Ruf ist der Anspruch verbraucht –
+        // ein zweiter claimStopp (auch vom selben Rufer) muss fehlschlagen.
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        reserveAce(p)
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertEquals(p, game.stoppClaimableFor)
+
+        assertTrue("Erster Ruf erfolgreich", game.claimStopp(1 - p))
+        assertNull(game.stoppClaimableFor)
+        assertFalse("Zweiter Ruf schlägt fehl (Anspruch verbraucht)", game.claimStopp(1 - p))
+        assertFalse("Auch der Säumige kann nicht mehr rufen", game.claimStopp(p))
+        assertEquals("Zug bleibt beim ersten Rufer", 1 - p, game.currentPlayer)
+    }
+
+    @Test
+    fun testStopp_ClaimAfterSequenceMove_RevertsSequenceCorrectly() {
+        // Lücke 3: claimStopp nach moveSequence – die bewegte Folge muss
+        // komplett und in ursprünglicher Reihenfolge zurück auf den Quellstapel.
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Offener P1-Pflichtzug: ♦2 im Tableau, ♦A auf dem Ass-Stapel.
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        // Folge ♠4/♥3 auf leeres Tableau-Feld verschieben (übersieht den P1-Zug).
+        game.tableau[1].cards.add(Card(Suit.PIK, 4, p, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 3, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        assertTrue(game.moveSequence(game.tableau[1], 0, game.tableau[2]))
+        assertEquals(2, game.tableau[2].cards.size)
+        assertEquals(p, game.stoppClaimableFor)
+
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Quellstapel hat die Folge wieder komplett", 2, game.tableau[1].cards.size)
+        assertEquals("Reihenfolge erhalten: ♠4 unten, ♥3 oben",
+            Suit.PIK, game.tableau[1].cards[0].suit)
+        assertEquals(4, game.tableau[1].cards[0].rank)
+        assertEquals(Suit.HERZ, game.tableau[1].top?.suit)
+        assertEquals(3, game.tableau[1].top?.rank)
+        assertTrue("Zielfeld ist wieder leer", game.tableau[2].cards.isEmpty())
+        assertEquals("Rufer ist am Zug", 1 - p, game.currentPlayer)
+        assertNull("Anspruch verbraucht", game.stoppClaimableFor)
+        assertNull("Kein Stopp-Dialog-Feld für Anspruch", game.stoppClaimableMove)
+    }
+
+    @Test
+    fun testStopp_RepeatedClaimsInOneGame() {
+        // Lücke 4: Zweimal hintereinander klopfen in derselben Partie –
+        // nach dem ersten Stopp kann der Rufer selbst säumig werden und
+        // der andere darf erneut klopfen.
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        // Erster Säumiger: p legt ab, obwohl Ass auf seinem Dreizehner offen liegt.
+        reserveAce(p)
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertEquals(p, game.stoppClaimableFor)
+        assertTrue("Erster Stopp-Ruf gelingt", game.claimStopp(1 - p))
+        assertEquals(1 - p, game.currentPlayer)
+
+        // Jetzt ist der Rufer (1-p) am Zug und säumt selbst: Ass auf seinem Dreizehner.
+        val q = 1 - p
+        game.reserves[q].cards.add(Card(Suit.KREUZ, 7, q, false))
+        game.reserves[q].cards.add(Card(Suit.PIK, 1, q, true))
+        game.hands[q].cards.add(Card(Suit.HERZ, 5, q, true))
+        assertTrue(game.move(game.hands[q], game.wastes[q]))
+        assertEquals("Zweiter Anspruch gegen den neuen Säumigen", q, game.stoppClaimableFor)
+        assertTrue("Zweiter Stopp-Ruf gelingt", game.claimStopp(p))
+        assertEquals("Ursprünglicher Säumige ist wieder am Zug", p, game.currentPlayer)
+        assertTrue(game.stoppHint)
+        assertEquals(q, game.lastStopp?.offender)
+        assertEquals(p, game.lastStopp?.caller)
+    }
+
+    @Test
+    fun testStopp_ClaimAddsNoHistoryEntry() {
+        // Lücke 5 (dokumentiert): claimStopp() legt keinen eigenen Historie-Eintrag
+        // an – der säumige Zug wird entfernt, nichts hinzugefügt. canUndo()
+        // spiegelt das wider (PO-Entscheidung: im fertigen Spiel gibt es ohnehin
+        // keinen Undo-Knopf in der View).
+        game.newGame()
+        clearBoard()
+        val p = game.currentPlayer
+        reserveAce(p)
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        val sizeBefore = game.moveHistory.size
+        assertEquals(1, sizeBefore)
+
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Historie wird um den säumigen Zug geleert, nicht erweitert",
+            sizeBefore - 1, game.moveHistory.size)
+        assertFalse("Kein Undo nach Stopp-Ruf möglich (Historie leer)", game.canUndo())
+    }
 }

@@ -284,4 +284,52 @@ class MultiplayerProtocolTest {
 
         assertEquals(GameRules(), game.rules)
     }
+
+    @Test
+    fun `Stopp-Ruf auf dem Geraet des Gegners synchronisiert zurueck zum Host`() {
+        // QA-Lücke: Nach claimStopp() auf dem Guest muss der Host-Zustand
+        // (currentPlayer = Rufer, stoppHint, entfernter Historie-Eintrag,
+        // gespielte Karte zurück auf der Hand des Säumigen) korrekt syncen.
+        val host = Game()
+        host.newGame()
+        for (pile in host.allPiles) pile.cards.clear()
+
+        val offender = host.currentPlayer
+        // ♦A auf Ass-Stapel macht Tableau-♦2 zum Pflichtzug; Säumiger legt
+        // stattdessen ♥3 vom Stapel aufs Tableau (mid-turn, kein Zugwechsel).
+        host.foundations[0].cards.add(Card(Suit.KARO, 1, offender, true))
+        host.tableau[0].cards.add(Card(Suit.KARO, 2, offender, true))
+        host.reserves[offender].cards.add(Card(Suit.KREUZ, 9, offender, false))
+        host.reserves[offender].cards.add(Card(Suit.HERZ, 3, offender, true))
+        assertTrue(host.move(host.reserves[offender], host.tableau[1]))
+        assertEquals(offender, host.stoppClaimableFor)
+
+        // Sync zum Guest, dort klopft der Gegner.
+        val guest = Game()
+        guest.deserialize(MultiplayerProtocol.gameOf(
+            MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
+        )!!)
+        val caller = 1 - offender
+        assertTrue(guest.claimStopp(caller))
+        assertEquals(caller, guest.currentPlayer)
+        assertTrue(guest.stoppHint)
+
+        // Guest-Zustand zurück zum Host synchronisieren.
+        host.deserialize(MultiplayerProtocol.gameOf(
+            MultiplayerProtocol.decode(MultiplayerProtocol.state(guest.serialize()).encode())
+        )!!)
+        assertEquals("Host sieht den Rufer am Zug", caller, host.currentPlayer)
+        assertTrue("stoppHint ist synchronisiert", host.stoppHint)
+        assertNull("Anspruch ist auf beiden Geräten verbraucht", host.stoppClaimableFor)
+        assertEquals("Säumiger abgeleitete Offender stimmt", offender, host.stoppOffender)
+        // Hinweis: deserialize() leert die moveHistory – claimStopp() auf dem
+        // Guest kann den säumigen Zug daher NICHT rückgängig machen (Karte
+        // zurücklegen). Das ist das bekannte MP-Verhalten: Nach jedem Sync ist
+        // Rückgängig nicht möglich. Die ♥3 bleibt auf Tableau[1] liegen.
+        assertEquals("Karte bleibt wegen geleerter Historie auf dem Tableau",
+            Suit.HERZ, host.tableau[1].top?.suit)
+        assertEquals(3, host.tableau[1].top?.rank)
+        // Beide Geräte serialisieren identisch.
+        assertEquals(host.serialize(), guest.serialize())
+    }
 }

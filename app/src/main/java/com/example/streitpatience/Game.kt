@@ -803,7 +803,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun claimStopp(byPlayer: Int): Boolean {
         if (!rules.stoppRuleEnabled) return false
         val offender = stoppClaimableFor ?: return false
-        if (winner != null || offender == byPlayer) return false
+        // isGameOver() deckt winner != null UND isDraw ab: Nach Spielende
+        // (Sieg oder Unentschieden) darf nicht mehr gestoppt werden.
+        if (isGameOver() || offender == byPlayer) return false
         // Letzten Zug des säumigen Spielers rückgängig machen (Karte zurück auf die Hand)
         // Der säumige Ablegezug kann auch ohne Zugende erfolgt sein (Prüfung
         // läuft direkt nach jedem move()), deshalb nur kind == MOVE.
