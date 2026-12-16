@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.TextView
 import com.example.streitpatience.multiplayer.MultiplayerManager
 import com.example.streitpatience.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -343,17 +344,46 @@ class MainActivity : Activity() {
      * „Weiterspielen“ (outlined) schließt nur den Dialog.
      */
     private fun showExitConfirmDialog() {
+        showConfirmDialog(
+            titleRes = R.string.exit_confirm_title,
+            messageRes = R.string.exit_confirm_message,
+            confirmRes = R.string.exit_confirm_quit,
+            onConfirm = {
+                // Laufende Partie nicht weiter sichern (Meldung im Dialog)
+                gameStarted = false
+                showStartMenu()
+            }
+        )
+    }
+
+    /** „Neues Spiel“ aus dem Überlauf-Menü: gleicher Dialog wie „Spiel beenden?“. */
+    private fun showNewGameConfirmDialog() {
+        showConfirmDialog(
+            titleRes = R.string.new_game_confirm_title,
+            messageRes = R.string.new_game_confirm_message,
+            confirmRes = R.string.new_game_confirm_start,
+            onConfirm = { startNewGameFromMenu() }
+        )
+    }
+
+    private fun showConfirmDialog(
+        titleRes: Int,
+        messageRes: Int,
+        confirmRes: Int,
+        onConfirm: () -> Unit
+    ) {
         val dialog = Dialog(this)
         dialog.setContentView(R.layout.dialog_exit_confirm)
         dialog.setCancelable(true)
         // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
+        dialog.findViewById<TextView>(R.id.exit_confirm_title).setText(titleRes)
+        dialog.findViewById<TextView>(R.id.exit_confirm_message).setText(messageRes)
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setText(confirmRes)
         dialog.findViewById<Button>(R.id.exit_confirm_quit).setOnClickListener {
             dialog.dismiss()
-            // Laufende Partie nicht weiter sichern (Meldung im Dialog)
-            gameStarted = false
-            showStartMenu()
+            onConfirm()
         }
         dialog.findViewById<Button>(R.id.exit_confirm_stay).setOnClickListener {
             dialog.dismiss()
@@ -389,7 +419,7 @@ class MainActivity : Activity() {
         popup.elevation = 12f * resources.displayMetrics.density
 
         content.findViewById<View>(R.id.menu_item_new_game).setOnClickListener {
-            popup.dismiss(); startNewGameFromMenu()
+            popup.dismiss(); showNewGameConfirmDialog()
         }
         content.findViewById<View>(R.id.menu_item_house_rules).setOnClickListener {
             popup.dismiss(); showHouseRulesDialog()

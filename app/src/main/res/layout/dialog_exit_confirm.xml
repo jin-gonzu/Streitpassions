@@ -16,6 +16,7 @@
     android:paddingBottom="20dp">
 
     <TextView
+        android:id="@+id/exit_confirm_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/exit_confirm_title"
@@ -24,6 +25,7 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/exit_confirm_message"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"

@@ -128,6 +128,9 @@
     <string name="exit_confirm_message">Das laufende Spiel wird dann nicht gespeichert.</string>
     <string name="exit_confirm_quit">Beenden</string>
     <string name="exit_confirm_stay">Weiterspielen</string>
+    <string name="new_game_confirm_title">Neues Spiel starten?</string>
+    <string name="new_game_confirm_message">Das laufende Spiel geht dabei verloren.</string>
+    <string name="new_game_confirm_start">Neues Spiel</string>
     <string name="game_menu_new_game">Neues Spiel</string>
     <string name="menu_icon_new_game" translatable="false">↻</string>
     <string name="menu_icon_house_rules" translatable="false">§</string>
