@@ -1300,4 +1300,37 @@ class GameStoppTest {
         assertNull("Ablegen ohne offenen Pflichtzug -> kein Anspruch", game.stoppClaimableFor)
         assertFalse(game.claimStopp(1 - p))
     }
+
+    /**
+     * Bug-Report: Mensch (Spieler 0) deckt Handkarte auf, obwohl 3♥ auf der
+     * eigenen Ablage auf 2♥ im Ass-Stapel spielbar waere (P2). MUST_PLAY aktiv.
+     * Nach dem Reveal muss stoppClaimableFor == 0 sein, damit die KI (Spieler 1)
+     * klopfen kann – GameView.kickAi() prueft genau das (claimStopp(1)).
+     */
+    @Test
+    fun testStopp_AiClaimsWhenHumanRevealsHandDespiteWasteP2() {
+        game.newGame()
+        clearBoard()
+        game.rules = GameRules(
+            handCardRule = HandCardRuleOption.MUST_PLAY,
+            wasteCardsPlayable = true
+        )
+        game.currentPlayer = 0
+        game.foundations[0].cards.add(Card(Suit.HERZ, 2, 0, true))   // 2♥ im Ass-Stapel
+        game.wastes[0].cards.add(Card(Suit.HERZ, 3, 0, true))        // 3♥ auf Ablage -> P2
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, false))         // verdeckte Handkarte
+        game.tapHand(game.hands[0]) // Mensch deckt auf statt 3♥ zu spielen
+        assertTrue(game.hands[0].top!!.faceUp)
+        assertEquals("Reveal trotz P2 -> Anspruch gegen Spieler 0", 0, game.stoppClaimableFor)
+        assertEquals(0, game.currentPlayer) // kein Zugwechsel
+        // KI-Pfad (GameView.kickAi / aiStep): stoppClaimableFor == 0 && claimStopp(1)
+        assertTrue("KI darf klopfen", game.claimStopp(1))
+        assertEquals(1, game.currentPlayer)
+        assertTrue(game.stoppHint)
+        assertFalse("Aufgedeckte Handkarte wieder zugedeckt", game.hands[0].top!!.faceUp)
+        assertEquals("Übersehen war die 3♥ von der Ablage", Suit.HERZ, game.lastStopp?.missedCard?.suit)
+        assertEquals(3, game.lastStopp?.missedCard?.rank)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, game.lastStopp?.missedTo?.type)
+    }
 }

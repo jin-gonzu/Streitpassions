@@ -552,8 +552,12 @@ class GameView(context: Context) : BaseGameView(context) {
                 }
                 downOnBack = false
                 downOnMenu = false
-                // Übergang an die KI, wenn der Mensch seinen Zug beendet hat
-                scheduleAiIfTurn()
+                // Nach jeder Tap-Aktion: kickAi() prüft, ob die KI bei offenem
+                // Stopp-Anspruch gegen den Menschen sofort klopft – auch mitten
+                // im Zug des Menschen (z. B. Reveal/Wenden trotz Pflichtzug,
+                // Issue: KI klopft nicht bei Mid-turn-Fehler), und startet
+                // ihren Zug, wenn sie am Zug ist (scheduleAiIfTurn innen).
+                kickAi()
             }
             MotionEvent.ACTION_CANCEL -> {
                 drag.resetDrag()
