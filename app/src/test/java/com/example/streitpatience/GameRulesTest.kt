@@ -83,18 +83,24 @@ class GameRulesTest {
     }
 
     @Test
-    fun testHandCardRule_MustPlay_UnplayableHandCard_KeepsReservePlayable() {
-        // Ist die offene Handkarte nirgendwo spielbar, greift die Pflicht
-        // nicht: 13er-Züge (und alle anderen) bleiben erlaubt.
+    fun testHandCardRule_MustPlay_UnplayableHandCard_BlocksAllOtherSources() {
+        // Strikte Regel: Ist die offene Handkarte nirgendwo spielbar, ist die
+        // Ablage (Zugende) der EINZIG erlaubte Zug – 13er und Tableau bleiben
+        // gesperrt, bis die Handkarte abgelegt ist.
         game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
         // 5♥ passt auf keinen Stapel: Tableau 1 (PIK 5), Tableau 0 (KARO Ass,
-        // rote Karte auf roter Karte) und Tableau 2-7 (PIK 5) belegt –
-        // auf eine 5 passt keine 5, Ass-Stapel leer (kein Ass).
+        // rot auf rot) und Tableau 2-7 (PIK 5) belegt, Ass-Stapel leer.
         game.tableau[1].cards.add(Card(Suit.PIK, 5, 0, true))
         for (i in 2..7) game.tableau[i].cards.add(Card(Suit.PIK, 5, 0, true))
         assertFalse(game.mustPlayHandCard())
         game.reserves[0].cards.add(Card(Suit.KARO, 1, 0, true))
-        assertTrue(game.canMove(game.reserves[0], game.foundations[0]))
+        assertFalse("13er gesperrt, solange die unspielbare Handkarte offen liegt",
+            game.canMove(game.reserves[0], game.foundations[0]))
+        assertFalse(game.canMove(game.tableau[0], game.foundations[0]))
+        // Einziger erlaubter Zug: Handkarte auf die eigene Ablage (Zugende)
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals("Ablage beendet den Zug", 1, game.currentPlayer)
     }
 
     // ========== "Stopp!"-Regel ==========
@@ -154,9 +160,10 @@ class GameRulesTest {
     }
 
     // ========== Handkarten-Regel ==========
-    // Geklärte Regel (Streitpatience/Crapette): Eine aufgedeckte Handkarte
-    // MUSS sofort gespielt werden, wenn sie einen gültigen Zug hat; nur wenn
-    // sie nirgendwo spielbar ist, darf sie auf den eigenen Waste gelegt werden.
+    // Strikte Regel (Streitpatience/Crapette): Eine aufgedeckte Handkarte MUSS
+    // sofort gespielt werden, wenn sie einen gültigen Zug hat; ist sie
+    // nirgendwo spielbar, geht sie sofort auf den eigenen Waste (Zugende).
+    // Solange sie offen liegt, ist keine andere Karte spielbar.
 
     @Test
     fun testHandCardRule_MustPlay_BlocksOtherSources() {

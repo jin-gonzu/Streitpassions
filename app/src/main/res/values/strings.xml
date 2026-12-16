@@ -82,7 +82,7 @@
     <string name="settings_stopp_rule">„Stopp!“-Regel</string>
     <string name="settings_stopp_desc">Übergeht ein Spieler einen Pflichtzug auf den Ass-Stapel, darf der Gegner „Stopp!“ rufen, übernimmt den Zug – und der Gegner muss seine Handkarte zurücklegen.</string>
     <string name="settings_hand_title">Handkarte sofort spielen</string>
-    <string name="settings_hand_must_play">Eine Handkarte muss direkt gespielt werden.</string>
+    <string name="settings_hand_must_play">Eine aufgedeckte Handkarte muss sofort gespielt werden – ist sie nicht spielbar, wandert sie auf die eigene Ablage und der Zug endet.</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
     <string name="settings_sequence_desc">Statt nur der obersten Karte darf eine komplette gültige Folge (z. B. 7-6-5) gemeinsam auf ein anderes Tableau-Feld verschoben werden.</string>
     <string name="settings_waste_cards">Karten von der eigenen Ablage spielen</string>

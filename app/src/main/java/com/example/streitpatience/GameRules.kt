@@ -14,7 +14,12 @@ data class GameRules(
     val stoppRuleEnabled: Boolean = true,
     /** Zugpriorisierung erzwingen: Züge sind nur in der Reihenfolge Dreizehner → Ass-Stapel → Tableau → Waste erlaubt. */
     val movePriorityEnforced: Boolean = false,
-    /** Handkarten-Regel: Eine aufgedeckte Handkarte mit gültigem Zug muss sofort gespielt werden (Standard). */
+    /**
+     * Handkarten-Regel: Eine aufgedeckte Handkarte muss sofort gespielt
+     * werden; ist sie nirgendwo spielbar, geht sie sofort auf die eigene
+     * Ablage (Zugende). Solange sie offen liegt, ist keine andere Karte
+     * spielbar.
+     */
     val handCardRule: HandCardRuleOption = HandCardRuleOption.MUST_PLAY,
     /** Kartenfolgen verschieben: Eine gültige Reihe im Tableau darf gemeinsam gezogen werden. Standard false (aus). */
     val sequenceMovesEnabled: Boolean = false,
@@ -45,13 +50,15 @@ data class GameRules(
         if (movePriorityEnforced && MovePrioritizer.hasHigherPriorityBaseMove(game, from, to)) return false
         if (handCardRule == HandCardRuleOption.MUST_PLAY) {
             val hand = game.hands[game.currentPlayer]
-            if (game.mustPlayHandCard()) {
-                // Solange die aufgedeckte Handkarte spielbar ist, darf nur diese
-                // Karte gespielt werden – und nicht auf den eigenen Waste gelegt
-                // werden (die Ablage beendet den Zug und ist nur bei unspielbarer
-                // Karte zulässig).
+            // Strikte Regel: Liegt die oberste Handkarte offen, ist sie die
+            // einzige spielbare Quelle. Ist sie irgendwo spielbar, darf sie
+            // nicht auf die eigene Ablage gelegt werden (Pflichtzug); ist sie
+            // nirgendwo spielbar, bleibt als einziger Zug die Ablage – sie
+            // beendet den Zug. Erst danach bzw. mit verdeckter Handkarte
+            // sind andere Quellen wieder frei.
+            if (hand.top?.faceUp == true) {
                 if (from !== hand) return false
-                if (to === game.wastes[game.currentPlayer]) return false
+                if (game.mustPlayHandCard() && to === game.wastes[game.currentPlayer]) return false
             }
         }
         return true
@@ -135,10 +142,10 @@ enum class HandCardRuleOption {
     FREE,
     /**
      * Offizielle Streitpatience-Regel (Standard): Eine aufgedeckte Handkarte muss sofort
-     * gespielt werden, wenn sie einen gültigen Zug hat. Solange das der Fall
-     * ist, sind nur Züge mit dieser Karte erlaubt und die Ablage auf den
-     * eigenen Waste ist gesperrt. Erst wenn die Karte nirgendwo spielbar ist,
-     * darf sie auf den eigenen Waste gelegt werden (Zug endet).
+     * gespielt werden, wenn sie einen gültigen Zug hat; ist sie nirgendwo
+     * spielbar, geht sie sofort auf die eigene Ablage und der Zug endet.
+     * Solange sie offen liegt, sind nur Züge mit dieser Karte erlaubt und die
+     * Ablage auf den eigenen Waste ist nur bei unspielbarer Karte zulässig.
      */
     MUST_PLAY
 }
