@@ -281,6 +281,54 @@ class GameRulesTest {
         assertFalse(game.mustPlayHandCard())
     }
 
+    @Test
+    fun testMustPlayHandCard_FalseWhenOnlyOpponentWasteFits() {
+        // Bug-Repro: Offene Handkarte (5♥) passt per Streit-Zug auf die
+        // gegnerische Ablage (4♥) – das ist KEIN Pflichtzug. Die eigene
+        // Ablage darf nicht gesperrt sein.
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.wastes[1].cards.add(Card(Suit.HERZ, 4, 1, true))
+        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 6, 0, true)) } // rot auf rot: 5♥ passt auf kein Tableau
+
+        assertTrue(game.baseCanMove(game.hands[0], game.wastes[1]))
+        assertFalse("Streit-Zug auf gegnerische Ablage ist kein Pflichtzug", game.mustPlayHandCard())
+        assertTrue("Streit-Zug selbst bleibt erlaubt", game.canMove(game.hands[0], game.wastes[1]))
+        assertTrue("Eigene Ablage darf nicht gesperrt sein", game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.wastes[0].cards.size)
+        assertEquals("Ablage beendet den Zug", 1, game.currentPlayer)
+    }
+
+    @Test
+    fun testMustPlayHandCard_FalseWhenOnlyOpponentReserveFits() {
+        // Gleicher Fall mit dem gegnerischen 13er-Stapel als einzigem Ziel.
+        game.allPiles.forEach { it.cards.clear() }
+        game.currentPlayer = 0
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.reserves[1].cards.add(Card(Suit.HERZ, 6, 1, true))
+        game.tableau.forEach { it.cards.add(Card(Suit.KARO, 6, 0, true)) }
+
+        assertTrue(game.canMove(game.hands[0], game.reserves[1]))
+        assertFalse(game.mustPlayHandCard())
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testMustPlayHandCard_StillTrueWhenTableauAlsoFits() {
+        // Passt die Handkarte zusätzlich auf ein echtes Ziel (Tableau),
+        // bleibt die eigene Ablage gesperrt – auch wenn ein Streit-Zug möglich wäre.
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.wastes[1].cards.add(Card(Suit.HERZ, 4, 1, true)) // 5♥ (board) passt auch auf gegnerische Ablage
+        // board(): Tableau 1 ist leer → 5♥ spielbar
+        assertTrue(game.mustPlayHandCard())
+        assertTrue(game.canMove(game.hands[0], game.wastes[1]))
+        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
     // ========== JSON-Serialisierung (Issue #24: Hausregeln im Spielzustand) ==========
 
     @Test

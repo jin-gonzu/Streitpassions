@@ -51,11 +51,13 @@ data class GameRules(
         if (handCardRule == HandCardRuleOption.MUST_PLAY) {
             val hand = game.hands[game.currentPlayer]
             // Strikte Regel: Liegt die oberste Handkarte offen, ist sie die
-            // einzige spielbare Quelle. Ist sie irgendwo spielbar, darf sie
-            // nicht auf die eigene Ablage gelegt werden (Pflichtzug); ist sie
-            // nirgendwo spielbar, bleibt als einziger Zug die Ablage – sie
-            // beendet den Zug. Erst danach bzw. mit verdeckter Handkarte
-            // sind andere Quellen wieder frei.
+            // einzige spielbare Quelle. Ist sie auf Ass-Stapel/Tableau
+            // spielbar, darf sie nicht auf die eigene Ablage gelegt werden
+            // (Pflichtzug); ist sie dort nirgendwo spielbar, bleibt als
+            // möglicher Zug die Ablage – sie beendet den Zug. Ein Streit-Zug
+            // auf einen gegnerischen Stapel zählt nicht als Pflichtzug.
+            // Erst danach bzw. mit verdeckter Handkarte sind andere
+            // Quellen wieder frei.
             if (hand.top?.faceUp == true) {
                 if (from !== hand) return false
                 if (game.mustPlayHandCard() && to === game.wastes[game.currentPlayer]) return false
@@ -142,10 +144,12 @@ enum class HandCardRuleOption {
     FREE,
     /**
      * Offizielle Streitpatience-Regel (Standard): Eine aufgedeckte Handkarte muss sofort
-     * gespielt werden, wenn sie einen gültigen Zug hat; ist sie nirgendwo
-     * spielbar, geht sie sofort auf die eigene Ablage und der Zug endet.
+     * gespielt werden, wenn sie auf Ass-Stapel oder Tableau spielbar ist; ist sie dort
+     * nirgendwo spielbar, geht sie sofort auf die eigene Ablage und der Zug endet.
+     * Ein möglicher Streit-Zug auf einen gegnerischen Stapel zählt nicht als Pflichtzug.
      * Solange sie offen liegt, sind nur Züge mit dieser Karte erlaubt und die
-     * Ablage auf den eigenen Waste ist nur bei unspielbarer Karte zulässig.
+     * Ablage auf den eigenen Waste ist nur zulässig, wenn kein Ass-Stapel-/Tableau-Zug
+     * existiert.
      */
     MUST_PLAY
 }
@@ -212,18 +216,23 @@ private fun fitsOpponent(card: Card, target: Card?) =
  *
  * Regel (Streitpatience/Crapette): Eine durch tapHand() aufgedeckte
  * Handkarte muss sofort gespielt werden, wenn sie einen gültigen Zug
- * auf ein echtes Ziel hat. Die Ablage auf den eigenen Waste zählt nicht
- * als "spielen" – sie ist nur zulässig, wenn die Karte nirgendwo sonst
- * spielbar ist (und beendet dann den Zug).
+ * auf ein echtes Ziel hat – das sind Ass-Stapel (Foundation) und Tableau.
+ * Die Ablage auf den eigenen Waste zählt nicht als "spielen", und ein
+ * Streit-Zug auf einen gegnerischen Stapel (Waste/Reserve des Gegners)
+ * zählt ebenfalls nicht als Pflichtzug: Passt die Karte nur dorthin,
+ * ist sie nicht "spielbar" im Sinne dieser Regel und darf auf die eigene
+ * Ablage gelegt werden (Zugende).
  *
- * @return true, wenn die offene Handkarte einen Pflichtzug (echten Zug) hat
+ * @return true, wenn die offene Handkarte einen Pflichtzug (Ass-Stapel/Tableau) hat
  */
 fun Game.mustPlayHandCard(): Boolean {
     val hand = hands[currentPlayer]
     if (hand.top?.faceUp != true) return false
-    // Eigener Waste zählt nicht als Ziel – sonst wäre das Ergebnis immer
-    // true, sobald eine Handkarte offen liegt.
+    // Nur echte Ziele (Ass-Stapel, Tableau) zählen als Pflichtzug.
+    // Eigener Waste wäre die Ablage selbst, gegnerische Stapel sind ein
+    // freiwilliger Streit-Zug – beides darf die Ablage nicht sperren.
     return allPiles.any {
-        it !== hand && it !== wastes[currentPlayer] && baseCanMove(hand, it)
+        (it.type == PileType.FOUNDATION || it.type == PileType.TABLEAU) &&
+            baseCanMove(hand, it)
     }
 }
