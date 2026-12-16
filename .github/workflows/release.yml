@@ -17,16 +17,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Release-Tag bestimmen
+      - name: Release-Tag bestimmen und validieren
         id: tag
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           if [ -n "$INPUT_TAG" ]; then
-            echo "name=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
           else
-            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+            echo "::error::workflow_dispatch ohne 'tag'-Input auf Branch '${GITHUB_REF#refs/heads/}' – bitte Tag angeben (z. B. v1.2.4)."
+            exit 1
           fi
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?(-.*)?$'; then
+            echo "::error::Ungültiger Release-Tag '$TAG'. Erwartet wird vX.Y oder vX.Y.Z (z. B. v0.1 oder v1.0.0)."
+            exit 1
+          fi
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Code auschecken
         uses: actions/checkout@v5
