@@ -7,12 +7,13 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupMenu
+import android.widget.PopupWindow
 import com.example.streitpatience.multiplayer.MultiplayerManager
 import com.example.streitpatience.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -368,36 +369,54 @@ class MainActivity : Activity() {
 
     /**
      * Überlauf-Menü (⋮) der TopBar an der Tipp-Position ([x], [y] in
-     * View-Koordinaten von [anchorView]): Ein „Neues Spiel“, „Hausregeln“
-     * und „Einstellungen“. Verankert über einen unsichtbaren 1x1-Anker-View
-     * am Tipp-Punkt, den das PopupMenu beim Schließen wieder entfernt.
+     * View-Koordinaten von [anchorView]): CardWhite-Karte (menu_popup.xml) als
+     * PopupWindow mit „Neues Spiel“, „Hausregeln“ und „Einstellungen“.
      *
      * „Regeln anzeigen“ (Skizze) bewusst weggelassen: Es gibt keine
      * Regeln-Ansicht in der App (AGENTS.md: Regeln werden später
      * konkretiert); die Hausregeln sind über „Hausregeln“ erreichbar.
      */
     private fun showGameMenu(anchorView: View, x: Float, y: Float) {
-        val parent = anchorView.parent as? ViewGroup ?: return
-        val anchor = View(this)
-        parent.addView(
-            anchor,
-            FrameLayout.LayoutParams(1, 1).apply {
-                leftMargin = x.toInt()
-                topMargin = y.toInt()
-            }
-        )
-        val popup = PopupMenu(this, anchor)
-        popup.menuInflater.inflate(R.menu.game_menu, popup.menu)
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.game_menu_new_game -> startNewGameFromMenu()
-                R.id.game_menu_house_rules -> showHouseRulesDialog()
-                R.id.game_menu_settings -> showSettingsDialog()
-            }
+        val content = layoutInflater.inflate(R.layout.menu_popup, null)
+        val popup = PopupWindow(
+            content,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
             true
+        )
+        popup.isOutsideTouchable = true
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.elevation = 12f * resources.displayMetrics.density
+
+        content.findViewById<View>(R.id.menu_item_new_game).setOnClickListener {
+            popup.dismiss(); startNewGameFromMenu()
         }
-        popup.setOnDismissListener { parent.removeView(anchor) }
-        popup.show()
+        content.findViewById<View>(R.id.menu_item_house_rules).setOnClickListener {
+            popup.dismiss(); showHouseRulesDialog()
+        }
+        content.findViewById<View>(R.id.menu_item_settings).setOnClickListener {
+            popup.dismiss(); showSettingsDialog()
+        }
+
+        // Menü messen und an der ⋮-Tipp-Position ausrichten (rechte Kante nahe
+        // am ⋮-Punkt), innerhalb des Bildschirms clampen
+        val density = resources.displayMetrics.density
+        content.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val menuW = content.measuredWidth
+        val menuH = content.measuredHeight
+        val loc = IntArray(2)
+        anchorView.getLocationOnScreen(loc)
+        val margin = (8 * density).toInt()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val px = (loc[0] + x.toInt() - menuW + (24 * density).toInt())
+            .coerceIn(margin, (screenW - menuW - margin).coerceAtLeast(margin))
+        val py = (loc[1] + y.toInt() + margin)
+            .coerceIn(margin, (screenH - menuH - margin).coerceAtLeast(margin))
+        popup.showAtLocation(anchorView, Gravity.TOP or Gravity.START, px, py)
     }
 
     /**

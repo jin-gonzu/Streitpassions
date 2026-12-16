@@ -129,6 +129,8 @@
     <string name="exit_confirm_quit">Beenden</string>
     <string name="exit_confirm_stay">Weiterspielen</string>
     <string name="game_menu_new_game">Neues Spiel</string>
+    <string name="menu_icon_new_game" translatable="false">↻</string>
+    <string name="menu_icon_house_rules" translatable="false">§</string>
     <string name="game_menu_house_rules">Hausregeln</string>
     <string name="game_menu_settings">Einstellungen</string>
 
