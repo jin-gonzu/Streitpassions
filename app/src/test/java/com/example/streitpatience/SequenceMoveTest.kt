@@ -25,6 +25,28 @@ class SequenceMoveTest {
         pile.cards.add(card(Suit.PIK, 5))
     }
 
+    @Test
+    fun testCanMoveSequence_MustPlayHandCard_BlocksSequence() {
+        // Deterministisches Brett (Game() teilt zufällig aus und würfelt den
+        // Startspieler): Folge in Tableau 0, leeres Ziel Tableau 1, Spieler 0
+        // am Zug mit offener 4♦.
+        game.allPiles.forEach { it.cards.clear() }
+        game.winner = null
+        game.currentPlayer = 0
+        game.rules = GameRules(sequenceMovesEnabled = true, handCardRule = HandCardRuleOption.MUST_PLAY)
+        buildRun()
+        game.hands[0].cards.add(card(Suit.KARO, 4))
+        assertTrue(game.mustPlayHandCard())   // 4♦ auf die Folgen-Spitze PIK 5
+        // Die Handkarten-Regel sperrt auch Folgen-Züge – ohne die
+        // allowsMove-Prüfung in canMoveSequence ließe sich die Pflicht über
+        // einen Folgen-Zug umgehen.
+        assertFalse(game.canMoveSequence(game.tableau[0], 0, game.tableau[1]))
+        assertFalse(game.moveSequence(game.tableau[0], 0, game.tableau[1]))
+        // Gleiche Situation mit freier Handkarte: Folge ist wieder erlaubt
+        game.rules = GameRules(sequenceMovesEnabled = true, handCardRule = HandCardRuleOption.FREE)
+        assertTrue(game.canMoveSequence(game.tableau[0], 0, game.tableau[1]))
+    }
+
     // ========== TESTS FÜR isRun() ==========
 
     @Test

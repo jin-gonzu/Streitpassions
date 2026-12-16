@@ -235,6 +235,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         if (!rules.sequenceMovesEnabled) return false
         if (from === to || from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return false
         if (winner != null || !isSource(from) || !isRun(from, startIndex)) return false
+        // Hausregeln wie die Handkarten-Regel (MUST_PLAY) gelten auch für
+        // Folgen-Züge – sonst ließe sich die Pflicht über einen Folgen-Zug
+        // umgehen (siehe canMove).
+        if (!rules.allowsMove(this, from, to)) return false
         val bottom = from.cards[startIndex]
         val target = to.top
         return target == null ||

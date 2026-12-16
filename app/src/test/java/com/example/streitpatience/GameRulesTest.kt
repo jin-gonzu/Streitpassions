@@ -70,6 +70,33 @@ class GameRulesTest {
         assertTrue(GameRules().wasteCardsPlayable)
     }
 
+    @Test
+    fun testHandCardRule_MustPlay_BlocksReserveSource() {
+        // Repro „13er-Stapel trotz aufgedeckter Handkarte gespielt“: Die
+        // offene Handkarte (5♥) ist auf das leere Tableau 1 spielbar – dann
+        // ist der 13er-Stapel als Quelle gesperrt.
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.reserves[0].cards.add(Card(Suit.PIK, 13, 0, true))
+        assertTrue(game.isSource(game.reserves[0]))
+        assertFalse(game.canMove(game.reserves[0], game.tableau[1]))
+        assertFalse(game.move(game.reserves[0], game.tableau[1]))
+    }
+
+    @Test
+    fun testHandCardRule_MustPlay_UnplayableHandCard_KeepsReservePlayable() {
+        // Ist die offene Handkarte nirgendwo spielbar, greift die Pflicht
+        // nicht: 13er-Züge (und alle anderen) bleiben erlaubt.
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        // 5♥ passt auf keinen Stapel: Tableau 1 (PIK 5), Tableau 0 (KARO Ass,
+        // rote Karte auf roter Karte) und Tableau 2-7 (PIK 5) belegt –
+        // auf eine 5 passt keine 5, Ass-Stapel leer (kein Ass).
+        game.tableau[1].cards.add(Card(Suit.PIK, 5, 0, true))
+        for (i in 2..7) game.tableau[i].cards.add(Card(Suit.PIK, 5, 0, true))
+        assertFalse(game.mustPlayHandCard())
+        game.reserves[0].cards.add(Card(Suit.KARO, 1, 0, true))
+        assertTrue(game.canMove(game.reserves[0], game.foundations[0]))
+    }
+
     // ========== "Stopp!"-Regel ==========
 
     @Test
