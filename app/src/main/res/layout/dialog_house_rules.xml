@@ -29,7 +29,8 @@
             android:gravity="center"
             android:text="@string/dialog_back_arrow"
             android:textColor="@color/onboarding_terracotta"
-            android:textSize="24sp"
+            android:textSize="26sp"
+            android:textStyle="bold"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/dialog_back" />
 
