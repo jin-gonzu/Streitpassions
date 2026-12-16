@@ -879,4 +879,207 @@ class GameStoppTest {
             sizeBefore - 1, game.moveHistory.size)
         assertFalse("Kein Undo nach Stopp-Ruf möglich (Historie leer)", game.canUndo())
     }
+
+    // ========== QA: Klopfen-Situationen mit Hausregel wasteCardsPlayable ==========
+    // classicRules() hat wasteCardsPlayable = true – die Ablage ist Quelle.
+
+    /**
+     * Mid-turn: Offener P2-Pflichtzug vom Waste (Karo-Ass, leere Ass-Stapel).
+     * Der Säumige spielt stattdessen eine Handkarte aufs leere Tableau –
+     * der Gegner darf sofort klopfen (Anspruch entsteht direkt nach dem Zug,
+     * ohne Zugwechsel).
+     */
+    @Test
+    fun testWasteRule_MidTurnClaim_WasteP2_OversightDuringTableauMove() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))   // P2: Waste-Ass auf leeren Ass-Stapel
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        // Hand -> leeres Tableau: kein Zugende, aber P2 übersehen.
+        assertTrue(game.move(game.hands[p], game.tableau[0]))
+        assertEquals(p, game.currentPlayer)
+        assertEquals("Mid-turn-Anspruch wegen Waste-P2", p, game.stoppClaimableFor)
+        assertTrue("Gegner klopft mitten im Zug", game.claimStopp(1 - p))
+        assertEquals(1 - p, game.currentPlayer)
+        // Rückgängig: ♥5 zurück auf die Hand, Tableau[0] leer.
+        assertEquals(Suit.HERZ, game.hands[p].top?.suit)
+        assertTrue(game.tableau[0].cards.isEmpty())
+        // Der übersehene Pflichtzug nennt die Waste-Quelle.
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+        assertEquals(PileType.FOUNDATION, game.lastStopp?.missedTo?.type)
+    }
+
+    /**
+     * Der Säumige erfüllt P2 (Waste-Ass -> Ass-Stapel), übersieht dabei aber
+     * den offenen P1-Pflichtzug (Tableau-♦2 auf ♦A-Ass-Stapel). Der Anspruch
+     * entsteht wegen des verbleibenden P1 – analog zum Reserve-Fall aus #38.
+     */
+    @Test
+    fun testWasteRule_WasteToFoundation_WithOpenTableauP1_Claimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))  // ♦A -> P1 für Tableau-♦2
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))
+        game.wastes[p].cards.add(Card(Suit.HERZ, 1, p, true))       // P2: Waste-Ass
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))   // verhindert Soforstsieg
+        // P2 erfüllen: Waste-Ass auf leeren Ass-Stapel 1.
+        assertTrue(game.move(game.wastes[p], game.foundations[1]))
+        assertEquals("P1 (Tableau-♦2) bleibt nach P2-Erfüllung offen -> Anspruch",
+            p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        val info = game.lastStopp!!
+        assertEquals("Übersehen ist die Tableau-♦2 (P1)", Suit.KARO, info.missedCard?.suit)
+        assertEquals(2, info.missedCard?.rank)
+        assertEquals(PileType.TABLEAU, info.missedFrom?.type)
+        // Der P2-Zug wird rückgängig: ♥A zurück auf den Waste.
+        assertEquals(Suit.HERZ, game.wastes[p].top?.suit)
+        assertTrue(game.foundations[1].cards.isEmpty())
+    }
+
+    /**
+     * wasteCardsPlayable als Quelle für einen Tempo-Zug: Der Säumige spielt
+     * die Waste-Karte aufs Tableau (♥5 auf ♠6), übersieht dabei den offenen
+     * P1-Pflichtzug (Tableau-♦2). Klopfen erfolgreich, Waste-Karte zurück.
+     */
+    @Test
+    fun testWasteRule_WasteToTableau_WithOpenTableauP1_Claimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.foundations[0].cards.add(Card(Suit.KARO, 1, p, true))
+        game.tableau[0].cards.add(Card(Suit.KARO, 2, p, true))      // P1
+        game.wastes[p].cards.add(Card(Suit.HERZ, 5, p, true))       // Waste-Quelle
+        game.tableau[1].cards.add(Card(Suit.PIK, 6, p, true))       // ♥5 passt auf ♠6
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        assertTrue("Waste-Karte aufs Tableau spielbar (Hausregel an)",
+            game.canMove(game.wastes[p], game.tableau[1]))
+        assertTrue(game.move(game.wastes[p], game.tableau[1]))
+        assertEquals("P1 übersehen -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Waste-Karte zurück auf der Ablage", Suit.HERZ, game.wastes[p].top?.suit)
+        assertEquals(5, game.wastes[p].top?.rank)
+        assertEquals("Tableau[1] hat nur noch die ♠6", 1, game.tableau[1].cards.size)
+    }
+
+    /**
+     * Streit-Zug auf die gegnerische Ablage übersieht den eigenen Waste-P2:
+     * Hand-Pik-5 auf gegnerischen Waste (Pik-6), obwohl das eigene Waste-Ass
+     * auf einen leeren Ass-Stapel spielbar wäre. Klopfen erfolgreich.
+     */
+    @Test
+    fun testWasteRule_HandToOpponentWaste_WithOpenWasteP2_Claimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))       // eigener P2
+        game.hands[p].cards.add(Card(Suit.PIK, 5, p, true))
+        game.wastes[1 - p].cards.add(Card(Suit.PIK, 6, 1 - p, true)) // Streit-Ziel
+        assertTrue("Streit auf gegnerischen Waste legal", game.canMove(game.hands[p], game.wastes[1 - p]))
+        assertTrue(game.move(game.hands[p], game.wastes[1 - p]))
+        assertEquals("Kein Zugende (gegnerischer Waste)", p, game.currentPlayer)
+        assertEquals("Eigener Waste-P2 übersehen -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Streit-Karte zurück auf der Hand", Suit.PIK, game.hands[p].top?.suit)
+        assertEquals(1, game.wastes[1 - p].cards.size) // nur die ♠6
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+    }
+
+    /**
+     * moveSequence übersieht den offenen Waste-P2: Folge ♠4/♥3 wandert auf
+     * ein leeres Tableau-Feld, obwohl das Waste-Ass (Karo) auf einen leeren
+     * Ass-Stapel spielbar wäre. Klopfen erfolgreich, Folge zurück.
+     */
+    @Test
+    fun testWasteRule_SequenceMove_WithOpenWasteP2_Claimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules() // sequenceMovesEnabled = true in classicRules
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))       // P2
+        game.tableau[1].cards.add(Card(Suit.PIK, 4, p, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 3, p, true))      // Folge ab Index 0
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        assertTrue(game.moveSequence(game.tableau[1], 0, game.tableau[2]))
+        assertEquals("Waste-P2 beim Folgen-Zug übersehen -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals("Folge zurück auf Tableau[1]", 2, game.tableau[1].cards.size)
+        assertEquals(Suit.PIK, game.tableau[1].cards[0].suit)
+        assertEquals(Suit.HERZ, game.tableau[1].top?.suit)
+        assertTrue("Zielfeld leer", game.tableau[2].cards.isEmpty())
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+    }
+
+    /**
+     * Hausregel AN: Das Wenden der Ablage (tapHand bei leerer Hand, belegter
+     * Ablage) ist eine freie Aktion und erzeugt keinen Stopp-Anspruch –
+     * auch wenn die oberste Waste-Karte auf einen Ass-Stapel passen würde.
+     * (Bisher nur für wasteCardsPlayable = false getestet.)
+     */
+    @Test
+    fun testWasteRule_Enabled_TapHandFlipWaste_NoClaim() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules() // wasteCardsPlayable = true
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true)) // würde auf leeren Ass-Stapel passen
+        game.tapHand(game.hands[p]) // Hand leer -> Ablage wenden
+        assertNull("Wenden der Ablage erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
+        assertNull(game.stoppClaimableMove)
+        assertEquals("Spieler bleibt am Zug (freie Aktion)", p, game.currentPlayer)
+        assertEquals("Karten liegen jetzt verdeckt auf der Hand", 1, game.hands[p].cards.size)
+        assertFalse("Gewendete Karte ist verdeckt", game.hands[p].top!!.faceUp)
+    }
+
+    /**
+     * KI-Pfad: Mensch (Spieler 0) beendet seinen Zug mit offenem Waste-P2 –
+     * stoppClaimableFor == 0, die KI (Spieler 1) darf klopfen (claimStopp(1)),
+     * genau wie GameView.kickAi()/aiStep() es prüfen.
+     */
+    @Test
+    fun testWasteRule_AiClaimsAgainstHumanWasteP2() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        game.currentPlayer = 0
+        game.wastes[0].cards.add(Card(Suit.KARO, 1, 0, true)) // P2 des Menschen
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0])) // Ablegen = Zugende
+        assertEquals(0, game.stoppClaimableFor)
+        assertEquals(1, game.currentPlayer)
+        // KI klopft (GameView: stoppClaimableFor == 0 && claimStopp(1)).
+        assertTrue("KI darf gegen den menschlichen Waste-P2 klopfen", game.claimStopp(1))
+        assertEquals(1, game.currentPlayer)
+        assertTrue(game.stoppHint)
+        assertEquals(0, game.lastStopp?.offender)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+    }
+
+    /**
+     * Anspruch erlischt, wenn der Säumige den Waste-P2 nachträglich doch
+     * ausführt: Mid-turn-Anspruch nach einem Tableau-Zug, dann Waste-Ass auf
+     * den Ass-Stapel spielen -> P2 erfüllt, kein Anspruch mehr.
+     */
+    @Test
+    fun testWasteRule_ClaimExpiresWhenP2FulfilledLater() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))   // P2
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, true))
+        assertTrue(game.move(game.hands[p], game.tableau[0]))  // übersieht P2 -> Anspruch
+        assertEquals(p, game.stoppClaimableFor)
+        // Säumige führt den P2-Pflichtzug nachträglich aus.
+        assertTrue(game.move(game.wastes[p], game.foundations[0]))
+        assertNull("P2 nachträglich erfüllt -> Anspruch erloschen", game.stoppClaimableFor)
+        assertFalse("Gegner kann nicht mehr klopfen", game.claimStopp(1 - p))
+        assertEquals("Zug läuft weiter (kein Zugende)", p, game.currentPlayer)
+        assertEquals("Karo-Ass liegt auf dem Ass-Stapel", 1, game.foundations[0].top?.rank)
+    }
 }
