@@ -442,6 +442,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         } else {
             val top = hand.top ?: return
             if (!top.faceUp) {
+                // PO-Regel: Deckt der Spieler die Handkarte auf, obwohl ein
+                // Pflichtzug (P1/P2, Ass-Stapel) offen ist, wurde dieser
+                // übersehen -> Stopp-Anspruch. Die Prüfung läuft VOR dem
+                // Aufdecken: Die Hand-Top ist noch verdeckt und damit keine
+                // P2-Quelle – deckt der Spieler z. B. ein Hand-Ass auf, ist
+                // das kein Fehler (Aufdecken ist der Weg, es zu spielen).
+                val stoppMove = if (rules.stoppRuleEnabled) findFoundationMove(currentPlayer) else null
                 // Karte aufdecken: Historien-Eintrag (Issue #14), damit undo()
                 // die Karte wieder zudeckt, statt den letzten Kartenzug
                 // halb zurückzunehmen
@@ -459,6 +466,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                     previousStoppHint = stoppHint
                 ))
                 top.faceUp = true
+                if (stoppMove != null) {
+                    stoppClaimableFor = currentPlayer
+                    stoppClaimableMove = stoppMove
+                }
             }
         }
     }
@@ -806,30 +817,41 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // isGameOver() deckt winner != null UND isDraw ab: Nach Spielende
         // (Sieg oder Unentschieden) darf nicht mehr gestoppt werden.
         if (isGameOver() || offender == byPlayer) return false
-        // Letzten Zug des säumigen Spielers rückgängig machen (Karte zurück auf die Hand)
-        // Der säumige Ablegezug kann auch ohne Zugende erfolgt sein (Prüfung
-        // läuft direkt nach jedem move()), deshalb nur kind == MOVE.
-        val lastMove = moveHistory.lastOrNull {
-            it.previousCurrentPlayer == offender && it.kind == MoveKind.MOVE
+        // Letzten relevanten Eintrag des Säumigen rückgängig machen: ein
+        // Reveal (Handkarte aufdecken trotz offenem Pflichtzug – PO-Regel)
+        // wird wieder zugedeckt, ein Kartenzug (MOVE) wie bisher zurückgelegt.
+        val lastEntry = moveHistory.lastOrNull {
+            it.previousCurrentPlayer == offender &&
+                (it.kind == MoveKind.MOVE || it.kind == MoveKind.REVEAL_HAND)
         }
-        if (lastMove != null) {
-            repeat(lastMove.cardCount) {
-                if (lastMove.to.cards.isNotEmpty()) {
-                    val c = lastMove.to.cards.removeAt(lastMove.to.cards.lastIndex)
-                    if (lastMove.insertIndex in lastMove.from.cards.indices) {
-                        lastMove.from.cards.add(lastMove.insertIndex, c)
-                    } else {
-                        lastMove.from.cards.add(c)
+        if (lastEntry != null) {
+            if (lastEntry.kind == MoveKind.REVEAL_HAND) {
+                // Aufgedeckte Handkarte wieder zudecken.
+                lastEntry.card?.faceUp = false
+                moveHistory.remove(lastEntry)
+                if (BuildConfig.DEBUG) GameLog.add("Stopp: Handkarte von Spieler $offender wieder zugedeckt")
+            } else {
+                // Letzten Zug des säumigen Spielers rückgängig machen (Karte zurück auf die Hand)
+                // Der säumige Ablegezug kann auch ohne Zugende erfolgt sein (Prüfung
+                // läuft direkt nach jedem move()), deshalb nur kind == MOVE.
+                repeat(lastEntry.cardCount) {
+                    if (lastEntry.to.cards.isNotEmpty()) {
+                        val c = lastEntry.to.cards.removeAt(lastEntry.to.cards.lastIndex)
+                        if (lastEntry.insertIndex in lastEntry.from.cards.indices) {
+                            lastEntry.from.cards.add(lastEntry.insertIndex, c)
+                        } else {
+                            lastEntry.from.cards.add(c)
+                        }
                     }
                 }
+                // Bewegte Karte bleibt aufgedeckt (sie war spielbar); die darunterliegende
+                // Reserve-Karte wird wieder so verdeckt wie vor dem Zug.
+                if (lastEntry.fromWasFaceUp != null && lastEntry.from.cards.size >= 2) {
+                    lastEntry.from.cards[lastEntry.from.cards.lastIndex - 1].faceUp = lastEntry.fromWasFaceUp
+                }
+                moveHistory.remove(lastEntry)
+                if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
             }
-            // Bewegte Karte bleibt aufgedeckt (sie war spielbar); die darunterliegende
-            // Reserve-Karte wird wieder so verdeckt wie vor dem Zug.
-            if (lastMove.fromWasFaceUp != null && lastMove.from.cards.size >= 2) {
-                lastMove.from.cards[lastMove.from.cards.lastIndex - 1].faceUp = lastMove.fromWasFaceUp
-            }
-            moveHistory.remove(lastMove)
-            if (BuildConfig.DEBUG) GameLog.add("Stopp: Zug von Spieler $offender rückgängig (Karte zurück auf Hand)")
         }
         // Der übersehene Pflichtzug wurde beim Ablegen gespeichert; nach dem
         // Rückgängigmachen wäre er evtl. nicht mehr auffindbar.
@@ -840,9 +862,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         lastStopp = StoppInfo(
             offender = offender,
             caller = byPlayer,
-            playedCard = lastMove?.card,
-            playedFrom = lastMove?.from,
-            playedTo = lastMove?.to,
+            playedCard = lastEntry?.card,
+            playedFrom = lastEntry?.from,
+            playedTo = lastEntry?.to,
             missedCard = missed?.second,
             missedFrom = missed?.first,
             missedTo = missed?.third

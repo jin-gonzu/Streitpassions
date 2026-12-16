@@ -1082,4 +1082,204 @@ class GameStoppTest {
         assertEquals("Zug läuft weiter (kein Zugende)", p, game.currentPlayer)
         assertEquals("Karo-Ass liegt auf dem Ass-Stapel", 1, game.foundations[0].top?.rank)
     }
+
+    // ========== PO-Regel: Handkarte aufdecken trotz offenem Pflichtzug = Fehler ==========
+
+    /**
+     * Reveal-Fehler mit P1: Tableau-Ass (auf leeren Ass-Stapel spielbar) ist
+     * offen, der Säumige deckt stattdessen seine verdeckte Handkarte auf.
+     * -> Stopp-Anspruch; claimStopp deckt die Karte wieder zu.
+     */
+    @Test
+    fun testStopp_RevealHand_WithOpenTableauP1_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.tableau[0].cards.add(Card(Suit.PIK, 1, p, true))       // P1: Ass auf leeren Ass-Stapel
+        val hidden = Card(Suit.HERZ, 5, p, false)
+        game.hands[p].cards.add(hidden)
+        game.tapHand(game.hands[p]) // deckt ♥5 auf trotz offenem P1
+        assertTrue("Aufgedeckt", hidden.faceUp)
+        assertEquals("Reveal trotz P1 -> Anspruch", p, game.stoppClaimableFor)
+        assertEquals(PileType.TABLEAU, game.stoppClaimableMove?.first?.type)
+        assertEquals("Kein Zugwechsel (freie Aktion)", p, game.currentPlayer)
+
+        assertTrue(game.claimStopp(1 - p))
+        assertFalse("Karte wieder zugedeckt nach Stopp", hidden.faceUp)
+        assertEquals(1 - p, game.currentPlayer)
+        assertTrue(game.stoppHint)
+        assertEquals("Stopp-Dialog nennt die aufgedeckte Karte als Fehler",
+            hidden, game.lastStopp?.playedCard)
+        assertEquals(PileType.HAND, game.lastStopp?.playedFrom?.type)
+        assertEquals(PileType.TABLEAU, game.lastStopp?.missedFrom?.type)
+    }
+
+    /**
+     * Reveal-Fehler mit P2 vom Waste (wasteCardsPlayable an): Offenes
+     * Waste-Ass, der Säumige deckt die Handkarte auf statt es zu spielen.
+     */
+    @Test
+    fun testStopp_RevealHand_WithOpenWasteP2_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules() // wasteCardsPlayable = true
+        val p = game.currentPlayer
+        game.wastes[p].cards.add(Card(Suit.KARO, 1, p, true))       // P2
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, false))
+        game.tapHand(game.hands[p])
+        assertEquals(p, game.stoppClaimableFor)
+        assertEquals(PileType.WASTE, game.stoppClaimableMove?.first?.type)
+        assertTrue(game.claimStopp(1 - p))
+        assertFalse(game.hands[p].top!!.faceUp)
+    }
+
+    /**
+     * Gegenprobe: Reveal OHNE offenen Pflichtzug ist kein Fehler.
+     */
+    @Test
+    fun testStopp_RevealHand_WithoutFoundationMove_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.hands[p].cards.add(Card(Suit.HERZ, 5, p, false))
+        game.tapHand(game.hands[p])
+        assertTrue(game.hands[p].top!!.faceUp)
+        assertNull("Kein Pflichtzug offen -> kein Anspruch", game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    /**
+     * Gegenprobe: Deckt der Spieler ein Hand-Ass auf, ist das KEIN Fehler –
+     * die Prüfung läuft vor dem Aufdecken, die verdeckte Hand-Top ist noch
+     * keine P2-Quelle. Aufdecken ist der legale Weg, das Ass zu spielen.
+     */
+    @Test
+    fun testStopp_RevealHand_WhenHandCardItselfIsP2_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.hands[p].cards.add(Card(Suit.PIK, 1, p, false)) // Hand-Ass, verdeckt
+        game.tapHand(game.hands[p])
+        assertTrue(game.hands[p].top!!.faceUp)
+        assertNull("Hand-Ass aufdecken ist kein Fehler (war vor Reveal keine Quelle)",
+            game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    /**
+     * Ablage wenden (Waste -> Hand) bleibt freie Aktion ohne Stopp-Anspruch,
+     * auch wenn ein P1 offen ist (PO: nur das Aufdecken ist Fehler; Wenden
+     * ist Issue #44 / testWasteRule_Enabled_TapHandFlipWaste_NoClaim).
+     */
+    @Test
+    fun testStopp_WasteFlip_WithOpenTableauP1_NotClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.tableau[0].cards.add(Card(Suit.PIK, 1, p, true)) // P1 offen
+        game.wastes[p].cards.add(Card(Suit.KARO, 7, p, true))
+        game.tapHand(game.hands[p]) // Hand leer -> Ablage wenden
+        assertNull("Wenden ist freie Aktion, kein Anspruch trotz P1", game.stoppClaimableFor)
+        assertEquals(p, game.currentPlayer)
+        assertEquals(1, game.hands[p].cards.size)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    // ========== Fehler-Erkennung: weitere P1/P2-Szenarien ==========
+
+    /** Szenario 1: P1 mit höherem Rang – ♦5 im Tableau auf ♦4 im Ass-Stapel. */
+    @Test
+    fun testStopp_TableauFiveOnFoundationFour_IsClaimableP1() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.foundations[0].cards.add(Card(Suit.KARO, 4, p, true))  // ♦4
+        game.tableau[0].cards.add(Card(Suit.KARO, 5, p, true))       // ♦5 -> P1
+        game.hands[p].cards.add(Card(Suit.HERZ, 9, p, true))
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 8, p, false))
+        assertTrue(game.move(game.hands[p], game.wastes[p])) // Ablegen statt ♦5 zu spielen
+        assertEquals("♦5-auf-♦4 übersehen -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals(5, game.lastStopp?.missedCard?.rank)
+        assertEquals(Suit.KARO, game.lastStopp?.missedCard?.suit)
+    }
+
+    /** Szenario 2: König auf Dame im Ass-Stapel ist P2 (Issue #16-Regression). */
+    @Test
+    fun testStopp_KingOnQueenInFoundation_IsClaimableP2() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.foundations[0].cards.add(Card(Suit.PIK, 12, p, true))  // ♠D
+        game.wastes[p].cards.add(Card(Suit.PIK, 13, p, true))       // ♠K -> P2 (kein P1 offen)
+        game.hands[p].cards.add(Card(Suit.HERZ, 9, p, true))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertEquals("König-auf-Dame übersehen -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals(13, game.lastStopp?.missedCard?.rank)
+        assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
+    }
+
+    /** Szenario 4: Passen (tapHand, Hand+Ablage leer) mit offenem P1 (Tableau-Ass). */
+    @Test
+    fun testStopp_PassWithOpenTableauP1_IsClaimable() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.tableau[0].cards.add(Card(Suit.PIK, 1, p, true)) // P1
+        // Hand und Ablage leer -> tapHand = Pass
+        game.tapHand(game.hands[p])
+        assertEquals(1 - p, game.currentPlayer)
+        assertEquals("Pass mit offenem P1 -> Anspruch", p, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1 - p))
+        assertEquals(PileType.TABLEAU, game.lastStopp?.missedFrom?.type)
+        assertEquals(1, game.lastStopp?.missedCard?.rank)
+    }
+
+    /**
+     * Szenario 5: P2 auf zwei eigenen Stapeln gleichzeitig (Hand-♦A UND
+     * Waste-♥A, beide auf leere Ass-Stapel spielbar). Erfüllt der Spieler
+     * einen davon, ist P2 erfüllt (egal welcher Stapel) -> kein Anspruch.
+     */
+    @Test
+    fun testStopp_P2OnHandAndWaste_FulfillingOneIsEnough() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules() // wasteCardsPlayable = true
+        val p = game.currentPlayer
+        game.hands[p].cards.add(Card(Suit.KARO, 1, p, true))  // P2 von der Hand
+        game.wastes[p].cards.add(Card(Suit.HERZ, 1, p, true)) // P2 vom Waste
+        game.reserves[p].cards.add(Card(Suit.KREUZ, 9, p, false))
+        // Spieler erfüllt P2 von der Hand (♦A -> Ass-Stapel 0).
+        assertTrue(game.move(game.hands[p], game.foundations[0]))
+        assertNull("P2 ist erfüllt (egal welcher eigene Stapel) – ♥A bleibt liegen, kein Anspruch",
+            game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+    }
+
+    /**
+     * Szenario 6 (negativ): Verdeckte oberste Tableau-Karte ist kein P1 –
+     * isSource() verlangt faceUp. Ablegen ohne Anspruch ist korrekt.
+     */
+    @Test
+    fun testStopp_FaceDownTableauTop_IsNotP1() {
+        game.newGame()
+        clearBoard()
+        game.rules = classicRules()
+        val p = game.currentPlayer
+        game.tableau[0].cards.add(Card(Suit.PIK, 1, p, false)) // verdecktes Ass: keine Quelle
+        game.hands[p].cards.add(Card(Suit.HERZ, 9, p, true))
+        assertFalse("Verdeckte Tableau-Top ist keine Quelle", game.isSource(game.tableau[0]))
+        assertFalse("Kein P1/P2 offen", game.hasFoundationMove(p))
+        assertTrue(game.move(game.hands[p], game.wastes[p]))
+        assertNull("Ablegen ohne offenen Pflichtzug -> kein Anspruch", game.stoppClaimableFor)
+        assertFalse(game.claimStopp(1 - p))
+    }
 }
