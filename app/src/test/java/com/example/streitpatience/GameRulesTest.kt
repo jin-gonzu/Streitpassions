@@ -71,6 +71,21 @@ class GameRulesTest {
     }
 
     @Test
+    fun testHandCardRule_MustPlay_BlocksStreitMoveFromTableau() {
+        // Repro „Trotz aufgedeckter Handkarte Tableau -> gegnerische Ablage
+        // gelegt“: Der Streit-Zug wäre nach Basis-Regeln gültig (5♥ auf 4♥ des
+        // Gegners), aber die offene, spielbare Handkarte sperrt ihn.
+        game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
+        game.tableau[1].cards.add(Card(Suit.HERZ, 5, 0, true))
+        game.wastes[1].cards.add(Card(Suit.HERZ, 4, 1, true))
+        assertTrue(game.baseCanMove(game.tableau[1], game.wastes[1]))
+        assertTrue(game.mustPlayHandCard())
+        assertFalse(game.canMove(game.tableau[1], game.wastes[1]))
+        assertFalse(game.move(game.tableau[1], game.wastes[1]))
+        assertEquals("Karte liegt unverändert auf dem Tableau", 1, game.tableau[1].cards.size)
+    }
+
+    @Test
     fun testHandCardRule_MustPlay_BlocksReserveSource() {
         // Repro „13er-Stapel trotz aufgedeckter Handkarte gespielt“: Die
         // offene Handkarte (5♥) ist auf das leere Tableau 1 spielbar – dann
