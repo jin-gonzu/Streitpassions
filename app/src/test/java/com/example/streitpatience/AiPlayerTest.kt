@@ -19,6 +19,12 @@ class AiPlayerTest {
     @Before
     fun setUp() {
         game = Game()
+        // Klassische Regeln festsetzen; Tests setzen Einzelregeln selbst.
+        game.rules = GameRules(
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = true,
+            autoRevealReserveTop = true
+        )
         game.allPiles.forEach { it.cards.clear() }
         game.clearMoveHistory()
         game.resetGameState()

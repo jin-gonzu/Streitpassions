@@ -4,19 +4,20 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 /**
- * Konfigurierbare Hausregeln (aus der Einstellungen-Aktivität).
- * Standardwerte entsprechen dem Verhalten der Vollregeln:
- * Stopp-Regel aktiv, keine erzwungene Zugreihenfolge, Handkarte frei.
+ * Konfigurierbare Hausregeln (Hausregeln-Dialog im Spiel / Onboarding).
+ * Standardwerte = die Standardregeln des Product Owners:
+ * Stopp-Regel an, Handkarte sofort spielen an, Kartenfolgen aus,
+ * Ablage-Karte spielbar an, 13er-Top-Karte automatisch aufdecken aus.
  */
 data class GameRules(
     /** "Stopp!"-Regel: Der Gegner darf Stopp rufen, wenn beim Zugwechsel ein Pflichtzug (Ass-Stapel) übersehen wurde. */
     val stoppRuleEnabled: Boolean = true,
     /** Zugpriorisierung erzwingen: Züge sind nur in der Reihenfolge Dreizehner → Ass-Stapel → Tableau → Waste erlaubt. */
     val movePriorityEnforced: Boolean = false,
-    /** Handkarten-Regel: Eine aufgedeckte Handkarte mit gültigem Zug muss sofort gespielt werden. */
-    val handCardRule: HandCardRuleOption = HandCardRuleOption.FREE,
-    /** Kartenfolgen verschieben: Eine gültige Reihe im Tableau darf gemeinsam gezogen werden. */
-    val sequenceMovesEnabled: Boolean = true,
+    /** Handkarten-Regel: Eine aufgedeckte Handkarte mit gültigem Zug muss sofort gespielt werden (Standard). */
+    val handCardRule: HandCardRuleOption = HandCardRuleOption.MUST_PLAY,
+    /** Kartenfolgen verschieben: Eine gültige Reihe im Tableau darf gemeinsam gezogen werden. Standard false (aus). */
+    val sequenceMovesEnabled: Boolean = false,
     /**
      * Hausregel: Die oberste aufgedeckte Karte des eigenen Waste (Ablage) darf
      * jederzeit als Zug-Quelle genommen und gelegt werden (Foundation, Tableau,
@@ -27,13 +28,14 @@ data class GameRules(
     val wasteCardsPlayable: Boolean = true,
     /**
      * Hausregel: Nach einem Zug vom eigenen 13er-Stapel (RESERVE) wird die
-     * neue oberste Karte automatisch aufgedeckt (bisheriges Verhalten).
-     * Standard true; false = die Top-Karte des 13er-Stapels bleibt nach dem
-     * Zug verdeckt und ist erst spielbar, wenn der Spieler sie per Tap
-     * aufdeckt ([Game.tapReserve]). Eine verdeckte Karte ist nie eine
-     * gültige Zug-Quelle – sie kann nicht „blind" genommen werden.
+     * neue oberste Karte automatisch aufgedeckt. Standard false (aus);
+     * true = bisheriges Verhalten (immer automatisch aufdecken). Bei false
+     * bleibt die Top-Karte des 13er-Stapels nach dem Zug verdeckt und ist erst
+     * spielbar, wenn der Spieler sie per Tap aufdeckt ([Game.tapReserve]).
+     * Eine verdeckte Karte ist nie eine gültige Zug-Quelle – sie kann nicht
+     * „blind" genommen werden.
      */
-    val autoRevealReserveTop: Boolean = true,
+    val autoRevealReserveTop: Boolean = false,
 ) {
     /**
      * Hausregel-Prüfung, die zusätzlich zu Game.baseCanMove() läuft.
@@ -81,17 +83,17 @@ data class GameRules(
          * - Fehlt "v" oder ist es 1, werden die bekannten Felder gelesen;
          *   einzelne fehlende Felder fallen über die opt*-Defaults auf die
          *   Standardwerte zurück, ein unbekannter "handCardRule"-Name wird wie
-         *   in GameSettings.load() als FREE gelesen. Version 1 kennt
+         *   in GameSettings.load() als MUST_PLAY gelesen. Version 1 kennt
          *   "wasteCardsPlayable" noch nicht – der opt-Default true entspricht
          *   der Standard-Hausregel des Product Owners.
          * - Version 2 fügt "wasteCardsPlayable" hinzu (Hausregel: oberste
-         *   Waste-Karte als Zug-Quelle).
+         *   Ablage-Karte als Zug-Quelle).
          * - Version 3 fügt "autoRevealReserveTop" hinzu (Hausregel: automatische
-         *   Aufdeckung der 13er-Top-Karte nach einem Zug vom Stapel; bei false
-         *   bleibt sie verdeckt und muss per Tap aufgedeckt werden – spielbar
+         *   Aufdeckung der 13er-Top-Karte nach einem Zug vom Stapel; Standard
+         *   false = bleibt verdeckt und muss per Tap aufgedeckt werden – spielbar
          *   ist nur eine aufgedeckte Karte). Versionen 1/2 kennen das Feld
-         *   noch nicht – der opt-Default true entspricht dem bisherigen Verhalten
-         *   (immer automatisch aufdecken).
+         *   noch nicht – der opt-Default false entspricht der Standardregel
+         *   (aus).
          * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
          *   wird bewusst als Standard-GameRules gelesen, statt Felder
          *   fehlzuinterpretieren. Sollte sich das Format je ändern, muss
@@ -111,12 +113,12 @@ data class GameRules(
                 movePriorityEnforced = json.optBoolean("movePriorityEnforced", false),
                 handCardRule = enumOrDefault(
                     // optString liefert "" für fehlenden/unlesbaren Wert;
-                    // enumOrDefault fällt dafür auf FREE zurück
-                    json.optString("handCardRule"), HandCardRuleOption.FREE
+                    // enumOrDefault fällt dafür auf MUST_PLAY zurück
+                    json.optString("handCardRule"), HandCardRuleOption.MUST_PLAY
                 ),
-                sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", true),
+                sequenceMovesEnabled = json.optBoolean("sequenceMovesEnabled", false),
                 wasteCardsPlayable = json.optBoolean("wasteCardsPlayable", true),
-                autoRevealReserveTop = json.optBoolean("autoRevealReserveTop", true)
+                autoRevealReserveTop = json.optBoolean("autoRevealReserveTop", false)
             )
         }
 
@@ -129,10 +131,10 @@ data class GameRules(
 
 /** Behandlung einer aufgedeckten Handkarte. */
 enum class HandCardRuleOption {
-    /** Aufgedeckte Handkarte darf liegen bleiben (Standard). */
+    /** Aufgedeckte Handkarte darf liegen bleiben. */
     FREE,
     /**
-     * Offizielle Streitpatience-Regel: Eine aufgedeckte Handkarte muss sofort
+     * Offizielle Streitpatience-Regel (Standard): Eine aufgedeckte Handkarte muss sofort
      * gespielt werden, wenn sie einen gültigen Zug hat. Solange das der Fall
      * ist, sind nur Züge mit dieser Karte erlaubt und die Ablage auf den
      * eigenen Waste ist gesperrt. Erst wenn die Karte nirgendwo spielbar ist,

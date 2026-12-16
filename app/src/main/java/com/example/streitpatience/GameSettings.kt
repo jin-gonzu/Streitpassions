@@ -20,10 +20,10 @@ class GameSettings internal constructor(private val prefs: SharedPreferences) {
     fun load(): GameRules = GameRules(
         stoppRuleEnabled = prefs.getBoolean(KEY_STOPP, true),
         movePriorityEnforced = prefs.getBoolean(KEY_PRIORITY, false),
-        handCardRule = enumOrDefault(prefs.getString(KEY_HAND, null), HandCardRuleOption.FREE),
-        sequenceMovesEnabled = prefs.getBoolean(KEY_SEQUENCE, true),
+        handCardRule = enumOrDefault(prefs.getString(KEY_HAND, null), HandCardRuleOption.MUST_PLAY),
+        sequenceMovesEnabled = prefs.getBoolean(KEY_SEQUENCE, false),
         wasteCardsPlayable = prefs.getBoolean(KEY_WASTE, true),
-        autoRevealReserveTop = prefs.getBoolean(KEY_AUTO_REVEAL, true)
+        autoRevealReserveTop = prefs.getBoolean(KEY_AUTO_REVEAL, false)
     )
 
     fun save(rules: GameRules) {

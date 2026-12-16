@@ -33,20 +33,48 @@ class GameRulesTest {
         game = board()
     }
 
-    // ========== Standardregeln verhalten sich wie bisher ==========
+    // ========== Standardregeln (Defaults des Product Owners) ==========
 
     @Test
-    fun testDefaultRules_DoNotRestrictMoves() {
-        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
-        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
+    fun testDefaultRules_MustPlayBlocksOtherSources() {
+        // Standardregel (Default): Handkarte sofort spielen – die offene,
+        // spielbare Handkarte (5♥, Tableau 1 ist leer) blockiert andere Quellen
+        // und die Ablage auf den eigenen Waste.
         assertTrue(game.canMove(game.hands[0], game.tableau[1]))
+        assertFalse(game.canMove(game.tableau[0], game.foundations[0]))
+        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+    }
+
+    @Test
+    fun testDefaults_StoppRuleIsOn() {
+        assertTrue(GameRules().stoppRuleEnabled)
+    }
+
+    @Test
+    fun testDefaults_MovePriorityIsOff() {
+        assertFalse(GameRules().movePriorityEnforced)
+    }
+
+    @Test
+    fun testDefaults_HandCardMustPlay() {
+        assertEquals(HandCardRuleOption.MUST_PLAY, GameRules().handCardRule)
+    }
+
+    @Test
+    fun testDefaults_SequenceMovesOff() {
+        assertFalse(GameRules().sequenceMovesEnabled)
+    }
+
+    @Test
+    fun testDefaults_WastePlayableOn() {
+        assertTrue(GameRules().wasteCardsPlayable)
     }
 
     // ========== "Stopp!"-Regel ==========
 
     @Test
     fun testStoppRule_Enabled_SetsClaimableOnTurnEnd() {
-        game.rules = GameRules(stoppRuleEnabled = true)
+        game.rules = GameRules(stoppRuleEnabled = true, handCardRule = HandCardRuleOption.FREE)
         assertTrue(game.move(game.hands[0], game.wastes[0]))
         assertEquals(1, game.currentPlayer)
         // Spieler 0 hatte noch den Ass-Stapel-Zug auf Tableau 0
@@ -58,7 +86,7 @@ class GameRulesTest {
 
     @Test
     fun testStoppRule_Disabled_NoClaimPossible() {
-        game.rules = GameRules(stoppRuleEnabled = false)
+        game.rules = GameRules(stoppRuleEnabled = false, handCardRule = HandCardRuleOption.FREE)
         assertTrue(game.move(game.hands[0], game.wastes[0]))
         assertEquals(1, game.currentPlayer)
         assertNull(game.stoppClaimableFor)
@@ -70,7 +98,7 @@ class GameRulesTest {
 
     @Test
     fun testMovePriority_Enforced_BlocksLowerPriorityWhileFoundationAvailable() {
-        game.rules = GameRules(movePriorityEnforced = true)
+        game.rules = GameRules(movePriorityEnforced = true, handCardRule = HandCardRuleOption.FREE)
         // Ass-Stapel-Zug (Priorität 1) vorhanden → Tableau-Zug (2) gesperrt
         assertFalse(game.canMove(game.hands[0], game.tableau[1]))
         // Der Ass-Stapel-Zug selbst bleibt erlaubt
@@ -93,7 +121,7 @@ class GameRulesTest {
 
     @Test
     fun testMovePriority_Free_AllowsAllMoves() {
-        game.rules = GameRules(movePriorityEnforced = false)
+        game.rules = GameRules(movePriorityEnforced = false, handCardRule = HandCardRuleOption.FREE)
         assertTrue(game.canMove(game.hands[0], game.tableau[1]))
         assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
     }
@@ -230,25 +258,40 @@ class GameRulesTest {
     // ========== Hausregel autoRevealReserveTop (13er-Karte automatisch umdrehen) ==========
 
     @Test
-    fun testDefaults_AutoRevealReserveTopIsTrue() {
-        // Default = bisheriges Verhalten: Die neue Top-Karte des 13er-Stapels
-        // wird nach jedem Zug vom Stapel automatisch aufgedeckt.
-        assertTrue(GameRules().autoRevealReserveTop)
+    fun testDefaults_StandardregelnDesProductOwners() {
+        // Standardregeln: Stopp AN, Handkarte sofort spielen AN, Kartenfolgen
+        // AUS, Ablage spielbar AN, 13er-Auto-Aufdeckung AUS, Zugpriorität AUS.
+        val d = GameRules()
+        assertTrue(d.stoppRuleEnabled)
+        assertEquals(HandCardRuleOption.MUST_PLAY, d.handCardRule)
+        assertFalse(d.sequenceMovesEnabled)
+        assertTrue(d.wasteCardsPlayable)
+        assertFalse(d.autoRevealReserveTop)
+        assertFalse(d.movePriorityEnforced)
+        // fromJson(null) liefert dieselben Standardregeln
+        assertEquals(d, GameRules.fromJson(null))
+    }
+
+    @Test
+    fun testDefaults_AutoRevealReserveTopIsFalse() {
+        // Standardregel (aus): Die neue Top-Karte des 13er-Stapels bleibt
+        // nach einem Zug verdeckt und muss per Tap aufgedeckt werden.
+        assertFalse(GameRules().autoRevealReserveTop)
     }
 
     @Test
     fun testAutoRevealRule_RoundtripPreservesFlag() {
         val rules = GameRules(autoRevealReserveTop = false)
         assertEquals(rules, GameRules.fromJson(rules.toJson()))
-        // Default true bleibt true
-        assertTrue(GameRules().autoRevealReserveTop)
-        assertTrue(GameRules.fromJson(GameRules().toJson()).autoRevealReserveTop)
+        // Default false bleibt false
+        assertFalse(GameRules().autoRevealReserveTop)
+        assertFalse(GameRules.fromJson(GameRules().toJson()).autoRevealReserveTop)
     }
 
     @Test
-    fun testFromJson_V2WithoutAutoRevealFlag_ReadsDefaultTrue() {
+    fun testFromJson_V2WithoutAutoRevealFlag_ReadsDefaultFalse() {
         // Version-2-Format (App-Versionen vor der Hausregel): kein
-        // "autoRevealReserveTop" -> opt-Default true = bisheriges Verhalten.
+        // "autoRevealReserveTop" -> opt-Default false = Standardregel (aus).
         val json = GameRules(
             stoppRuleEnabled = false,
             movePriorityEnforced = true,
@@ -257,7 +300,7 @@ class GameRulesTest {
         json.put("v", 2)
         json.remove("autoRevealReserveTop")
         val rules = GameRules.fromJson(json)
-        assertTrue(rules.autoRevealReserveTop)
+        assertFalse(rules.autoRevealReserveTop)
         // Die übrigen v2-Felder werden weiter korrekt gelesen
         assertFalse(rules.stoppRuleEnabled)
         assertTrue(rules.movePriorityEnforced)

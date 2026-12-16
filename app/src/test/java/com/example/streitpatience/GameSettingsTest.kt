@@ -37,22 +37,22 @@ class GameSettingsTest {
     @Test
     fun testSaveLoad_AutoRevealReserveTop() {
         val settings = GameSettings(InMemoryPrefs())
-        assertTrue("Default der Hausregel ist an (bisheriges Verhalten)", settings.load().autoRevealReserveTop)
-        settings.save(GameRules(autoRevealReserveTop = false))
-        assertFalse(settings.load().autoRevealReserveTop)
+        assertFalse("Standard der Hausregel ist aus", settings.load().autoRevealReserveTop)
+        settings.save(GameRules(autoRevealReserveTop = true))
+        assertTrue(settings.load().autoRevealReserveTop)
     }
 
     @Test
-    fun testSaveLoad_OldPrefsWithoutAutoRevealKey_ReadsDefaultTrue() {
+    fun testSaveLoad_OldPrefsWithoutAutoRevealKey_ReadsDefaultFalse() {
         // Installationen vor der Hausregel haben den Schlüssel nicht:
-        // getBoolean-Default true = bisheriges Verhalten.
+        // getBoolean-Default false = Standardregel (aus).
         val prefs = InMemoryPrefs()
         val settings = GameSettings(prefs)
-        settings.save(GameRules(stoppRuleEnabled = false, autoRevealReserveTop = false))
+        settings.save(GameRules(stoppRuleEnabled = false, autoRevealReserveTop = true))
         @Suppress("UNCHECKED_CAST")
         (prefs.values as HashMap<String, Any?>).remove("auto_reveal_reserve_top")
         val loaded = settings.load()
-        assertTrue(loaded.autoRevealReserveTop)
+        assertFalse(loaded.autoRevealReserveTop)
         assertFalse(loaded.stoppRuleEnabled)
     }
 
@@ -76,6 +76,30 @@ class GameSettingsTest {
         val loaded = settings.load()
         assertTrue(loaded.wasteCardsPlayable)
         assertFalse(loaded.stoppRuleEnabled)
+    }
+
+    @Test
+    fun testSaveLoad_OldPrefsWithoutSequenceKey_ReadsDefaultFalse() {
+        // Installationen vor der Hausregel haben den Schlüssel nicht:
+        // getBoolean-Default false = Standardregel (Kartenfolgen aus).
+        val prefs = InMemoryPrefs()
+        val settings = GameSettings(prefs)
+        settings.save(GameRules(sequenceMovesEnabled = true))
+        @Suppress("UNCHECKED_CAST")
+        (prefs.values as HashMap<String, Any?>).remove("sequence_moves_enabled")
+        assertFalse(settings.load().sequenceMovesEnabled)
+    }
+
+    @Test
+    fun testSaveLoad_OldPrefsWithoutHandKey_ReadsDefaultMustPlay() {
+        // Installationen vor der Hausregel haben den Schlüssel nicht:
+        // Default MUST_PLAY = Standardregel (Handkarte sofort spielen).
+        val prefs = InMemoryPrefs()
+        val settings = GameSettings(prefs)
+        settings.save(GameRules(handCardRule = HandCardRuleOption.FREE))
+        @Suppress("UNCHECKED_CAST")
+        (prefs.values as HashMap<String, Any?>).remove("hand_card_rule")
+        assertEquals(HandCardRuleOption.MUST_PLAY, settings.load().handCardRule)
     }
 
     /** Minimale In-Memory-SharedPreferences (Muster wie GameStateStoreTest). */

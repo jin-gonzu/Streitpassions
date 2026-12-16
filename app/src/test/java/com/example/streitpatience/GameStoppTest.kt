@@ -21,7 +21,20 @@ class GameStoppTest {
     @Before
     fun setUp() {
         game = Game()
+        game.rules = classicRules()
     }
+
+    /**
+     * Klassische Regeln (altes Standard-Verhalten): Handkarte frei,
+     * Kartenfolgen an, 13er-Auto-Aufdeckung an. Die Stopp-Tests setzen ihren
+     * Wert selbst, statt sich auf die Defaults zu verlassen.
+     */
+    private fun classicRules(wasteCardsPlayable: Boolean = true) = GameRules(
+        handCardRule = HandCardRuleOption.FREE,
+        sequenceMovesEnabled = true,
+        autoRevealReserveTop = true,
+        wasteCardsPlayable = wasteCardsPlayable
+    )
 
     /** Räumt alle Stapel, damit die Tests deterministisch sind. */
     private fun clearBoard() {
@@ -522,7 +535,7 @@ class GameStoppTest {
     fun testWasteRule_WasteToFoundation_FulfillsP2_NotClaimable() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = classicRules()
         val p = game.currentPlayer
         // Ohne offenen Tableau-Pflichtzug (P1) ist Waste -> Ass-Stapel der
         // Pflichtzug P2. Der Spieler führt ihn aus: kein Stopp-Anspruch.
@@ -541,7 +554,7 @@ class GameStoppTest {
     fun testWasteRule_HandToWaste_WithOpenWasteFoundationMove_IsClaimable() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = classicRules()
         val p = game.currentPlayer
         // Offener P2-Pflichtzug vom Waste (Karo-Ass); der Spieler legt
         // stattdessen die Hand-Fünf auf die eigene Ablage und beendet den Zug.
@@ -563,7 +576,7 @@ class GameStoppTest {
     fun testWasteRule_Disabled_WasteFoundationMoveNotMandatoryP2() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = false)
+        game.rules = classicRules(wasteCardsPlayable = false)
         // Hausregel AUS (Issue #44): Der Waste ist keine gültige Quelle – weder
         // für Züge noch für die Stopp-Pflichtzug-Prüfung. Eine Waste-Top-Karte,
         // die auf einen Ass-Stapel passen würde, begründet keinen Stopp-Anspruch.
@@ -586,7 +599,7 @@ class GameStoppTest {
     fun testWasteRule_Disabled_TapHandFlipWaste_NoClaim() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = false)
+        game.rules = classicRules(wasteCardsPlayable = false)
         // Issue #44: tapHand() bei leerer Hand und belegter Ablage wendet die
         // Ablage – dabei darf die Waste-Top-Karte keinen Stopp-Anspruch erzeugen.
         val p = game.currentPlayer
@@ -601,7 +614,7 @@ class GameStoppTest {
     fun testWasteRule_Disabled_TapHandPassWithEmptyHandAndWaste_NoClaim() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = false)
+        game.rules = classicRules(wasteCardsPlayable = false)
         // Issue #44: tapHand()-Passen (Hand und Ablage leer) prüft
         // findFoundationMove(currentPlayer) – ohne weitere offene Karten darf
         // daraus kein Stopp-Anspruch entstehen.
@@ -616,7 +629,7 @@ class GameStoppTest {
     fun testWasteRule_Enabled_WasteFoundationCardStillMandatoryP2() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = classicRules()
         // Hausregel AN: Verhalten unverändert – Waste-Top-Karte auf Ass-Stapel
         // ist Pflichtzug P2 und Stopp-Grund.
         val p = game.currentPlayer
@@ -640,7 +653,7 @@ class GameStoppTest {
     fun testWasteRule_TableauMandatoryMoveStaysClaimable() {
         game.newGame()
         clearBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = classicRules()
         val p = game.currentPlayer
         // Offener Tableau-Pflichtzug bleibt auch mit der Hausregel ein
         // Pflichtzug: Das Ablegen der Handkarte löst "Stopp!" aus.

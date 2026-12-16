@@ -11,6 +11,13 @@ class GameTest {
     @Before
     fun setUp() {
         game = Game()
+        // Klassische Regeln festsetzen; Tests f�r einzelne Hausregeln setzen
+        // ihren Wert selbst (Default ist inzwischen der neue Standard).
+        game.rules = GameRules(
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = true,
+            autoRevealReserveTop = true
+        )
     }
 
     // ========== TESTS FÜR newGame() UND INITIALISIERUNG ==========
@@ -163,7 +170,7 @@ class GameTest {
     fun testIsSource_WasteIsNotSourceWhenRuleDisabled() {
         game.newGame()
         game.currentPlayer = 0
-        game.rules = GameRules(wasteCardsPlayable = false)
+        game.rules = GameRules(wasteCardsPlayable = false, handCardRule = HandCardRuleOption.FREE)
         // Wastes können auch Quellen sein, wenn sie Karten haben
         // Aber standardmäßig sind sie leer nach newGame
         // Lass uns eine Karte auf den Waste legen
@@ -243,7 +250,7 @@ class GameTest {
     @Test
     fun testWasteRule_Disabled_WasteIsNoSource() {
         wasteRuleBoard()
-        game.rules = GameRules(wasteCardsPlayable = false)
+        game.rules = GameRules(wasteCardsPlayable = false, handCardRule = HandCardRuleOption.FREE)
         game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
         assertFalse("Mit ausgeschalteter Hausregel ist der Waste keine Quelle", game.isSource(game.wastes[0]))
         assertFalse(game.canMove(game.wastes[0], game.tableau[0]))
@@ -261,7 +268,7 @@ class GameTest {
     @Test
     fun testWasteRule_Enabled_TopOwnWasteCardIsSource() {
         wasteRuleBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = GameRules(wasteCardsPlayable = true, handCardRule = HandCardRuleOption.FREE)
         game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
         assertTrue(game.isSource(game.wastes[0]))
         // Nur der eigene Waste des Spielers am Zug ...
@@ -276,7 +283,7 @@ class GameTest {
     @Test
     fun testWasteRule_Enabled_WasteCardReachesBaseTargets() {
         wasteRuleBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = GameRules(wasteCardsPlayable = true, handCardRule = HandCardRuleOption.FREE)
         // Ass-Stapel: Karo-Ass vom Waste auf leeren Foundation
         game.wastes[0].cards.add(Card(Suit.KARO, 1, 0, true))
         assertTrue(game.canMove(game.wastes[0], game.foundations[0]))
@@ -299,7 +306,7 @@ class GameTest {
     @Test
     fun testWasteRule_Enabled_OwnWasteStaysHandOnlyTarget() {
         wasteRuleBoard()
-        game.rules = GameRules(wasteCardsPlayable = true)
+        game.rules = GameRules(wasteCardsPlayable = true, handCardRule = HandCardRuleOption.FREE)
         game.wastes[0].cards.add(Card(Suit.HERZ, 5, 0, true))
         // Eigener Waste als Ziel bleibt der Handkarte vorbehalten
         assertFalse(game.canMove(game.wastes[0], game.wastes[0]))
@@ -547,9 +554,9 @@ class GameTest {
     // ========== Hausregel autoRevealReserveTop (13er-Karte automatisch umdrehen) ==========
 
     @Test
-    fun testMove_FromReserve_AutoRevealDefaultOn_BehaviorUnchanged() {
+    fun testMove_FromReserve_AutoRevealOn_BehaviorUnchanged() {
         game.newGame()
-        game.rules = GameRules() // Default: autoRevealReserveTop = true
+        game.rules = GameRules(autoRevealReserveTop = true) // explizit AN (nicht mehr Default)
         val card1 = Card(Suit.HERZ, 1, 0, true)
         val card2 = Card(Suit.HERZ, 2, 0, false) // Face down
 
@@ -565,6 +572,27 @@ class GameTest {
         assertEquals(card1, game.reserves[0].top)
         assertTrue(game.reserves[0].top?.faceUp == true)
         assertTrue(game.reserves[0].cards[game.reserves[0].cards.lastIndex - 1].faceUp == false)
+    }
+
+    @Test
+    fun testMove_FromReserve_AutoRevealDefaultOff_TopStaysFaceDown() {
+        game.newGame()
+        game.rules = GameRules() // Default: autoRevealReserveTop = false (Standard aus)
+        val card1 = Card(Suit.HERZ, 1, 0, true)
+        val card2 = Card(Suit.HERZ, 2, 0, false) // Face down
+
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(card2) // face-down Karte liegt unten
+        game.reserves[0].cards.add(card1) // Ass (face-up, Rang 1) liegt oben
+
+        assertTrue(game.move(game.reserves[0], game.foundations[0]))
+        // Standard (aus): Die neue Top-Karte bleibt verdeckt und ist nicht spielbar
+        assertTrue(game.reserves[0].top?.faceUp == false)
+        assertFalse(game.isSource(game.reserves[0]))
+        // Erst per Tap wird sie aufgedeckt und spielbar
+        assertTrue(game.tapReserve(game.reserves[0]))
+        assertTrue(game.reserves[0].top?.faceUp == true)
+        assertTrue(game.isSource(game.reserves[0]))
     }
 
     @Test
@@ -650,12 +678,12 @@ class GameTest {
         restored.deserialize(game.serialize())
         assertFalse(restored.rules.autoRevealReserveTop)
         assertEquals(game.rules, restored.rules)
-        // Ohne rules-Feld (altes Format) greift der Default true
+        // Ohne rules-Feld (altes Format) greift der Default false (Standard aus)
         val json = JSONObject(game.serialize())
         json.remove("rules")
         val restoredOld = Game()
         restoredOld.deserialize(json.toString())
-        assertTrue(restoredOld.rules.autoRevealReserveTop)
+        assertFalse(restoredOld.rules.autoRevealReserveTop)
     }
 
     @Test
