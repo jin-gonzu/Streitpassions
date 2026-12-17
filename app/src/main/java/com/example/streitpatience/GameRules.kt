@@ -210,6 +210,94 @@ private fun fitsOpponent(card: Card, target: Card?) =
     target != null && target.faceUp && card.suit == target.suit &&
         abs(card.rank - target.rank) == 1
 
+/** Debug-Hilfe: Grund, warum [GameRules.allowsMove] false liefert – oder null, wenn erlaubt. */
+private fun allowsMoveRejectionReason(rules: GameRules, game: Game, from: Pile, to: Pile): String? {
+    if (rules.movePriorityEnforced && MovePrioritizer.hasHigherPriorityBaseMove(game, from, to))
+        return "Hausregel movePriorityEnforced: höherpriorisierter Zug vorhanden"
+    if (rules.handCardRule == HandCardRuleOption.MUST_PLAY) {
+        val hand = game.hands[game.currentPlayer]
+        if (hand.top?.faceUp == true) {
+            if (from !== hand)
+                return "Hausregel MUST_PLAY: offene Handkarte ${GameLog.card(hand.top)} – nur Züge von der Hand erlaubt (from=${from.type}[owner=${from.owner}])"
+            if (game.mustPlayHandCard() && to === game.wastes[game.currentPlayer])
+                return "Hausregel MUST_PLAY: Pflichtzug vorhanden – Ablage auf eigenen Waste verboten"
+        }
+    }
+    return null
+}
+
+/**
+ * Debug-Hilfe: Erklärt als Klartext, warum [canMove] den Zug [from] → [to]
+ * ablehnt. Spiegelt die Prüfreihenfolge von [canMove] ([isSource] →
+ * [baseCanMove] → [GameRules.allowsMove]); nur für Debug-Logs (z. B. AiPlayer),
+ * nicht für die Spiellogik selbst.
+ */
+internal fun Game.moveRejectionReason(from: Pile, to: Pile): String {
+    if (winner != null) return "Spiel vorbei (winner=$winner)"
+    if (from === to) return "Quelle und Ziel sind derselbe Stapel"
+    if (!isSource(from)) {
+        val top = from.top
+        return "Quelle nicht spielbar: type=${from.type} owner=${from.owner} (currentPlayer=$currentPlayer) " +
+            "top=${GameLog.card(top)} faceUp=${top?.faceUp} wasteCardsPlayable=${rules.wasteCardsPlayable}"
+    }
+    val card = from.top ?: return "Quelle ist leer"
+    val target = to.top
+    when (to.type) {
+        PileType.FOUNDATION -> when {
+            target == null && card.rank != 1 ->
+                return "Ass-Stapel leer, aber ${GameLog.card(card)} ist kein Ass"
+            target != null && card.suit != target.suit ->
+                return "Ass-Stapel: Farbe falsch – ${GameLog.card(card)} auf ${GameLog.card(target)}"
+            target != null && card.rank != target.rank + 1 ->
+                return "Ass-Stapel: Rang falsch – ${GameLog.card(card)} auf ${GameLog.card(target)} (Rang +1 nötig)"
+        }
+        PileType.TABLEAU -> when {
+            target != null && card.suit.isRed == target.suit.isRed ->
+                return "Tableau: gleiche Farbe – ${GameLog.card(card)} auf ${GameLog.card(target)}"
+            target != null && card.rank != target.rank - 1 ->
+                return "Tableau: Rang falsch – ${GameLog.card(card)} auf ${GameLog.card(target)} (Rang ${target.rank - 1} der anderen Farbe nötig)"
+        }
+        PileType.WASTE -> when {
+            to.owner == currentPlayer && from.type != PileType.HAND ->
+                return "eigene Ablage nur von der Hand spielbar (from=${from.type})"
+            to.owner != currentPlayer && !fitsOpponent(card, target) ->
+                return "Streit auf gegnerische Ablage: ${GameLog.card(card)} passt nicht auf ${GameLog.card(target)} (gleiche Farbe, Rang ±1 nötig)"
+        }
+        PileType.RESERVE -> when {
+            to.owner == currentPlayer -> return "eigener Dreizehner ist kein Ziel"
+            !fitsOpponent(card, target) ->
+                return "Streit auf gegnerischen Dreizehner: ${GameLog.card(card)} passt nicht auf ${GameLog.card(target)} (gleiche Farbe, Rang ±1 nötig)"
+        }
+        PileType.HAND -> return "Hand-Stapel ist kein Ziel"
+    }
+    allowsMoveRejectionReason(rules, this, from, to)?.let { return it }
+    return "unbekannter Grund"
+}
+
+/**
+ * Debug-Hilfe: Erklärt als Klartext, warum [canMoveSequence] den Folgen-Zug
+ * ablehnt (Spiegel der Prüfreihenfolge). Nur für Debug-Logs.
+ */
+internal fun Game.moveSequenceRejectionReason(from: Pile, startIndex: Int, to: Pile): String {
+    if (!rules.sequenceMovesEnabled) return "Hausregel sequenceMovesEnabled ist aus"
+    if (from === to) return "Quelle und Ziel sind derselbe Stapel"
+    if (from.type != PileType.TABLEAU || to.type != PileType.TABLEAU)
+        return "Folgen-Zug nur Tableau -> Tableau (from=${from.type}, to=${to.type})"
+    if (winner != null) return "Spiel vorbei (winner=$winner)"
+    if (!isSource(from))
+        return "Quelle nicht spielbar: type=${from.type} top=${GameLog.card(from.top)} faceUp=${from.top?.faceUp}"
+    if (startIndex < 0 || startIndex > from.cards.lastIndex)
+        return "startIndex=$startIndex außerhalb des Stapels (n=${from.cards.size})"
+    if (!isRun(from, startIndex))
+        return "keine gültige Folge ab Index $startIndex in ${GameLog.pile(from)}"
+    allowsMoveRejectionReason(rules, this, from, to)?.let { return it }
+    val bottom = from.cards[startIndex]
+    val target = to.top
+    if (target != null && (bottom.suit.isRed == target.suit.isRed || bottom.rank != target.rank - 1))
+        return "Folge passt nicht: unterste Folgekarte ${GameLog.card(bottom)} auf ${GameLog.card(target)}"
+    return "unbekannter Grund"
+}
+
 /**
  * Prüft, ob die aufgedeckte Handkarte des aktuellen Spielers sofort
  * gespielt werden muss.

@@ -10,7 +10,8 @@ import org.junit.Test
 /**
  * Tests zum manuellen Umdrehen der obersten 13er-Stapel-Karte (Issue #42):
  * `tapReserve()` toggelt `faceUp` der obersten Karte – eine freie Aktion ohne
- * Zugwechsel (Issue #3), für beide Spieler-Slots identisch, und undo() stellt
+ * Zugwechsel (Issue #3), nur auf dem eigenen Stapel des Spielers am Zug
+ * (Issue #46), für beide Spieler-Slots ansonsten identisch, und undo() stellt
  * den Zustand vor dem Umdrehen wieder her. In den Views (BaseGameView/GameView)
  * löst ein Tap auf einen 13er-Stapel genau dann `tapReserve()` aus, wenn die
  * oberste Karte verdeckt ist; bei offener Karte öffnet sich stattdessen die
@@ -23,6 +24,9 @@ class ReserveFlipTest {
     fun setUp() {
         game = Game()
         game.newGame()
+        // Issue #46: tapReserve() darf nur den eigenen 13er-Stapel umdrehen –
+        // deterministisch Spieler 0 am Zug setzen.
+        game.currentPlayer = 0
     }
 
     // ========== Umdrehen: beide Richtungen, beide Slots ==========
@@ -41,6 +45,8 @@ class ReserveFlipTest {
     @Test
     fun tapReserve_bothPlayerSlots_identicalBehavior() {
         for (slot in 0..1) {
+            // Issue #46: Jeder Spieler dreht nur seinen eigenen Stapel um.
+            game.currentPlayer = slot
             val reserve = game.reserves[slot]
             val top = reserve.top!!
             assertTrue(top.faceUp)
@@ -104,6 +110,16 @@ class ReserveFlipTest {
     }
 
     @Test
+    fun tapReserve_rejectsOpponentReserve() {
+        // Issue #46: Der Spieler am Zug (setUp: Spieler 0) darf den 13er-Stapel
+        // des Gegners nicht umdrehen – die Karte bleibt unverändert.
+        val opponent = game.reserves[1]
+        val top = opponent.top!!
+        assertFalse(game.tapReserve(opponent))
+        assertTrue(top.faceUp)
+    }
+
+    @Test
     fun tapReserve_rejectedAfterGameOver() {
         game.winner = 0
         val reserve = game.reserves[0]
@@ -116,6 +132,8 @@ class ReserveFlipTest {
 
     @Test
     fun tapReserve_undoRestoresPreviousFaceUp() {
+        // Issue #46: Nur der Besitzer darf umdrehen – Spieler 1 am eigenen Stapel.
+        game.currentPlayer = 1
         val reserve = game.reserves[1]
         val top = reserve.top!!
         val playerBefore = game.currentPlayer

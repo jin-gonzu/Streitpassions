@@ -5,7 +5,7 @@ package com.example.streitpatience
  * KI-Aktionen in Millisekunden. Einstellung im Settings-Dialog.
  */
 enum class AiSpeed(val value: String, val delayMs: Long) {
-    FAST("fast", 500L),
+    FAST("fast", 200L),
     NORMAL("normal", 2000L),
     SLOW("slow", 5000L);
 

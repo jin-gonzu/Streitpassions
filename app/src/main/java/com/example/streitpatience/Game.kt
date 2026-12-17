@@ -116,7 +116,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
 
     /** True, wenn Spieler 1 (Schwarz) im Einzelspieler-Modus vom Computergegner gespielt wird. */
     var vsAi: Boolean = false
-    
+
+    /**
+     * Nur Debug-Build: KI spielt beide Seiten (KI vs KI). Wird nicht
+     * serialisiert (kein Multiplayer-Sync nötig) und im Release nie gesetzt.
+     */
+    var aiVsAi: Boolean = false
+
     /** Konfigurierbare Hausregeln (werden aus den Einstellungen geladen). */
     var rules: GameRules = GameRules()
 
@@ -485,7 +491,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
 
     /**
      * Antippen eines 13er-Stapels (Issue #42): Oberste Karte manuell umdrehen
-     * ([Card.faceUp] toggeln) – für beide Spieler-Slots identisch. Das
+     * ([Card.faceUp] toggeln) – nur auf dem eigenen Stapel des Spielers am Zug
+     * (Issue #46, analog zur Besitzer-Prüfung in tapHand()), für beide
+     * Spieler-Slots ansonsten identisch. Das
      * Umdrehen ist wie tapHand() eine freie Aktion ohne Zugwechsel
      * (Issue #3); der Historien-Eintrag ([MoveKind.REVEAL_RESERVE]) macht
      * undo() die Umkehrung rückgängig. Außer dem faceUp der obersten Karte
@@ -493,7 +501,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * @return true, wenn die Karte umgedreht wurde
      */
     fun tapReserve(pile: Pile): Boolean {
-        if (winner != null || pile.type != PileType.RESERVE) return false
+        if (winner != null || pile.type != PileType.RESERVE ||
+            pile.owner != currentPlayer
+        ) return false
         val top = pile.top ?: return false
         if (BuildConfig.DEBUG) {
             GameLog.add("Spieler $currentPlayer tapReserve: ${GameLog.pile(pile)} " +
@@ -577,14 +587,18 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // 2. Kann der Spieler die Waste auf die Hand zurücklegen? (tapHand)
         if (hand.cards.isEmpty() && waste.cards.isNotEmpty()) return true
 
-        // 3. Normaler Zug von jedem Stapel zu jedem Stapel (inkl. Hausregeln)
+        // 3. Kann der Spieler die verdeckte 13er-Spitze aufdecken? (tapReserve,
+        //    Issue #47: sonst meldet isBlocked() fälschlich ein Unentschieden)
+        if (reserves[player].top?.faceUp == false) return true
+
+        // 4. Normaler Zug von jedem Stapel zu jedem Stapel (inkl. Hausregeln)
         for (from in allPiles) {
             for (to in allPiles) {
                 if (from !== to && canMove(from, to)) return true
             }
         }
 
-        // 4. Kartenfolgen verschieben (Hausregel): gültige Folge aus einem
+        // 5. Kartenfolgen verschieben (Hausregel): gültige Folge aus einem
         // Tableau-Stapel als Ganzes auf einen anderen Tableau-Stapel.
         if (rules.sequenceMovesEnabled) {
             for (from in tableau) {
@@ -708,6 +722,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * [sourceType] des Spielers [player]. Issue #38: Liste statt nur des
      * ersten Treffers – sind mehrere Tableau-Pflichtzüge gleichzeitig offen,
      * bleibt bei Erfüllung eines davon der Rest anrechenbar.
+     *
+     * Issue #51: KEIN Owner-Check auf der Karte. Das Tableau ist gemeinsam –
+     * auf Tableau-Stapeln liegen regelmäßig auch gegnerische Karten, und
+     * jede offene Tableau-Spitze ist für den Spieler am Zug eine legale
+     * Quelle (isSource() prüft für TABLEAU nur die Offenheit). Für P1 zählt
+     * allein die Legitimität des Zugs für den Spieler am Zug, nicht der
+     * Besitz der Karte.
      */
     private fun findAllFoundationMovesFrom(player: Int, sourceType: PileType): List<Triple<Pile, Card, Pile>> {
         val originalPlayer = currentPlayer
@@ -717,7 +738,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             for (from in allPiles) {
                 if (from.type != sourceType) continue
                 val card = from.top ?: continue
-                if (card.owner != player || !isSource(from)) continue
+                if (!isSource(from)) continue
                 for (to in foundations) {
                     if (canMove(from, to)) {
                         moves.add(Triple(from, card, to))
@@ -742,6 +763,11 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * gültige Quelle – auch nicht für die Stopp-Pflichtzug-Prüfung. Eine
      * oberste Waste-Karte, die auf einen Ass-Stapel passen würde, begründet dann
      * keinen Stopp-Anspruch.
+     *
+     * Issue #51: KEIN Owner-Check auf der Karte. Eigene Stapel (Reserve/Waste)
+     * können per Streit-Zug eine gegnerische Karte oben tragen – auch diese
+     * P2-Pflichtzüge müssen erkannt werden. isSource() prüft bereits den
+     * Besitz des STAPELS (pile.owner == currentPlayer) und die Offenheit.
      */
     private fun findOwnPileFoundationMove(player: Int): Triple<Pile, Card, Pile>? {
         val originalPlayer = currentPlayer
@@ -749,7 +775,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             currentPlayer = player
             for (from in listOf(reserves[player], wastes[player], hands[player])) {
                 val card = from.top ?: continue
-                if (card.owner != player || !isSource(from)) continue
+                if (!isSource(from)) continue
                 for (to in foundations) {
                     if (canMove(from, to)) return Triple(from, card, to)
                 }
@@ -943,14 +969,29 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * spielentscheidenden Zug; seit Issue #14 auch tapHand-Aktionen wie
      * Aufdecken, Ablage-Wenden und Passen). Die Mechanik liegt in
      * MoveHistory.kt (undoLastMove).
+     * Issue #48: Im Einzelspieler-Modus werden KI-Einträge nie zurückgenommen
+     * (siehe [canUndo]) – der Mensch darf gegnerische Züge nicht manipulieren.
      * @return true, wenn der Zug erfolgreich rückgängig gemacht wurde
      */
-    fun undo(): Boolean = undoLastMove()
+    fun undo(): Boolean {
+        if (!canUndo()) return false
+        return undoLastMove()
+    }
 
     /**
      * Gibt zurück, ob ein Rückgängig möglich ist.
+     * Issue #48: Im Einzelspieler-Modus ([vsAi]) nimmt Undo nur Einträge des
+     * menschlichen Spielers (Spieler 0) zurück. Liegt die Zugende-Ablage der
+     * KI oder ein KI-Mittelzug oben auf der Historie
+     * (previousCurrentPlayer == 1), wäre ein Undo ein regelwidriges
+     * Zurücksetzen des KI-Zugs – inklusive Re-Roll-Exploit, weil die KI den
+     * Zug danach einfach neu spielt (EASY/MEDIUM würfeln neu). Hot-Seat-
+     * Partien ohne KI bleiben unverändert: Dort darf weiterhin jeder
+     * Eintrag zurückgenommen werden.
      */
-    fun canUndo(): Boolean = moveHistory.isNotEmpty()
+    fun canUndo(): Boolean =
+        moveHistory.isNotEmpty() &&
+            !(vsAi && moveHistory.last().previousCurrentPlayer != 0)
 
     /**
      * Löscht die gesamte Zug-Historie (z. B. bei neuem Spiel).

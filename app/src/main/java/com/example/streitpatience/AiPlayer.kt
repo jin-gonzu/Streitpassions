@@ -232,9 +232,28 @@ class AiPlayer(
      * ungefilterte Pool, die KI bleibt nicht stehen). Zurückgesetzt wird die
      * Menge, sobald ein neuer KI-Zug beginnt: letzter Historie-Eintrag stammt
      * dann vom Gegner (previousCurrentPlayer != player) oder die Historie ist
-     * leer (neues Spiel).
+     * leer (neues Spiel). Issue #49: Nur echt erreichte Zustände dürfen hier
+     * stehen – die Zugplanung (planTurn) trägt ihre Simulations-Zustände in
+     * den eigenen Satz [planVisitedStates] ein, damit ein abgebrochener Plan
+     * den Kandidatenfilter nicht mit nie erreichten Zuständen füttert.
      */
     private val visitedTurnStates = HashSet<String>()
+
+    /**
+     * Loop-Schutz der Zugplanung (Issue #49): Simulations-Zustände aus
+     * planTurn(), damit die Planung selbst nicht oszilliert. Der Satz wird
+     * zu Beginn jeder Planung geleert und danach verworfen; er füttert
+     * niemals den Loop-Schutz der echten Zugausführung.
+     */
+    private val planVisitedStates = HashSet<String>()
+
+    /**
+     * Satz, den der Kandidatenfilter in bestMove() gerade als Loop-Schutz
+     * sieht: während der laufenden Planung die Simulations-Zustände
+     * ([planVisitedStates]), sonst die echt erreichten Zustände
+     * ([visitedTurnStates]).
+     */
+    private var loopGuardStates: MutableSet<String> = visitedTurnStates
 
     /**
      * Zugreihenfolge (nur HARD): Zu Zugbeginn plant die KI die komplette Folge
@@ -282,21 +301,42 @@ class AiPlayer(
 
         // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
         if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
-            val expected = if (planPos == 0) planBaseKey else planAfterKeys[planPos - 1]
-            if (planStateKey(game) == expected) {
+            // Issue #50: Bricht die Planung vorzeitig ab (Loop-Erkennung oder
+            // 128-Aktions-Deckel), bleibt nur ein Präfix, dessen Abarbeitung
+            // den Zug nicht beendet – planPos kann dann turnPlan.size
+            // erreichen, während currentPlayer unverändert bleibt. Nie über
+            // die Plan-Grenze hinaus zugreifen: Reste verwerfen und neu planen.
+            if (planPos >= turnPlan.size) {
                 if (BuildConfig.DEBUG) {
-                    GameLog.add("KI chooseAction: Plan-Aktion ${planPos + 1}/${turnPlan.size}")
+                    GameLog.add("KI chooseAction: Zugfolge abgearbeitet, Zug läuft weiter – neu planen")
                 }
-                return turnPlan[planPos]
+                clearTurnPlan()
+            } else {
+                val expected = if (planPos == 0) planBaseKey else planAfterKeys[planPos - 1]
+                if (planStateKey(game) == expected) {
+                    if (BuildConfig.DEBUG) {
+                        val a = turnPlan[planPos]
+                        GameLog.add("KI chooseAction: Plan-Aktion ${planPos + 1}/${turnPlan.size} = " +
+                            (a as? AiAction.CardMove)?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)}" } ?: a.toString())
+                    }
+                    return turnPlan[planPos]
+                }
+                if (BuildConfig.DEBUG) {
+                    GameLog.add("KI chooseAction: Zustand hat sich geändert – Zugfolge neu planen")
+                }
+                clearTurnPlan()
             }
-            if (BuildConfig.DEBUG) {
-                GameLog.add("KI chooseAction: Zustand hat sich geändert – Zugfolge neu planen")
-            }
-            clearTurnPlan()
         }
         if (difficulty == AiDifficulty.HARD && turnPlan.isEmpty()) {
             planTurn(game)
-            if (planPos < turnPlan.size) return turnPlan[planPos]
+            if (planPos < turnPlan.size) {
+                if (BuildConfig.DEBUG) {
+                    val a = turnPlan[planPos]
+                    GameLog.add("KI chooseAction: return frischer Plan[$planPos] of ${turnPlan.size}: " +
+                        (a as? AiAction.CardMove)?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)}" } ?: a.toString())
+                }
+                return turnPlan[planPos]
+            }
         }
 
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
@@ -373,38 +413,117 @@ class AiPlayer(
     /**
      * Plant die komplette Zugreihenfolge des KI-Zugs auf einer Simulationskopie:
      * wiederholt bestMove()/Fallback auf dem Klon, bis der Zug dort endet. Der
-     * Loop-Schutz (visitedTurnStates über die Simulations-Zustände) verhindert,
-     * dass die Planung selbst oszilliert. Die geplanten Aktionen werden auf die
-     * echten Spiel-Stapel übersetzt (gleiche allPiles-Reihenfolge wie in der Kopie).
+     * Loop-Schutz (planVisitedStates über die Simulations-Zustände) verhindert,
+     * dass die Planung selbst oszilliert. Issue #49: Die Sim-Zustände laufen in
+     * einem eigenen Satz, der nach der Planung verworfen wird – der Loop-Schutz
+     * der echten Zugausführung (visitedTurnStates) bleibt unangetastet und wird
+     * weiterhin nur mit echt erreichten Zuständen gefüttert. Die geplanten
+     * Aktionen werden auf die echten Spiel-Stapel übersetzt (gleiche
+     * allPiles-Reihenfolge wie in der Kopie).
      */
     private fun planTurn(game: Game, maxActions: Int = 128) {
         clearTurnPlan()
-        visitedTurnStates.clear()
+        planVisitedStates.clear()
         planBaseKey = planStateKey(game)
         val sim = Game.emptyState()
         sim.deserialize(game.serialize())
-        var n = 0
-        while (n < maxActions && sim.currentPlayer == player && !sim.isGameOver()) {
-            if (!visitedTurnStates.add(boardKey(sim))) {
-                if (BuildConfig.DEBUG) GameLog.add("KI planTurn: Loop in der Planung erkannt – Abbruch")
-                break
+        // Issue #49: Während der Planung sieht der Kandidatenfilter in
+        // bestMove() die Simulations-Zustände statt der echten Zugzustände.
+        loopGuardStates = planVisitedStates
+        // Simulations-Züge (sim.move auf der Kopie) nicht ins GameLog schreiben.
+        GameLog.muted = true
+        // Debug: geplante Sim-Züge sammeln (muted unterdrückt add()) und nach der Planung ausgeben.
+        val debugPlan = if (BuildConfig.DEBUG) mutableListOf<String>() else null
+        // Sim-Aktionen werden parallel in simPlan gesammelt (nur sim-Stapel!).
+        // turnPlan bekommt die gemappten game-Aktionen erst ganz am Ende – der
+        // Loop-Replay unten darf nur sim-Stapel an sim.move übergeben, sonst
+        // mutiert sim.move(a.from, a.to) mit game-Stapeln das echte Spiel.
+        val simPlan = mutableListOf<AiAction>()
+        if (BuildConfig.DEBUG) debugPlan?.add("deserialize check: boardKey(game)==boardKey(sim) -> ${boardKey(game) == boardKey(sim)}")
+        try {
+            var n = 0
+            while (n < maxActions && sim.currentPlayer == player && !sim.isGameOver()) {
+                if (!planVisitedStates.add(boardKey(sim))) {
+                    // Loop in der Planung: Die letzte Aktion hat zu einem bereits
+                    // besuchten Zustand geführt. Letzte Aktion zurücknehmen und
+                    // stattdessen den Fallback spielen (Karte ziehen/ablegen) –
+                    // so endet der Plan mit einem produktivem Zug statt zu oszillieren.
+                    if (BuildConfig.DEBUG) GameLog.add("KI planTurn: Loop in der Planung erkannt – letzter Zug wird durch Fallback ersetzt")
+                    if (simPlan.isNotEmpty()) {
+                        simPlan.removeAt(simPlan.lastIndex)
+                        planAfterKeys.removeAt(planAfterKeys.lastIndex)
+                        // Sim auf den Zustand vor der letzten Aktion zurücksetzen
+                        sim.deserialize(game.serialize())
+                        for (a in simPlan) {
+                            when (a) {
+                                is AiAction.Play -> sim.move(a.from, a.to)
+                                is AiAction.PlaySequence ->
+                                    sim.moveSequence(a.from, a.startIndex, a.to)
+                                is AiAction.TapHand -> sim.tapHand(sim.hands[player])
+                                is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
+                                AiAction.None -> {}
+                            }
+                        }
+                    }
+                    val fb = fallbackAction(sim)
+                    if (fb is AiAction.None) break
+                    if (debugPlan != null && fb is AiAction.CardMove)
+                        debugPlan.add("Plan ${n + 1} (Loop-Fallback): ${describeCardMove(sim, fb)}")
+                    when (fb) {
+                        is AiAction.Play -> sim.move(fb.from, fb.to)
+                        is AiAction.PlaySequence ->
+                            sim.moveSequence(fb.from, fb.startIndex, fb.to)
+                        is AiAction.TapHand -> sim.tapHand(sim.hands[player])
+                        is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
+                        AiAction.None -> {}
+                    }
+                    if (debugPlan != null && fb is AiAction.CardMove) {
+                        val realFb = toRealAction(game, sim, fb) as? AiAction.CardMove
+                        if (realFb != null)
+                            debugPlan.add("Mapping Plan ${n + 1} (Loop): sim ${GameLog.pile(fb.from)} -> ${GameLog.pile(fb.to)}  =>  game ${GameLog.pile(realFb.from)} -> ${GameLog.pile(realFb.to)}")
+                    }
+                    simPlan.add(fb)
+                    planAfterKeys.add(planStateKey(sim))
+                    n++
+                    continue
+                }
+                val simAction: AiAction =
+                    revealReserveIfFaceDown(sim) ?: bestMove(sim) ?: fallbackAction(sim)
+                if (simAction is AiAction.None) break
+                if (debugPlan != null && simAction is AiAction.CardMove)
+                    debugPlan.add("Plan ${n + 1}: ${describeCardMove(sim, simAction)}")
+                when (simAction) {
+                    is AiAction.Play -> sim.move(simAction.from, simAction.to)
+                    is AiAction.PlaySequence ->
+                        sim.moveSequence(simAction.from, simAction.startIndex, simAction.to)
+                    is AiAction.TapHand -> sim.tapHand(sim.hands[player])
+                    is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
+                    AiAction.None -> {}
+                }
+                if (debugPlan != null && simAction is AiAction.CardMove) {
+                    val realAction = toRealAction(game, sim, simAction) as? AiAction.CardMove
+                    if (realAction != null)
+                        debugPlan.add("Mapping Plan ${n + 1}: sim ${GameLog.pile(simAction.from)} -> ${GameLog.pile(simAction.to)}  =>  game ${GameLog.pile(realAction.from)} -> ${GameLog.pile(realAction.to)}")
+                }
+                simPlan.add(simAction)
+                planAfterKeys.add(planStateKey(sim))
+                n++
             }
-            val simAction: AiAction =
-                revealReserveIfFaceDown(sim) ?: bestMove(sim) ?: fallbackAction(sim)
-            if (simAction is AiAction.None) break
-            when (simAction) {
-                is AiAction.Play -> sim.move(simAction.from, simAction.to)
-                is AiAction.PlaySequence ->
-                    sim.moveSequence(simAction.from, simAction.startIndex, simAction.to)
-                is AiAction.TapHand -> sim.tapHand(sim.hands[player])
-                is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
-                AiAction.None -> {}
-            }
-            turnPlan.add(toRealAction(game, sim, simAction))
-            planAfterKeys.add(planStateKey(sim))
-            n++
+        } finally {
+            // Planung beendet (auch im Fehlerfall): Der Kandidatenfilter läuft
+            // wieder über die echt erreichten Zustände des laufenden Zugs.
+            loopGuardStates = visitedTurnStates
+            GameLog.muted = false
         }
-        if (BuildConfig.DEBUG) GameLog.add("KI planTurn: ${turnPlan.size} Aktionen geplant")
+        // Erst jetzt sim -> game mappen: toRealAction liest nur Stapel-Indizes
+        // (sim.allPiles ist seit deserialize stabil); sim wird ab hier nicht
+        // mehr verändert, das echte game wurde während der Planung nie berührt.
+        turnPlan.clear()
+        for (a in simPlan) turnPlan.add(toRealAction(game, sim, a))
+        if (BuildConfig.DEBUG) {
+            debugPlan?.forEach { GameLog.add("KI planTurn: $it") }
+            GameLog.add("KI planTurn: ${turnPlan.size} Aktionen geplant")
+        }
     }
 
     /** Übersetzt eine auf der Kopie [sim] geplante Aktion in echte Spiel-Stapel. */
@@ -421,6 +540,15 @@ class AiPlayer(
             )
             else -> action // TapHand/TapReserve/None referenzieren keine Stapel
         }
+
+    /** Debug: Sim-Zug als Logzeile inkl. canMove-Prüfung auf der Sim (vor dem Ausführen). */
+    private fun describeCardMove(game: Game, move: AiAction.CardMove): String = when (move) {
+        is AiAction.Play ->
+            "Play(${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)}) canMove(sim)=${game.canMove(move.from, move.to)}"
+        is AiAction.PlaySequence ->
+            "PlaySequence(${GameLog.pile(move.from)} ab ${move.startIndex} -> ${GameLog.pile(move.to)}) " +
+                "canMoveSequence(sim)=${game.canMoveSequence(move.from, move.startIndex, move.to)}"
+    }
 
     /**
      * Führt genau eine Aktion der KI aus.
@@ -443,7 +571,7 @@ class AiPlayer(
                     clearTurnPlan()
                 }
                 if (!ok && BuildConfig.DEBUG) {
-                    GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt")
+                    GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt – Grund: ${game.moveRejectionReason(action.from, action.to)}")
                 }
                 ok
             }
@@ -460,7 +588,8 @@ class AiPlayer(
                 }
                 if (!ok && BuildConfig.DEBUG) {
                     GameLog.add("KI-Fehler: moveSequence(${GameLog.pile(action.from)} ab Index " +
-                        "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt")
+                        "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt – Grund: " +
+                        game.moveSequenceRejectionReason(action.from, action.startIndex, action.to))
                 }
                 ok
             }
@@ -598,9 +727,11 @@ class AiPlayer(
         // einmal besucht wurde (Rücksprung/Oszillation), werden gemieden –
         // solange mindestens eine frische Alternative existiert. Sind alle
         // Kandidaten betroffen, greift der ungefilterte Pool, damit die KI
-        // nicht stehen bleibt.
-        val pool = if (visitedTurnStates.size > 1) {
-            val fresh = ranked.filter { boardKeyAfterMove(game, it.first) !in visitedTurnStates }
+        // nicht stehen bleibt. Issue #49: Während der Planung läuft der Schutz
+        // über die Simulations-Zustände (loopGuardStates), bei der echten
+        // Zugausführung nur über Zustände, die wirklich erreicht wurden.
+        val pool = if (loopGuardStates.size > 1) {
+            val fresh = ranked.filter { boardKeyAfterMove(game, it.first) !in loopGuardStates }
             if (fresh.isNotEmpty()) fresh else ranked
         } else ranked
         // Bester Kandidat mit Issue #36 (99er-Tiebreak): Bei gleichem Score
@@ -740,9 +871,15 @@ class AiPlayer(
         // ein frisches Spiel-Objekt (die Simulation verändert den Zustand).
         val snapshot = game.serialize()
         val adjusted = HashMap<AiAction.CardMove, Int>()
-        for ((move, baseScore) in top) {
-            if (move.to.type == PileType.FOUNDATION) continue
-            adjusted[move] = baseScore - opponentReplyPenalty(game, snapshot, move, factor)
+        // Simulations-Züge nicht ins GameLog schreiben (verpesten sonst das Log).
+        GameLog.muted = true
+        try {
+            for ((move, baseScore) in top) {
+                if (move.to.type == PileType.FOUNDATION) continue
+                adjusted[move] = baseScore - opponentReplyPenalty(game, snapshot, move, factor)
+            }
+        } finally {
+            GameLog.muted = false
         }
         if (adjusted.isEmpty()) return candidates
         return candidates.map { (move, baseScore) ->
@@ -833,10 +970,11 @@ class AiPlayer(
      * KI selbst, Tiefe 1). Die Greedy-Schleife in takeTurn() zieht die
      * Restkette danach automatisch.
      *
-     * Stufen (Issue #36-Modell): HARD nutzt den vollen Faktor (ein 100er-
-     * Folgezug hebt den Vorbereitungs-Zug auf 85 – zwischen Freistelle 80
-     * und Streit 89), MEDIUM den halbierten Faktor; EASY bewertet gar keine
-     * Kette (die Kandidaten bleiben bei den Basis-Scores).
+     * Stufen (Issue #36-Modell): Nur HARD bewertet Ausgrab-Ketten (voller
+     * Faktor – ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85, zwischen
+     * Freistelle 80 und Streit 89). EASY und MEDIUM sind rein greedy und
+     * bewerten keine Kette: Eine freigelegte Karte mit "irgendeinem" Ziel
+     * gibt keinen Kettenwert, sonst füttert MEDIUM Shuffle-Oszillationen.
      *
      * Auf-0-abgewertete Züge aus #30/#32/#34 können durch den Kettenwert
      * nicht wiederbelebt werden: Er greift ausschließlich bei der sonst
@@ -847,9 +985,20 @@ class AiPlayer(
      * @return Effektiver Score des Zugs oder 0 (kein Kettenwert)
      */
     private fun digChainScore(game: Game, from: Pile, to: Pile): Int {
-        if (difficulty == AiDifficulty.EASY) return 0
+        // Nur HARD plant Ketten (Ausgrab-Folgen). EASY und MEDIUM sind rein
+        // greedy: kein Kettenwert, damit MEDIUM eine freigelegte Karte nicht als
+        // "hat ja ein Ziel" belohnt und dadurch Shuffle-Oszillationen füttert.
+        if (difficulty != AiDifficulty.HARD) return 0
         if (from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return 0
         if (from.cards.size <= 1 || !game.canMove(from, to)) return 0
+        // Vorrang: Freistellen-Kette – lohnt es sich, den Stapel ganz zu leeren?
+        val freeSlotScore = freeSlotChainScore(game, from)
+        if (freeSlotScore > 0) {
+            if (BuildConfig.DEBUG) {
+                GameLog.add("KI #40: Freistellen-Kette ${GameLog.pile(from)} in ${from.cards.size} Zügen (Score $freeSlotScore)")
+            }
+            return freeSlotScore
+        }
         // Prefilter (Performance – bestMove() läuft im KI-Zug auf dem
         // UI-Thread-Pfad, aiStep): Ohne sofortiges Ziel der freigelegten
         // Karte kann die Simulation keinen bewerteten Folgezug finden.
@@ -859,7 +1008,13 @@ class AiPlayer(
         if (fromIndex < 0 || toIndex < 0) return 0
         val sim = Game.emptyState()
         sim.deserialize(game.serialize())
-        if (!sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])) return 0
+        GameLog.muted = true
+        val moved = try {
+            sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
+        } finally {
+            GameLog.muted = false
+        }
+        if (!moved) return 0
         val followUp = bestReplyScore(sim, player)
         if (followUp <= 0) return 0
         val factor =
@@ -870,6 +1025,41 @@ class AiPlayer(
                 "freilegt Folgezug Score=$followUp (Kettenwert $score)")
         }
         return score
+    }
+
+    /**
+     * Freistellen-Kette: Kann der Tableau-Stapel [from] innerhalb des eigenen
+     * Zugs komplett geleert werden, sodass eine Freistelle entsteht?
+     *
+     * Schneller Negativ-Filter über die unterste Karte: Hat [bottom] kein
+     * produktives Ziel (belegtes Tableau, Ass-Stapel, Streit auf Gegner –
+     * eine leere Freistelle zählt nicht, die wäre nur ein Tausch), kann der
+     * Stapel nicht sinnvoll geleert werden. Andernfalls wird die Kette lokal
+     * entlang des Stapels simuliert (keine Zustandskopie nötig): Jede
+     * freigelegte Zwischenkarte braucht ein produktives Ziel oder verbraucht
+     * eine vorhandene Freistelle. Score = Basis minus Abzug pro Kettenzug.
+     */
+    private fun freeSlotChainScore(game: Game, from: Pile): Int {
+        val bottom = from.cards.first()
+        if (!hasProductiveTarget(game, bottom, from)) return 0
+        var freeSlots = game.tableau.count { it !== from && it.top == null }
+        for (i in from.cards.lastIndex downTo 1) {
+            if (!hasProductiveTarget(game, from.cards[i], from)) {
+                if (freeSlots > 0) freeSlots-- else return 0
+            }
+        }
+        val k = from.cards.size
+        return DIG_FREE_SLOT_BASE - (k - 1) * DIG_CHAIN_STEP_PENALTY
+    }
+
+    /** True, wenn [card] ein produktives Ziel hat (leere Freistelle zählt nicht). */
+    private fun hasProductiveTarget(game: Game, card: Card, except: Pile): Boolean {
+        if (!card.faceUp) return false
+        val source = Pile(PileType.TABLEAU).apply { cards.add(card) }
+        return game.foundations.any { game.baseCanMove(source, it) } ||
+            game.tableau.any { it !== except && it.top != null && game.baseCanMove(source, it) } ||
+            game.baseCanMove(source, game.wastes[1 - player]) ||
+            game.baseCanMove(source, game.reserves[1 - player])
     }
 
     /**
@@ -987,6 +1177,15 @@ class AiPlayer(
             // Reserve-Top) dorthin legen kann – sonst nützte sie nur dem
             // Gegner, und der Zug wird auf 0 abgewertet (konsistent zu
             // #30/#32).
+            // Tableau→Tableau: Konsolidierung auf einen belegten Stapel
+            // (from.size > 1). Nur HARD bewertet das – EASY/MEDIUM sind rein
+            // greedy und sollen keine Tableau-Umsortierung spielen (sonst
+            // Oszillationen: zwei sich aufhebende Konsolidierungen bekämen
+            // denselben Score). Für EASY/MEDIUM fällt der Zug auf else=0.
+            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size > 1 &&
+                difficulty == AiDifficulty.HARD ->
+                if (exposedCardHasImmediateTarget(game, from)) TABLEAU_CONSOLIDATE_SCORE
+                else TABLEAU_CONSOLIDATE_LOW_SCORE
             fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 ->
                 if (hasFollowUpCardForEmptyTableau(game, movingPlayer)) 80 else 0
             ownSource && to.type == PileType.TABLEAU && to.top != null -> 70
@@ -1228,6 +1427,12 @@ class AiPlayer(
          */
         private const val DIG_CHAIN_BASE = 35
 
+        /** Freistellen-Kette: Basis-Score für das komplette Leeren eines Tableau-Stapels. */
+        private const val DIG_FREE_SLOT_BASE = 90
+
+        /** Abzug pro Kettenzug – je länger die Kette, desto weniger attraktiv. */
+        private const val DIG_CHAIN_STEP_PENALTY = 5
+
         /**
          * Issue #40: HARD wichtet den Score des besten Folgezug zur Hälfte
          * in den Kettenwert ein – ein 100er-Folgezug hebt den Vorbereitungs-
@@ -1244,6 +1449,24 @@ class AiPlayer(
 
         /** Issue #33: Basis-Score eines Folgen-Zugs (Tableau → Tableau). */
         private const val SEQUENCE_MOVE_SCORE = 75
+
+        /**
+         * Tableau→Tableau-Konsolidierung auf einen belegten Stapel, wenn die
+         * Quelle mehr als eine Karte hält (from.size > 1). Ohne diesen Branch
+         * fiel der Zug auf else=0 in scoreMove() und war nur über die Dig-Chain
+         * (#40) sichtbar – das führte zu Oszillationen (Karte erst aufs Ziel,
+         * dann wieder auf die Freistelle). Wert zwischen Freistelle-erschaffen
+         * (80) und Hand→Tableau (70).
+         */
+        private const val TABLEAU_CONSOLIDATE_SCORE = 75
+
+        /**
+         * Konsolidierung ohne freigelegten Nutz-Zug (exposedCardHasImmediateTarget
+         * false): Unter MIN_MOVE_SCORE – der Zug ist kein Kandidat mehr, die KI
+         * zieht stattdessen eine Karte oder gibt ab, statt zwischen zwei Stapeln
+         * hin- und herzupendeln (Oszillation).
+         */
+        private const val TABLEAU_CONSOLIDATE_LOW_SCORE = 20
 
         /**
          * Issue #33: Bonus, wenn die Folge ihre Quell-Spalte komplett leert

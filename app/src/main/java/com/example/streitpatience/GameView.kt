@@ -58,6 +58,10 @@ class GameView(context: Context) : BaseGameView(context) {
     // ========== Computergegner (Einzelspieler-Modus) ==========
 
     private var ai = AiPlayer(1)
+
+    /** Debug-Modus KI vs KI: zweite KI für Spieler 0 (Rot). */
+    private var ai0 = AiPlayer(0)
+
     private var aiSteps = 0
     private val aiRunnable = Runnable { aiStep() }
 
@@ -78,6 +82,7 @@ class GameView(context: Context) : BaseGameView(context) {
         set(value) {
             field = value
             ai = AiPlayer(1, value, seed = SystemClock.elapsedRealtime())
+            ai0 = AiPlayer(0, value, seed = SystemClock.elapsedRealtime() + 1)
             invalidate()
         }
 
@@ -117,15 +122,18 @@ class GameView(context: Context) : BaseGameView(context) {
         aiRetryGuard.reset()
         // KI klopft sofort, wenn der menschliche Spieler nach seinem Ablegen noch
         // einen Pflichtzug (Ass-Stapel) hat – auch mitten im Zug des Menschen.
-        if (game.vsAi && game.winner == null && game.stoppClaimableFor == 0) {
-            val ok = game.claimStopp(1)
+        // Debug-Modus KI vs KI: Die KI des Nicht-Säumigen klopft (claimStopp
+        // verweigert den Selbst-Ruf über offender == byPlayer ohnehin).
+        if ((game.vsAi || game.aiVsAi) && game.winner == null && game.stoppClaimableFor != null) {
+            val claimer = if (game.aiVsAi) 1 - game.stoppClaimableFor!! else 1
+            val ok = game.claimStopp(claimer)
             if (!ok) {
                 // Diagnose für Bug-Reports (logcat): warum wurde der Stopp verweigert?
-                Log.w(TAG, "KI-Stopp gegen Spieler 0 verweigert: " +
+                Log.w(TAG, "KI-Stopp gegen Spieler $claimer verweigert: " +
                     "isDraw=${game.isDraw} stoppRuleEnabled=${game.rules.stoppRuleEnabled} " +
                     "stoppClaimableMove=${game.stoppClaimableMove != null}")
             } else {
-                if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp)")
+                if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp durch Spieler $claimer)")
                 game.lastStopp?.let { onStoppClaimed?.invoke(it) }
             }
         }
@@ -155,16 +163,19 @@ class GameView(context: Context) : BaseGameView(context) {
             return
         }
         if (BuildConfig.DEBUG) GameLog.add("--- KI-Zug beginnt (Schritt $aiSteps) ---")
+        // Debug-Modus KI vs KI: AiPlayer passend zum Spieler am Zug wählen.
+        val currentAi = if (game.aiVsAi && game.currentPlayer == 0) ai0 else ai
         if (aiSteps < maxAiStepsPerTurn) {
             aiSteps++
-            // Hat der Mensch beim Zugwechsel einen Pflichtzug übersehen,
+            // Hat der Gegner beim Zugwechsel einen Pflichtzug übersehen,
             // ruft die KI "Stopp!" und ist danach selbst am Zug.
-            if (game.stoppClaimableFor == 0 && game.claimStopp(1)) {
-                if (BuildConfig.DEBUG) GameLog.add("aiStep: KI ruft Stopp (claimStopp)")
+            // claimStopp(currentPlayer) verweigert den Selbst-Ruf (offender == byPlayer).
+            if (game.stoppClaimableFor != null && game.claimStopp(game.currentPlayer)) {
+                if (BuildConfig.DEBUG) GameLog.add("aiStep: KI ruft Stopp (claimStopp durch Spieler ${game.currentPlayer})")
             } else {
                 if (BuildConfig.DEBUG) GameLog.add("KI Schritt $aiSteps: executeNext starten")
                 try {
-                    val ok = ai.executeNext(game)
+                    val ok = currentAi.executeNext(game)
                     aiRetryGuard.onSuccess()
                     if (BuildConfig.DEBUG) GameLog.add("KI Schritt $aiSteps: ${if (ok) "ok" else "keine Aktion"}")
                 } catch (e: Exception) {
@@ -187,6 +198,17 @@ class GameView(context: Context) : BaseGameView(context) {
                         Log.e(TAG, "KI nach ${AiStepRetryGuard.MAX_CONSECUTIVE_ERRORS} Fehlversuchen abgebrochen – Zug wird abgegeben")
                         if (BuildConfig.DEBUG) GameLog.add("KI: wiederholt fehlgeschlagen, Zug wird abgegeben (passen)")
                         passAiTurn()
+                        // Issue #50 (Circuit-Breaker): Hat auch die Zugabgabe
+                        // den KI-Zug nicht beendet, darf der nächste Schritt
+                        // nicht erneut geplant werden – aiStep() würde sonst
+                        // in dieselbe Fehlerschleife laufen (KI-Freeze).
+                        if (isAiTurn()) {
+                            Log.e(TAG, "Auch die Zugabgabe beendete den KI-Zug nicht – KI pausiert (Circuit-Breaker Issue #50)")
+                            if (BuildConfig.DEBUG) GameLog.add("KI: Zug nicht beendet, KI pausiert (Circuit-Breaker Issue #50)")
+                            invalidate()
+                            pauseAi()
+                            return
+                        }
                     }
                 }
             }
@@ -197,7 +219,7 @@ class GameView(context: Context) : BaseGameView(context) {
             // den Zug regelkonform auf (Handkarte → Freistelle), statt in eine
             // Endlosschleife zu geraten oder den Zug regelwidrig zu beenden.
             try {
-                ai.executeNext(game)
+                currentAi.executeNext(game)
             } catch (e: Exception) {
                 Log.e(TAG, "KI-Sicherheitsnetz (maxAiStepsPerTurn) fehlgeschlagen", e)
             }
@@ -205,6 +227,22 @@ class GameView(context: Context) : BaseGameView(context) {
         invalidate()
         scheduleAiIfTurn()
         if (BuildConfig.DEBUG) GameLog.add("aiStep: fertig, scheduleAiIfTurn aufgerufen")
+
+        // Debug-Modus KI vs KI: Nach Spielende automatisch neue Partie starten,
+        // damit man viele Spiele hintereinander beobachten kann (z. B. Freeze-Repro #50).
+        if (game.aiVsAi && game.isGameOver()) {
+            if (BuildConfig.DEBUG) GameLog.add("KI vs KI: Partie beendet (winner=${game.winner}, isDraw=${game.isDraw}) – starte in 3s neue Partie")
+            postDelayed({
+                if (game.aiVsAi) {
+                    game.newGame()
+                    aiSteps = 0
+                    aiRetryGuard.reset()
+                    invalidate()
+                    scheduleAiIfTurn()
+                    if (BuildConfig.DEBUG) GameLog.add("KI vs KI: neue Partie gestartet, currentPlayer=${game.currentPlayer}")
+                }
+            }, 3000)
+        }
         // Damit auch alternative Layouts (Zones, Extra) den Zug sehen:
         // onLocalAction löst in MainActivity die Invalidierung aller aktiven Layout-Views aus
         onLocalAction?.invoke()
@@ -223,16 +261,19 @@ class GameView(context: Context) : BaseGameView(context) {
      * den 35er-Stapel bzw. die offene Handkarte blieb liegen.
      */
     private fun passAiTurn() {
-        val hand = game.hands[1]
+        // Debug-Modus KI vs KI: Spieler am Zug statt fest Spieler 1.
+        val player = if (game.aiVsAi) game.currentPlayer else 1
+        val currentAi = if (game.aiVsAi && player == 0) ai0 else ai
+        val hand = game.hands[player]
         try {
-            if (hand.cards.isEmpty() && game.wastes[1].cards.isEmpty()) {
+            if (hand.cards.isEmpty() && game.wastes[player].cards.isEmpty()) {
                 // Fall A: Leere Hand + leere Ablage → legaler PASS via tapHand.
                 game.tapHand(hand)
             } else {
                 // Fall B/C (Issue #45): Reguläre KI-Aktion ausführen statt
                 // erzwungenem Zugwechsel – so endet der Zug nur über ein
                 // legales Ablegen/Passen oder die KI macht regulären Fortschritt.
-                ai.executeNext(game)
+                currentAi.executeNext(game)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Auch die Abgabe des KI-Zugs schlug fehl", e)
@@ -370,7 +411,12 @@ class GameView(context: Context) : BaseGameView(context) {
         renderer.drawEndScreen(canvas)
     }
 
-    /** Rückgängig ist möglich, wenn Züge in der Historie liegen und Eingaben erlaubt sind. */
+    /**
+     * Rückgängig ist möglich, wenn Züge in der Historie liegen und Eingaben erlaubt sind.
+     * Issue #48: Im Einzelspieler-Modus verweigert Game.canUndo() zusätzlich,
+     * sobald der oberste Historien-Eintrag der KI gehört (Zugende-Ablage oder
+     * Mittelzug) – die KI lässt sich so nicht neu würfeln.
+     */
     private fun undoAvailable(): Boolean =
         game.canUndo() && inputAllowed() && !isAiTurn()
 
@@ -480,10 +526,12 @@ class GameView(context: Context) : BaseGameView(context) {
                         } else if (!drag.moved && from.type == PileType.RESERVE) {
                             // Issue #42: Tap ohne Drag-Bewegung auf den 13er-Stapel.
                             // Verdeckte oberste Karte: manuell umdrehen (freie Aktion
-                            // ohne Zugwechsel). Offene oberste Karte: Inspektions-Ansicht.
+                            // ohne Zugwechsel; Issue #46 Defense in Depth: nur auf
+                            // dem eigenen Slot des Spielers am Zug). Offene
+                            // oberste Karte: Inspektions-Ansicht.
                             val top = from.top
                             if (top != null && !top.faceUp) {
-                                if (game.tapReserve(from)) onLocalAction?.invoke()
+                                if (from.owner == game.currentPlayer && game.tapReserve(from)) onLocalAction?.invoke()
                             } else {
                                 inspectReserve = from
                             }
@@ -518,10 +566,13 @@ class GameView(context: Context) : BaseGameView(context) {
                             }?.let { pile ->
                                 // Issue #42: Einzelklick auf 13er-Stapel. Verdeckte
                                 // oberste Karte: umdrehen (soweit Eingaben erlaubt,
-                                // beide Spieler-Slots identisch). Offene oberste
+                                // nur auf dem eigenen Slot des Spielers am Zug –
+                                // Issue #46, Defense in Depth). Offene oberste
                                 // Karte: Inspektions-Ansicht öffnen (rein lesend).
                                 val top = pile.top
-                                if (top != null && !top.faceUp && inputAllowed()) {
+                                if (top != null && !top.faceUp &&
+                                    pile.owner == game.currentPlayer && inputAllowed()
+                                ) {
                                     if (game.tapReserve(pile)) {
                                         onLocalAction?.invoke()
                                     }

@@ -294,17 +294,20 @@ abstract class BaseGameView(context: Context) : View(context) {
 
     // ========== Eingabe-Berechtigung ==========
 
-    /** Im Multiplayer und gegen die KI darf nur der Spieler am Zug Eingaben tätigen. */
+    /** Im Multiplayer und gegen die KI darf nur der Spieler am Zug Eingaben tätigen.
+     *  Im Debug-Modus KI vs KI (aiVsAi) sind alle Eingaben gesperrt. */
     protected fun inputAllowed(): Boolean {
         val g = game ?: return false
-        return (localPlayer == null || g.currentPlayer == localPlayer) &&
+        return !g.aiVsAi &&
+            (localPlayer == null || g.currentPlayer == localPlayer) &&
             !(g.vsAi && g.currentPlayer == 1)
     }
 
-    /** True, solange der Computergegner (Spieler 1) gerade am Zug ist. */
+    /** True, solange der Computergegner am Zug ist (Spieler 1 im Einzelspieler-Modus,
+     *  beide Spieler im Debug-Modus KI vs KI). */
     protected fun isAiTurn(): Boolean {
         val g = game ?: return false
-        return g.vsAi && g.currentPlayer == 1 && !g.isGameOver()
+        return (g.aiVsAi || (g.vsAi && g.currentPlayer == 1)) && !g.isGameOver()
     }
 
     // ========== Gegnerzug-Hervorhebung ==========
@@ -372,7 +375,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  KI selbst (kickAi). */
     protected fun isStoppClaimable(): Boolean {
         val g = game ?: return false
-        return g.winner == null && g.stoppClaimableFor != null &&
+        return !g.aiVsAi && g.winner == null && g.stoppClaimableFor != null &&
             !(g.vsAi && g.stoppClaimableFor == 0)
     }
 
@@ -593,9 +596,13 @@ abstract class BaseGameView(context: Context) : View(context) {
                             // Aktion ohne Zugwechsel; der Stapel war als Quelle
                             // greifbar, also sind Eingaben erlaubt). Offene
                             // oberste Karte: Inspektions-Ansicht öffnen.
+                            // Issue #46 (Defense in Depth): Umdrehen nur auf dem
+                            // eigenen Slot des Spielers am Zug – ein Tap auf die
+                            // verdeckte Gegner-Karte bleibt wirkungslos
+                            // (Game.tapReserve prüft den Besitzer zusätzlich).
                             val top = from.top
                             if (top != null && !top.faceUp) {
-                                if (g.tapReserve(from)) {
+                                if (from.owner == g.currentPlayer && g.tapReserve(from)) {
                                     onLocalAction?.invoke()
                                     onAfterAction?.invoke()
                                 }
@@ -640,8 +647,9 @@ abstract class BaseGameView(context: Context) : View(context) {
                             }
                             // Issue #41/#42: Tap auf einen 13er-Stapel (Reserve):
                             // Ist die oberste Karte verdeckt, dreht der Tap sie
-                            // manuell um (freie Aktion, beide Spieler-Slots
-                            // identisch, nur wenn Eingaben erlaubt). Ist sie
+                            // manuell um (freie Aktion, nur auf dem eigenen Slot
+                            // des Spielers am Zug – Issue #46, Defense in
+                            // Depth –, nur wenn Eingaben erlaubt). Ist sie
                             // offen, öffnet sich die Inspektions-Ansicht (rein
                             // lesend, unabhängig vom Zug).
                             g.reserves.firstOrNull { p ->
@@ -649,7 +657,9 @@ abstract class BaseGameView(context: Context) : View(context) {
                                 r != null && r.contains(x, y) && r.contains(touchStart.x, touchStart.y)
                             }?.let { pile ->
                                 val top = pile.top
-                                if (top != null && !top.faceUp && inputAllowed()) {
+                                if (top != null && !top.faceUp &&
+                                    pile.owner == g.currentPlayer && inputAllowed()
+                                ) {
                                     if (g.tapReserve(pile)) {
                                         onLocalAction?.invoke()
                                         onAfterAction?.invoke()

@@ -35,7 +35,8 @@ internal class StartMenuController(
     private val initialAiDifficulty: AiDifficulty,
     private val onStartGame: () -> Unit,
     private val onBluetoothHost: () -> Unit,
-    private val onBluetoothJoin: () -> Unit
+    private val onBluetoothJoin: () -> Unit,
+    private val onAiVsAi: () -> Unit
 ) {
     lateinit var startMenu: LinearLayout
         internal set
@@ -136,9 +137,13 @@ internal class StartMenuController(
         if (BuildConfig.DEBUG) {
             hostButton.setOnClickListener { onBluetoothHost() }
             joinButton.setOnClickListener { onBluetoothJoin() }
+            // Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
+            val aiVsAiButton = startMenu.findViewById<Button>(R.id.menu_ai_vs_ai)
+            aiVsAiButton.setOnClickListener { onAiVsAi() }
         } else {
             hostButton.visibility = View.GONE
             joinButton.visibility = View.GONE
+            startMenu.findViewById<Button>(R.id.menu_ai_vs_ai).visibility = View.GONE
         }
 
         return startMenu

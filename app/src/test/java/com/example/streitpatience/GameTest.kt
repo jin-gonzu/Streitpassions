@@ -670,6 +670,32 @@ class GameTest {
         assertTrue(game.reserves[0].top?.faceUp == true)
     }
 
+    // ========== Issue #46: tapReserve nur auf dem eigenen 13er-Stapel ==========
+
+    @Test
+    fun testTapReserve_OpponentReserve_ReturnsFalseAndLeavesCardUnchanged() {
+        game.newGame()
+        game.currentPlayer = 0
+        // Issue #46: Der Spieler am Zug darf die verdeckte Top-Karte des
+        // GEGNER-Stapels nicht aufdecken – sonst wäre sie ab sofort offen und
+        // damit als Streit-Ziel legal (fitsOpponent verlangt nur faceUp).
+        val opponentTop = game.reserves[1].top!!
+        opponentTop.faceUp = false
+        val ownTop = game.reserves[0].top!!
+        ownTop.faceUp = false
+        val historyBefore = game.moveHistory.size
+
+        assertFalse(game.tapReserve(game.reserves[1]))
+        assertFalse("Gegner-Karte darf nicht aufgedeckt werden", opponentTop.faceUp)
+        assertEquals("Kein Historien-Eintrag", historyBefore, game.moveHistory.size)
+        assertEquals("Kein Zugwechsel", 0, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+
+        // Eigener Stapel bleibt wie bisher: Umdrehen erlaubt
+        assertTrue(game.tapReserve(game.reserves[0]))
+        assertTrue(ownTop.faceUp)
+    }
+
     @Test
     fun testSerializeDeserialize_PreservesAutoRevealReserveTop() {
         game.newGame()
@@ -1246,6 +1272,32 @@ class GameTest {
         // 5 Karo kann nicht auf 7 Kreuz (Farbe: rot vs schwarz OK, aber Rang: 5 != 6)
         
         assertTrue(game.isBlocked())
+    }
+
+    @Test
+    fun testIsBlocked_FaceDownReserveTop_TapReserveAvailable_NotBlocked() {
+        // Issue #47: Das Aufdecken der eigenen verdeckten 13er-Spitze
+        // (tapReserve) ist eine verfügbare Aktion – isBlocked() darf dann
+        // nicht true liefern, sonst endet die Partie zu früh als Unentschieden.
+        game.rules = GameRules(autoRevealReserveTop = false)
+        game.allPiles.forEach { it.cards.clear() }
+        // Beide Spieler: leere Hand, leere Ablage, keine normalen Züge
+        // (Tableaus blockieren, Foundations brauchen Asse).
+        game.reserves[0].cards.add(Card(Suit.HERZ, 5, 0, false)) // verdeckte Spitze
+        game.reserves[1].cards.add(Card(Suit.KARO, 5, 1, false))
+        for (i in 0..7) {
+            game.tableau[i].cards.add(Card(Suit.KREUZ, 7, 0, true))
+        }
+        // Verdeckte Reserve-Spitze ist per tapReserve aufdeckbar -> keine Blockade
+        assertFalse(game.isBlocked())
+        // checkWinner() darf deshalb kein Unentschieden setzen
+        game.currentPlayer = 0
+        game.checkWinner()
+        assertFalse(game.isDraw)
+        assertTrue(game.winner == null)
+        // Und der Spieler kann die Spitze tatsächlich aufdecken
+        assertTrue(game.tapReserve(game.reserves[0]))
+        assertTrue(game.reserves[0].top?.faceUp == true)
     }
 
     @Test
@@ -1841,6 +1893,96 @@ class GameTest {
         assertEquals(other.rules, target.rules)
     }
 
+    // ========== TESTS FÜR undo() IM EINZELSPIELER-MODUS (Issue #48) ==========
+
+    /**
+     * Spielfeld für die Issue-#48-Tests: geleerte Stapel, Spieler 0 am Zug.
+     * Die verdeckten Reserve-Karten verhindern, dass checkWinner() nach dem
+     * Leeren von Hand und Waste vorzeitig einen Sieger bestimmt (wie
+     * wasteRuleBoard()).
+     */
+    private fun vsAiUndoBoard() {
+        game.allPiles.forEach { it.cards.clear() }
+        game.winner = null
+        game.isDraw = false
+        game.currentPlayer = 0
+        game.reserves[0].cards.add(Card(Suit.PIK, 7, 0, false))
+        game.reserves[1].cards.add(Card(Suit.KARO, 7, 1, false))
+    }
+
+    @Test
+    fun testUndo_VsAi_OwnMoveStillUndoable() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        val ace = Card(Suit.HERZ, 1, 0, true)
+        game.hands[0].cards.add(ace)
+        assertTrue(game.move(game.hands[0], game.foundations[0]))
+
+        // Eigener Zug im eigenen Zug: Undo bleibt erlaubt
+        assertTrue(game.canUndo())
+        assertTrue(game.undo())
+        assertEquals(ace, game.hands[0].top)
+        assertEquals(0, game.currentPlayer)
+    }
+
+    @Test
+    fun testUndo_VsAi_AfterAiTurnEnd_NotUndoable() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        // Mensch: Handkarte auf die eigene Ablage -> Zugende, KI am Zug
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        // Noch gehört der oberste Eintrag dem Menschen
+        assertTrue(game.canUndo())
+        // KI: Zugende-Ablage -> wieder Spieler 0 am Zug
+        game.hands[1].cards.add(Card(Suit.HERZ, 8, 1, true))
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+
+        // Issue #48: Der oberste Historien-Eintrag gehört der KI – Undo darf
+        // nicht verfügbar sein (kein Re-Roll / Manipulation des KI-Zugs).
+        assertFalse(game.canUndo())
+        assertFalse(game.undo())
+        // Zustand bleibt unverändert: Zugende-Ablage der KI liegt weiterhin dort
+        assertEquals(0, game.currentPlayer)
+        assertEquals(1, game.wastes[1].cards.size)
+    }
+
+    @Test
+    fun testUndo_VsAi_DuringAiMidTurnMove_NotUndoable() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        // KI-Mittelzug (kein Zugende): Ass auf den leeren Foundation-Stapel
+        game.hands[1].cards.add(Card(Suit.KARO, 1, 1, true))
+        assertTrue(game.move(game.hands[1], game.foundations[0]))
+        assertEquals(1, game.currentPlayer)
+
+        assertFalse(game.canUndo())
+        assertFalse(game.undo())
+        assertEquals(1, game.currentPlayer)
+        assertEquals(1, game.foundations[0].cards.size)
+    }
+
+    @Test
+    fun testUndo_HotSeat_AfterOpponentTurnStillUndoable() {
+        vsAiUndoBoard()
+        // Hot-Seat (keine KI): Jeder Eintrag darf weiterhin zurückgenommen werden
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        game.hands[1].cards.add(Card(Suit.HERZ, 8, 1, true))
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+
+        assertTrue(game.canUndo())
+        assertTrue(game.undo())
+        // Zurück im Zug von Spieler 1, dessen Zugende-Ablage ist widerrufen
+        assertEquals(1, game.currentPlayer)
+        assertEquals(0, game.wastes[1].cards.size)
+    }
+
     // ========== TESTS FÜR undo() NACH tapHand() (Issue #14) ==========
 
     @Test
@@ -2086,5 +2228,70 @@ class GameTest {
         assertTrue(game.undo())
         assertNull(game.stoppClaimableFor)
         assertEquals(9, game.hands[0].top?.rank)
+    }
+
+    // ========== STOPP/KLOPFEN: Pflichtzug auf GEGNERISCHER Karte (Issue #51) ==========
+    // Das Tableau ist gemeinsam: Auch eine gegnerische Karte auf einer Tableau-
+    // Spitze ist für den Spieler am Zug eine legale Quelle (isSource() prüft
+    // für TABLEAU nur die Offenheit, KEINEN Owner-Check) – ein Zug damit auf
+    // den Ass-Stapel ist immer Pflicht (P1).
+
+    @Test
+    fun testMove_OpponentTableauFoundationOption_ClaimAndStopp() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[0].cards.add(Card(Suit.KREUZ, 7, 0, true)) // Reserve nicht leer (kein Sofortsieg)
+        // Gegnerisches Ass (Owner 1) auf Tableau-Spitze: P1 für Spieler 0
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 1, true))
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[1])) // anderer Zug, kein Zugende
+        // Gegnerische Tableau-Karte als P1 begründet den Stopp-Anspruch
+        assertEquals(0, game.stoppClaimableFor)
+        assertEquals(PileType.TABLEAU, game.stoppClaimableMove?.first?.type)
+        assertEquals(1, game.stoppClaimableMove?.second?.owner)
+        // Spieler 1 klopft erfolgreich: Zug wird rückgängig gemacht
+        assertTrue(game.claimStopp(1))
+        assertEquals(1, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertTrue(game.stoppHint)
+        assertEquals(9, game.hands[0].top?.rank)
+        assertEquals(0, game.tableau[1].cards.size)
+    }
+
+    @Test
+    fun testMove_OpponentCardOnOwnReserveTop_IsP2Claim() {
+        game.currentPlayer = 0
+        for (pile in game.allPiles) pile.cards.clear()
+        // Gegnerisches Ass (Owner 1) oben auf dem EIGENEN 13er-Stapel (per
+        // Streit dorthin gelegt): P2-Pflichtzug für Spieler 0
+        game.reserves[0].cards.add(Card(Suit.KREUZ, 7, 0, false))
+        game.reserves[0].cards.add(Card(Suit.PIK, 1, 1, true))
+        game.hands[0].cards.add(Card(Suit.HERZ, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.tableau[0])) // anderer Zug, kein Zugende
+        assertEquals(0, game.stoppClaimableFor)
+        assertEquals(PileType.RESERVE, game.stoppClaimableMove?.first?.type)
+        assertEquals(1, game.stoppClaimableMove?.second?.owner)
+        assertTrue(game.claimStopp(1))
+        assertEquals(9, game.hands[0].top?.rank)
+    }
+
+    @Test
+    fun testMove_AiOverlooksMandatoryMoveOnHumanCard_ClaimAllowedForHuman() {
+        game.currentPlayer = 1 // Spieler 1 (KI) ist am Zug
+        for (pile in game.allPiles) pile.cards.clear()
+        game.reserves[1].cards.add(Card(Suit.KREUZ, 7, 1, true)) // Reserve nicht leer (kein Sofortsieg)
+        // Menschliches Ass (Owner 0) auf Tableau-Spitze: P1 für Spieler 1
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        game.hands[1].cards.add(Card(Suit.PIK, 9, 1, true))
+        assertTrue(game.move(game.hands[1], game.tableau[1])) // KI übersieht den Pflichtzug
+        assertEquals(1, game.stoppClaimableFor)
+        // Spiegelfall: Der Mensch darf klopfen (Klopfen-Pille aktiv)
+        assertTrue(game.stoppClaimAllowedFor(0))
+        assertFalse(game.stoppClaimAllowedFor(1))
+        assertTrue(game.claimStopp(0))
+        assertEquals(0, game.currentPlayer)
+        assertNull(game.stoppClaimableFor)
+        assertTrue(game.stoppHint)
+        assertEquals(9, game.hands[1].top?.rank)
     }
 }

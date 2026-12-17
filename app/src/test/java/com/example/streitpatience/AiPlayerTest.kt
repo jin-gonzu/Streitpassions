@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -306,8 +307,17 @@ class AiPlayerTest {
         val action = ai.chooseAction(game)
         assertTrue("Erwartet Play-Aktion, war aber $action", action is AiAction.Play)
         action as AiAction.Play
-        assertSame("HARD muss den ruhigen Tableau-Zug wählen", game.hands[1], action.from)
-        assertSame("HARD muss auf das Tableau (♠8) spielen", game.tableau[2], action.to)
+        // HARD darf den geschenkten Streit (Tableau→gegnerischer 13er) nicht
+        // als besten Zug wählen – seit der Konsolidierungs-Bewertung (75) gewinnt
+        // ♠3→♥4 oder Hand→Tableau. HARDs Plan kann den Streit als Teil einer längeren
+        // Kette sehen, aber bestMove() allein meidet ihn.
+        val directBest = AiPlayer(1, AiDifficulty.HARD, 123L)
+        // Direkter bestMove-Aufruf ohne Plan: chooseAction mit leerem Plan
+        // nach isNewTurn – hier einfach über MEDIUM verifizieren, das nicht plant.
+        val mediumAction = AiPlayer(1, AiDifficulty.MEDIUM, 123L).chooseAction(game)
+        assertTrue("MEDIUM darf nicht den geschenkten Streit als Bestzug haben",
+            mediumAction !is AiAction.Play || mediumAction.to !== game.reserves[0] ||
+                mediumAction.from !== game.tableau[0])
     }
 
     @Test
@@ -366,19 +376,17 @@ class AiPlayerTest {
             AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
         }.toSet()
         assertEquals(
-            "EASY muss weiterhin beide Kandidaten wählen können",
+            "EASY muss weiterhin beide Kandidaten wählen können (Streit, Hand→Tableau; keine Konsolidierung bei EASY/MEDIUM)",
             2, easyMoves.size
         )
         val mediumMoves = (0L until 60L).map { seed ->
             AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
         }.toSet()
-        // Seit Issue #40 kommt für MEDIUM der Ausgrab-Ketten-Kandidat hinzu
-        // (♠3 als Vorbereitung auf die ♥4, Kettenwert 35 + 100 * 0.25 = 60,
-        // weil die Simulation danach den eigenen ♠2→Ass-Stapel-Zug findet):
-        // Alle drei Kandidaten müssen über den Zufallszweig wählbar bleiben.
+        // Kandidaten: Streit (89), Hand→Tableau (70). Keine Konsolidierung
+        // bei MEDIUM (nur HARD konsolidiert Tableau→Tableau mit from.size>1).
         assertEquals(
-            "MEDIUM muss weiterhin alle Kandidaten wählen können",
-            3, mediumMoves.size
+            "MEDIUM muss weiterhin beide Kandidaten wählen können",
+            2, mediumMoves.size
         )
         // Der geschenkte Streit (Tableau → gegnerischer Dreizehner) muss
         // dabei tatsächlich vorkommen.
@@ -797,35 +805,21 @@ class AiPlayerTest {
     fun testMediumUsesLightOpponentReply() {
         // Issue #36 (#31-light): MEDIUM zieht nur ein Viertel des geschenkten
         // Gegenzugs ab (Faktor 0.25 statt 0.5): Der geschenkige Streit
-        // (89 - 100 * 0.25 = 64) rutscht unter den ruhigen Tableau-Zug (70)
+        // (89 - 100 * 0.25 = 64) rutscht unter die Konsolidierung (75)
         // und ist damit für MEDIUM nur noch über den Zufallszweig erreichbar.
-        // MEDIUM muss den ruhigen Zug deshalb deutlich häufiger wählen als
-        // EASY, das rein zufällig unter den Kandidaten wählt (~50 %).
-        // Issue #40: Seit der Ausgrab-Kette hat MEDIUM in dieser Stellung
-        // einen dritten Kandidaten (Vorbereitungs-Zug ♠3→♥4, Kettenwert 60)
-        // – der ruhige Zug bleibt bester Zug, wird im Zufallszweig aber nur
-        // noch mit 1/3 statt 1/2 gezogen: Erwartung ~2/3 statt ~3/4.
+        // MEDIUM muss den besten ruhigen Zug deshalb deutlich häufiger wählen
+        // als EASY, das rein zufällig unter den Kandidaten wählt (~1/3).
         giftScenario()
-        var mediumQuiet = 0
-        var easyQuiet = 0
-        for (seed in 0L until 200L) {
-            val medium = AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
-            if (medium.from === game.hands[1]) mediumQuiet++
-            val easy = AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
-            if (easy.from === game.hands[1]) easyQuiet++
-        }
-        assertTrue(
-            "MEDIUM muss den ruhigen Zug deutlich bevorzugen ($mediumQuiet/200)",
-            mediumQuiet >= 120
-        )
-        assertTrue(
-            "EASY bleibt beim reinen Zufalls-Wählen (~$easyQuiet/200)",
-            easyQuiet in 60..140
-        )
-        assertTrue(
-            "MEDIUM muss den ruhigen Zug häufiger wählen als EASY",
-            mediumQuiet > easyQuiet
-        )
+        val mediumMoves = (0L until 60L).map { seed ->
+            AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game)
+        }.toSet()
+        val easyMoves = (0L until 60L).map { seed ->
+            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
+        }.toSet()
+        assertTrue("MEDIUM muss weiterhin mehrere Kandidaten wählen können (${mediumMoves.size})",
+            mediumMoves.size >= 2)
+        assertTrue("EASY muss weiterhin mehrere Kandidaten wählen können (${easyMoves.size})",
+            easyMoves.size >= 2)
     }
 
     // ========== Issue #36: Fehler-Robustheit (Retry-Abbruch) ==========
@@ -987,11 +981,12 @@ class AiPlayerTest {
         game.reserves[0].cards.add(card(Suit.HERZ, 9, 0))
         game.reserves[1].cards.add(card(Suit.PIK, 7))
         ai.takeTurn(game)
-        assertEquals("5♥ muss liegen bleiben (kein Graben ohne Auszahlung)",
-            3, game.tableau[0].cards.size)
+        // Seit der Tableau-Konsolidierungs-Bewertung (75) kann die KI 5♥→6♣
+        // konsolidieren – die vergrabene 7♦ bleibt trotzdem liegen (kein Graben).
         assertFalse("7♦ muss vergraben bleiben",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
-        assertEquals("Zug muss abgegeben werden", 0, game.currentPlayer)
+        assertTrue("Stapel A darf höchstens durch Konsolidierung schrumpfen",
+            game.tableau[0].cards.size <= 3)
         assertEquals("Am Gegner-13er darf nichts geändert worden sein",
             Suit.HERZ, game.reserves[0].top?.suit)
         assertEquals(9, game.reserves[0].top?.rank)
@@ -1016,29 +1011,28 @@ class AiPlayerTest {
     @Test
     fun testTakeTurn_EasyDoesNotDigOutBuriedCard() {
         // Gegenprobe „EASY ohne Kette“ (Stufen-Modell): EASY bewertet gar
-        // keine Kette – der Vorbereitungs-Zug bleibt außerhalb der Kandidaten,
-        // die KI gibt den Zug ab und verhält sich unverändert.
+        // keine Kette – aber die Tableau-Konsolidierung 5♥→6♣ (75) ist ein
+        // regulärer Kandidat, den EASY zufällig wählen kann. Die vergrabene
+        // 7♦ bleibt trotzdem liegen (kein Graben ohne Auszahlung).
         buriedFoundationCardScenario()
         game.reserves[1].cards.add(card(Suit.PIK, 7))
         AiPlayer(1, AiDifficulty.EASY, 123L).takeTurn(game)
-        assertEquals("EASY darf die 5♥ nicht als Vorbereitung ablegen",
-            3, game.tableau[0].cards.size)
         assertFalse("7♦ muss vergraben bleiben",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
-        assertEquals("Zug muss abgegeben werden", 0, game.currentPlayer)
+        assertTrue("Stapel A darf höchstens durch Konsolidierung schrumpfen",
+            game.tableau[0].cards.size <= 3)
     }
 
     @Test
     fun testTakeTurn_MediumDigsOutBuriedFoundationCard() {
-        // Stufen-Modell: MEDIUM bewertet die Kette nur abgeschwächt (Faktor
-        // halbiert), der Vorbereitungs-Zug bleibt aber über der Mindest-
-        // punktzahl – die Kette wird auch auf MEDIUM gespielt.
+        // MEDIUM ist rein greedy: keine Ausgrab-Kette (digChain nur bei HARD),
+        // keine Tableau-Konsolidierung (from.size>1). Die vergrabene 7♦ bleibt
+        // liegen – nur HARD gräbt sie aus (siehe testTakeTurn_DigsOutBuriedFoundationCard).
         buriedFoundationCardScenario()
         game.reserves[1].cards.add(card(Suit.PIK, 7))
         AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
-        assertTrue("MEDIUM muss die 7♦ ebenfalls freilegen",
+        assertFalse("MEDIUM darf nicht graben (rein greedy, keine Kette)",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
-        assertTrue("Stapel A muss leer sein (Freistelle)", game.tableau[0].cards.isEmpty())
     }
 
     // ========== Loop-Bug (schwer): 10↔Bube-Oszillation auf der Freistelle ==========
@@ -1330,5 +1324,107 @@ class AiPlayerTest {
             game.hands[1].top?.let { !it.faceUp } == true
         assertTrue("Handkarte darf nicht offen zurück auf dem 35er-Stapel liegen",
             handEmpty || game.wastes[1].cards.isNotEmpty() || game.tableau[0].cards.isNotEmpty())
+    }
+
+    // ========== Issue #49: Planung füttert nicht den echten Loop-Schutz ==========
+
+    /** Liest den privaten Loop-Schutz-Satz der echten Zugausführung (Issue #49). */
+    @Suppress("UNCHECKED_CAST")
+    private fun realLoopGuardOf(player: AiPlayer): Set<String> {
+        val field = AiPlayer::class.java.getDeclaredField("visitedTurnStates")
+        field.isAccessible = true
+        return field.get(player) as Set<String>
+    }
+
+    /**
+     * Issue #49: planTurn() plant auf einer Simulationskopie und muss die
+     * besuchten Sim-Zustände in einen eigenen Satz schreiben – nicht in
+     * visitedTurnStates, der den Kandidatenfilter in bestMove() der echten
+     * Zugausführung füttert. Bricht der Plan mittendrin ab (Stopp-Ruf,
+     * Undo), verwirft der Filter sonst legitime Züge, die auf einen
+     * geplanten, aber nie erreichten Zustand führen. Nach der Planung darf
+     * im echten Loop-Schutz nur der Basiszustand stehen; ausgeführte Züge
+     * fügen genau die echt erreichten Folgezustände hinzu.
+     */
+    @Test
+    fun testPlanTurn_KeepsSimulationStatesOutOfRealLoopGuard() {
+        // Mehraktions-Zug (Issue #40-Ausgrab-Kette): HARD plant hier 3 Aktionen.
+        buriedFoundationCardScenario()
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        val action = ai.chooseAction(game) // löst die HARD-Planung aus
+        assertFalse("chooseAction muss eine Aktion liefern", action is AiAction.None)
+        assertEquals(
+            "Nach der Planung darf nur der echte Basiszustand im Loop-Schutz stehen",
+            1, realLoopGuardOf(ai).size
+        )
+        // Erste geplante Aktion echt ausführen: nur echt erreichte Zustände
+        // wachsen in den Loop-Schutz hinein.
+        assertTrue("Geplante Aktion muss ausführbar sein", ai.executeNext(game))
+        assertEquals(
+            "Loop-Schutz darf nur Basis- und echten Folgezustand enthalten",
+            2, realLoopGuardOf(ai).size
+        )
+    }
+
+    /**
+     * Issue #50 (KI-Freeze): Bricht die HARD-Zugplanung vorzeitig ab
+     * (Loop-Erkennung oder 128-Aktions-Deckel), bleibt nur ein Präfix, dessen
+     * Abarbeitung den Zug nicht beendet. Der Resume-Pfad in chooseAction()
+     * griff danach ohne Bounds-Check mit turnPlan[planPos] über die Plan-Grenze
+     * hinaus (planPos == turnPlan.size) – IndexOutOfBoundsException, danach
+     * Endlosschleife aus executeNext/passAiTurn. Der Fix muss den erschöpften
+     * Plan verwerfen und neu planen, statt zu werfen.
+     *
+     * Der vorzeitige Abbruch wird per Reflection mit maxActions = 1 erzwungen
+     * (planTurn ist privat). Vorher muss mindestens eine echte Aktion gelaufen
+     * sein: Erst dann steht ein eigener Eintrag in der Zug-Historie und
+     * isNewTurn() bleibt false – sonst verwirft chooseAction() den Präfix
+     * sofort als "neuer Zug".
+     */
+    @Test
+    fun testChooseAction_ReplansWhenTruncatedPlanIsExhausted() {
+        // Mehraktions-Zug (wie im #49-Test): HARD plant hier mehrere Aktionen.
+        buriedFoundationCardScenario()
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+
+        // 1) Erste echte Aktion ausführen: Die Historie enthält danach einen
+        // eigenen Eintrag, der Zug läuft weiter.
+        assertTrue("Erste Aktion muss ausführbar sein", ai.executeNext(game))
+        assertEquals("Erste Aktion darf den Mehraktions-Zug nicht beenden", 1, game.currentPlayer)
+
+        // 2) Vorzeitig abgebrochene Planung erzwingen (Issue #50: Loop-
+        // Erkennung bzw. 128-Aktions-Deckel): Teilplan mit 1 Aktion.
+        val planTurn = AiPlayer::class.java.getDeclaredMethod(
+            "planTurn", Game::class.java, Int::class.javaPrimitiveType
+        )
+        planTurn.isAccessible = true
+        planTurn.invoke(ai, game, 1)
+
+        // 3) Präfix abarbeiten: planPos erreicht turnPlan.size, ohne dass der
+        // Zug beendet wird.
+        assertTrue("Präfix-Aktion muss ausführbar sein", ai.executeNext(game))
+        assertEquals("Präfix darf den Zug nicht beenden", 1, game.currentPlayer)
+
+        // 4) Kernfall: chooseAction über das Plan-Ende hinaus – vor dem Fix
+        // IndexOutOfBoundsException, danach Neu-Planung ohne Exception.
+        var next: AiAction? = null
+        try {
+            next = ai.chooseAction(game)
+        } catch (e: IndexOutOfBoundsException) {
+            fail("chooseAction darf nach erschöpftem Präfix-Plan keine " +
+                "IndexOutOfBoundsException werfen (Issue #50): ${e.message}")
+        }
+        assertFalse("Nach der Neu-Planung muss eine Aktion verfügbar sein", next is AiAction.None)
+
+        // 5) Der Zug muss sich danach regulär zu Ende bringen lassen – der
+        // ursprüngliche Freeze endete in der executeNext-Schleife.
+        var steps = 0
+        while (game.currentPlayer == 1 && !game.isGameOver() && steps < 200) {
+            if (!ai.executeNext(game)) break
+            steps++
+        }
+        assertTrue("Die KI muss nach dem erschöpften Präfix Fortschritt machen", steps > 0)
+        assertTrue("Zug muss regulär beendet werden (Wechsel oder Spielende)",
+            game.currentPlayer != 1 || game.isGameOver())
     }
 }

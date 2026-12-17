@@ -55,6 +55,7 @@
     <string name="mp_title">Bluetooth</string>
     <string name="mp_menu_host">Per Bluetooth hosten</string>
     <string name="mp_menu_join">Per Bluetooth beitreten</string>
+    <string name="menu_ai_vs_ai">KI vs KI (Debug)</string>
     <string name="mp_hosting">Warte auf Spieler…\nAuf dem zweiten Gerät „Per Bluetooth beitreten“ wählen.</string>
     <string name="mp_connecting">Verbinde mit %s…</string>
     <string name="mp_pick_device">Gegner wählen (gekoppelte Geräte)</string>

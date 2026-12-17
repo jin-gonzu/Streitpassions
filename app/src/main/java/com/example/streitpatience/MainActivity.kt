@@ -182,7 +182,8 @@ class MainActivity : Activity() {
             initialAiDifficulty = savedAiDifficulty,
             onStartGame = { startGame() },
             onBluetoothHost = { multiplayerController.startHosting() },
-            onBluetoothJoin = { multiplayerController.startJoin() }
+            onBluetoothJoin = { multiplayerController.startJoin() },
+            onAiVsAi = { startAiVsAi() }
         )
         val startMenuView = startMenuController.startMenu
 
@@ -310,6 +311,8 @@ class MainActivity : Activity() {
 
     private fun showStartMenu() {
         multiplayerController.endSession()
+        // Debug-Modus KI vs KI beenden, wenn ins Menü gewechselt wird
+        gameView.game.aiVsAi = false
         // Laufende KI anhalten, solange das Menü offen ist
         gameView.pauseAi()
         startMenuController.refreshScores()
@@ -341,6 +344,33 @@ class MainActivity : Activity() {
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE
         // KI starten, falls sie den ersten Zug hat
+        gameView.kickAi()
+    }
+
+    /**
+     * Debug-only (BuildConfig.DEBUG): Startet eine Partie KI vs KI – beide
+     * Spieler werden vom Computer gespielt, Eingaben sind gesperrt, nach
+     * Spielende startet automatisch eine neue Partie (Auto-Restart in GameView).
+     * Gedacht zum Beobachten vieler Partien (z. B. Freeze-Repro Issue #50).
+     */
+    private fun startAiVsAi() {
+        if (!BuildConfig.DEBUG) return
+        playerRed = ScoreStore.normalize(
+            startMenuController.nameRedInput.text.toString(), ScoreStore.DEFAULT_RED
+        )
+        playerBlack = "KI Schwarz"
+        val aiDifficulty = startMenuController.selectedAiDifficulty()
+        persistence.saveAiDifficulty(aiDifficulty)
+        applyAiDifficulty(aiDifficulty)
+        gameView.game.vsAi = false
+        gameView.game.aiVsAi = true
+        gameView.setPlayerNames(playerRed, playerBlack)
+        zonesGameView.setPlayerNames(playerRed, playerBlack)
+        extraGameView.setPlayerNames(playerRed, playerBlack)
+        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
+        gameView.game.newGame()
+        gameStarted = true
+        startMenuController.startMenu.visibility = View.GONE
         gameView.kickAi()
     }
 
