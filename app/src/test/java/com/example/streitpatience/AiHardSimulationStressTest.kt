@@ -245,4 +245,64 @@ class AiHardSimulationStressTest {
             assertNotEquals("Seed $seed: KI darf nicht ohne Aktion stehen bleiben", 0, steps)
         }
     }
+
+    @Test
+    fun stufe9_gegnerAblageUndDreiFreistellenKette() {
+        val game = baseGame(GameRules(
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = false,
+            wasteCardsPlayable = false,
+            autoRevealReserveTop = false
+        ))
+        // Stapel 1 (unten -> oben): Q♥, J♣, 10♥
+        game.tableau[0].cards.add(card(Suit.HERZ, 12, 0))
+        game.tableau[0].cards.add(card(Suit.KREUZ, 11, 0))
+        game.tableau[0].cards.add(card(Suit.HERZ, 10, 0))
+        // Stapel 2: K♠, Q♦
+        game.tableau[1].cards.add(card(Suit.PIK, 13, 0))
+        game.tableau[1].cards.add(card(Suit.KARO, 12, 0))
+        // Stapel 3: K♥, Q♣, J♦
+        game.tableau[2].cards.add(card(Suit.HERZ, 13, 0))
+        game.tableau[2].cards.add(card(Suit.KREUZ, 12, 0))
+        game.tableau[2].cards.add(card(Suit.KARO, 11, 0))
+        // Stapel 4 und 5 sind die zwei Freistellen; 6-8 sind verdeckte Asse
+        // (keine Quelle, und als Ziel nimmt ein Ass keine Tableau-Karte an).
+        for (i in 5 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 1, 0, false))
+        }
+        game.wastes[0].cards.add(card(Suit.KARO, 10, 0, true))
+        // KI-Ass in der Ablage verhindert den vorzeitigen Sieg. Mit
+        // wasteCardsPlayable=false ist die Ablage keine Quelle; ganz am Ende
+        // landet das Ass auf einem Ass-Stapel und füllt kein Tableau-Feld.
+        game.wastes[1].cards.add(card(Suit.PIK, 1, 1, true))
+        game.hands[0].cards.add(card(Suit.HERZ, 1, 0, false))
+
+        val ai = AiPlayer(1, AiDifficulty.HARD, seed = 42)
+        val before = game.serialize()
+        val first = ai.chooseAction(game)
+        assertEquals("Die Planung darf das echte Brett nicht ändern", before, game.serialize())
+        assertTrue("Erster Zug muss J♦ auf die gegnerische 10♦ sein, war $first",
+            first is AiAction.Play)
+        first as AiAction.Play
+        assertEquals(game.tableau[2], first.from)
+        assertEquals(game.wastes[0], first.to)
+
+        ai.takeTurn(game)
+
+        assertEquals("Gegnerische Ablage muss 10♦, J♦, Q♦ enthalten",
+            listOf(10, 11, 12),
+            game.wastes[0].cards.map { it.rank })
+        assertTrue(game.wastes[0].cards.all { it.suit == Suit.KARO })
+        assertEquals("Stapel 2 muss K♠, Q♥, J♣, 10♥ enthalten",
+            listOf(13, 12, 11, 10),
+            game.tableau[1].cards.map { it.rank })
+        assertEquals(listOf(Suit.PIK, Suit.HERZ, Suit.KREUZ, Suit.HERZ),
+            game.tableau[1].cards.map { it.suit })
+        assertTrue("Stapel 1 muss geleert sein", game.tableau[0].cards.isEmpty())
+        assertTrue("Die beiden ursprünglichen Freistellen müssen wieder leer sein",
+            game.tableau[3].cards.isEmpty() && game.tableau[4].cards.isEmpty())
+        assertEquals("Am Ende müssen genau drei Freistellen entstehen",
+            3, game.tableau.count { it.cards.isEmpty() })
+        assertEquals(listOf(13, 12), game.tableau[2].cards.map { it.rank })
+    }
 }
