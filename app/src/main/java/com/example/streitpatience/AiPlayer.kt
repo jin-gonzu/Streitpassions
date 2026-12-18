@@ -295,10 +295,6 @@ class AiPlayer(
         }
         visitedTurnStates.add(boardKey(game))
 
-        // Eigene verdeckte 13er-Top-Karte immer zuerst aufdecken – freie
-        // Aktion, macht die Karte spielbar, nie schädlich.
-        revealReserveIfFaceDown(game)?.let { return it }
-
         // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
         if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
             // Issue #50: Bricht die Planung vorzeitig ab (Loop-Erkennung oder
@@ -338,6 +334,10 @@ class AiPlayer(
                 return turnPlan[planPos]
             }
         }
+
+        // Erst nach der HARD-Planung bzw. bei den nicht planenden Stufen
+        // darf eine freie Aufdeckaktion auf dem echten Spiel ausgeführt werden.
+        revealReserveIfFaceDown(game)?.let { return it }
 
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
         val move = bestMove(game)
@@ -488,7 +488,7 @@ class AiPlayer(
                     continue
                 }
                 val simAction: AiAction =
-                    revealReserveIfFaceDown(sim) ?: bestMove(sim) ?: fallbackAction(sim)
+                    revealReserveIfFaceDown(sim) ?: bestPlanningMove(sim) ?: fallbackAction(sim)
                 if (simAction is AiAction.None) break
                 if (debugPlan != null && simAction is AiAction.CardMove)
                     debugPlan.add("Plan ${n + 1}: ${describeCardMove(sim, simAction)}")
@@ -645,6 +645,83 @@ class AiPlayer(
             throw e
         }
         return actions
+    }
+
+    /**
+     * HARD-Planung: Zuerst die normale Score-Auswahl. Liefert sie keinen Zug,
+     * werden legale Freistellen-Züge auf Kopien simuliert. Nur Züge, die nach
+     * freien Aufdeckaktionen einen bewerteten Folgezug ermöglichen, kommen in den Plan.
+     */
+    private fun bestPlanningMove(game: Game): AiAction.CardMove? {
+        bestMove(game)?.let { return it }
+        val snapshot = game.serialize()
+        var best: AiAction.CardMove? = null
+        var bestScore = 0
+        for (move in freistellenCandidates(game)) {
+            if (boardKeyAfterMove(game, move) in loopGuardStates) continue
+            val score = simulatedFollowUpScore(snapshot, game, move)
+            if (score > bestScore) {
+                bestScore = score
+                best = move
+            }
+        }
+        return best
+    }
+
+    /** Legale Einzelkarten, die durch einen Tableau-Zug eine Freistelle erzeugen. */
+    private fun freistellenCandidates(game: Game): List<AiAction.Play> {
+        val moves = mutableListOf<AiAction.Play>()
+        for (from in game.tableau) {
+            if (from.cards.size != 1 || !game.isSource(from)) continue
+            for (to in game.tableau) {
+                if (from !== to && to.top != null && game.canMove(from, to)) {
+                    moves.add(AiAction.Play(from, to))
+                }
+            }
+        }
+        return moves
+    }
+
+    /** Simuliert einen Kandidaten und bewertet den nächsten bewerteten Zug. */
+    private fun simulatedFollowUpScore(
+        snapshot: String,
+        game: Game,
+        move: AiAction.Play
+    ): Int {
+        val fromIndex = game.allPiles.indexOf(move.from)
+        val toIndex = game.allPiles.indexOf(move.to)
+        if (fromIndex < 0 || toIndex < 0) return 0
+        val sim = Game.emptyState()
+        sim.deserialize(snapshot)
+        val executed = sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
+        if (!executed) return 0
+        if (sim.isGameOver() || sim.currentPlayer != player) return 0
+        return followUpScoreAfterReveals(sim, 2)
+    }
+
+    /** Berücksichtigt beim Look-ahead auch das kostenlose Aufdecken/Umlegen. */
+    private fun followUpScoreAfterReveals(state: Game, revealsLeft: Int): Int {
+        bestMove(state)?.let { return maxOf(1, candidateScore(state, it)) }
+        if (revealsLeft <= 0) return 0
+        var best = 0
+
+        val reserve = state.reserves[player]
+        if (reserve.top?.faceUp == false) {
+            val clone = Game.emptyState()
+            clone.deserialize(state.serialize())
+            clone.tapReserve(clone.reserves[player])
+            best = maxOf(best, followUpScoreAfterReveals(clone, revealsLeft - 1))
+        }
+
+        val hand = state.hands[player]
+        val canTurnWaste = hand.cards.isEmpty() && state.wastes[player].cards.isNotEmpty()
+        if (hand.top?.faceUp == false || canTurnWaste) {
+            val clone = Game.emptyState()
+            clone.deserialize(state.serialize())
+            clone.tapHand(clone.hands[player])
+            best = maxOf(best, followUpScoreAfterReveals(clone, revealsLeft - 1))
+        }
+        return best
     }
 
     /**

@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 
 /**
@@ -117,18 +116,15 @@ class AiFreistellenTest {
      * erschaffen, auf die sofort die aufgedeckte Handkarte muss
      * (MUST_PLAY: ein leeres Tableau nimmt jede Karte als Pflichtzug).
      *
-     * AKTUELL ROT, deshalb @Ignore: hasFollowUpCardForEmptyTableau()
-     * zählt die verdeckte Hand-Spitze nicht als Folgekarte, der Zug
-     * bleibt 0 Punkte, und nach dem Aufdecken blockiert MUST_PLAY den
-     * Freistellen-Zug – die KI verbrennt lieber eine Handkarte.
-     * Mit dem Fix (verdeckbare Hand-/13er-Spitze als Folgekarte zählen)
-     * muss dieser Test grün werden: dann das @Ignore entfernen.
+     * Die übrigen Spalten sind blockiert, damit nicht bereits Freistellen
+     * vorhanden sind. Die HARD-Planung simuliert die Freistelle und das
+     * anschließende Aufdecken der Hand, bevor sie den Zug ausführt.
      */
-    @Ignore("Rot bis zum Freistellen-Fix: hasFollowUpCardForEmptyTableau muss verdeckbare Hand-/13er-Spitzen als Folgekarte werten")
     @Test
     fun testFreistellen_ReserveLeerHandVerdeckt() {
         achtHerzSpalte()
         siebenKreuzAllein()
+        restSpaltenBlocken()
         kiHandVerdeckt()
         gegnerAlive()
 
