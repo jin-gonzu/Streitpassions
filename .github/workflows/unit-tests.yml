@@ -1,0 +1,25 @@
+name: Unit-Tests
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+
+      - name: Java 17 installieren
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle-Wrapper ausführbar machen
+        run: chmod +x gradlew
+
+      - name: Unit-Tests ausführen
+        run: ./gradlew testDebugUnitTest --stacktrace

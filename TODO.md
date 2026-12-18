@@ -2,6 +2,9 @@
 
 ## Offen
 
+- [ ] **Bug: Harte KI übersieht einfache Freistellen (Kreuz 7 allein → Herz 8)** – Beobachtung 18.12.: HARD beendet den Zug über Aufdecken/Ablage statt ♣7→♥8. Die Ausgangskonstellation ist nicht mehr rekonstruierbar, deshalb deckt AiFreistellenTest alle Varianten deterministisch ab: Reserve gefüllt (Spitze offen/verdeckt), Reserve leer + Hand verdeckt (@Ignore bis zum Fix), offene unspielbare Handkarte (MUST_PLAY-Blockade), ♣7 als 13er-Spitze, ♣7 als verdeckte Handkarte, ♣7 mit Karte darunter ohne Auszahlung (#40). Zwei Verdachtskandidaten: (A) offene Handkarte zu Zugbeginn blockiert regelkonform – die eigentliche Frage ist, wie eine offene Handkarte den Zugbeginn überlebt (vermutet: Abbruch-/Step-Limit-Pfad in GameView.aiStep), (B) Fehlerpfad in der planTurn-Restrukturierung (53667a0). Fix-Diskussion ausstehend: hasFollowUpCardForEmptyTableau() soll verdeckbare Hand-/13er-Spitzen als Folgekarte werten; zusätzlich CI-Workflow unit-tests.yml, der testDebugUnitTest bei jedem Push/PR ausführt.
+  > Empfohlenes Modell: GLM 5.3 Hoch – Kern-AI (AiPlayer/Scoring) + möglicherweise GameView-Ablaufsteuerung, mehrere Stellen betroffen.
+
 - [ ] **KI baut in einem Zug eine Folge auf eine Spalte auf (wirkt wie „2 Karten auf einmal")** – Beobachten: HARD spielt z. B. ♣7→♥8, dann ♥6→♣7 (auf ♥8) im selben Zug. Regelkonform (Einzelzüge), aber visuell irritierend bei schnellem Tempo. Lösung offen: entweder KI-Tempo pro Zug visuell klarer staffeln, oder Folge-Aufbau in der Anzeige hervorheben (z. B. kurzer Highlight der wachsenden Spalte), damit klar ist, dass es zwei Einzelzüge sind.Nie als Sequenz-Zug (Hausregel AUS) darstellen.
   > Empfohlenes Modell: GLM 5.3 Hoch – UI/Rendering-Frage (GameViewRenderer/BaseGameView) + KI-Timing, mehrere Stellen betroffen.
 
