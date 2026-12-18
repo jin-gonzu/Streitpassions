@@ -1866,7 +1866,6 @@ class GameTest {
         // weiter validieren wie vorher.
         game.rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
             autoRevealReserveTop = false
@@ -1883,7 +1882,6 @@ class GameTest {
         val other = Game()
         other.rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false
         )

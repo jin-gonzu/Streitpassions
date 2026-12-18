@@ -9,10 +9,8 @@ import org.junit.Test
 
 /**
  * Tests für den MovePrioritizer (Zugpriorisierung, aus Game.kt nach
- * AiPlayer.kt ausgelagert): Klassifikation der Prioritäten und die
- * Unterscheidung zwischen der kanonischen Variante (canMove, inkl.
- * Hausregeln) und der Basis-Variante (baseCanMove, für die Hausregel
- * movePriorityEnforced ohne Rekursion).
+ * AiPlayer.kt ausgelagert): Klassifikation der Prioritäten für die
+ * Stopp-Grundlage (canMove, inkl. Hausregeln).
  */
 class MovePrioritizerTest {
 
@@ -62,37 +60,21 @@ class MovePrioritizerTest {
         assertNull(MovePrioritizer.priorityOf(game.hands[0], game.tableau[0]))
     }
 
-    // ========== Basis-Variante vs. kanonische Variante ==========
-
     @Test
-    fun testHasHigherPriorityBaseMove_DetectsTableauOverWaste() {
+    fun testHasHigherPriorityMove_DetectsHigherPriorityBaseMove_BaseVariantDoesNot() {
+        // Mit erzwungener Zugpriorisierung ist der Waste-Kandidat über canMove()
+        // GÜLTIG: Die Hausregel „Ablage immer frei“ (Früh-Return in allowsMove)
+        // greift vor der Priorisierungs-Sperre. hasHigherPriorityMove meldet
+        // trotzdem true, weil ein Tableau-Zug höherer Priorität existiert
+        // ( reine Info für die Stopp-Grundlage, kein Zugverbot).
         setupBoard()
         val five = Card(Suit.HERZ, 5, 0, true)
         val six = Card(Suit.KREUZ, 6, 0, true)
         game.hands[0].cards.add(five)
         game.tableau[0].cards.add(six)
-        // Kandidat: Handkarte auf eigenen Waste (WASTE); die Karte ginge
-        // aber auch auf das Tableau (TABLEAU) -> höhere Basis-Priorität
-        assertTrue(
-            MovePrioritizer.hasHigherPriorityBaseMove(game, game.hands[0], game.wastes[0])
-        )
-    }
 
-    @Test
-    fun testHasHigherPriorityMove_RespectsHouseRules_BaseVariantDoesNot() {
-        // Mit erzwungener Zugpriorisierung ist der Waste-Kandidat über canMove()
-        // ungültig (ein Tableau-Zug höherer Priorität existiert): Die kanonische
-        // Variante liefert deshalb false (Kandidat keine gültiger Zug), die
-        // Basis-Variante bleibt bei ihrer reinen Basis-Sicht true.
-        setupBoard(GameRules(movePriorityEnforced = true))
-        val five = Card(Suit.HERZ, 5, 0, true)
-        val six = Card(Suit.KREUZ, 6, 0, true)
-        game.hands[0].cards.add(five)
-        game.tableau[0].cards.add(six)
-
-        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
-        assertFalse(game.hasHigherPriorityMove(game.hands[0], game.wastes[0]))
-        assertTrue(MovePrioritizer.hasHigherPriorityBaseMove(game, game.hands[0], game.wastes[0]))
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.hasHigherPriorityMove(game.hands[0], game.wastes[0]))
         // Der Tableau-Zug selbst bleibt die beste Wahl
         assertEquals(
             game.tableau[0],

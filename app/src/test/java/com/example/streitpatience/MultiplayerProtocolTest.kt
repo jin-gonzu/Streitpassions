@@ -198,7 +198,6 @@ class MultiplayerProtocolTest {
         val host = Game()
         host.rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
             wasteCardsPlayable = true,
@@ -206,7 +205,7 @@ class MultiplayerProtocolTest {
         )
         // Gast startet mit eigenen, davon abweichenden Hausregeln
         val guest = Game()
-        guest.rules = GameRules(stoppRuleEnabled = true, movePriorityEnforced = true)
+        guest.rules = GameRules(stoppRuleEnabled = true)
 
         val msg = MultiplayerProtocol.decode(MultiplayerProtocol.state(host.serialize()).encode())
         guest.deserialize(MultiplayerProtocol.gameOf(msg)!!)
@@ -260,8 +259,8 @@ class MultiplayerProtocolTest {
         // Regel-Format v3 (Hausregel autoRevealReserveTop) erfordert
         // Protokoll-Version 3: Gemischte App-Versionen werden schon am
         // hello-Handshake abgewiesen (siehe GameRules.RULES_JSON_VERSION).
-        assertEquals(3, MultiplayerProtocol.VERSION)
-        assertEquals(3, GameRules.RULES_JSON_VERSION)
+        assertEquals(4, MultiplayerProtocol.VERSION)
+        assertEquals(4, GameRules.RULES_JSON_VERSION)
     }
 
     @Test
@@ -276,7 +275,6 @@ class MultiplayerProtocolTest {
 
         game.rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false
         )

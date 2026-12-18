@@ -38,21 +38,17 @@ class GameRulesTest {
     @Test
     fun testDefaultRules_MustPlayBlocksOtherSources() {
         // Standardregel (Default): Handkarte sofort spielen – die offene,
-        // spielbare Handkarte (5♥, Tableau 1 ist leer) blockiert andere Quellen
-        // und die Ablage auf den eigenen Waste.
+        // spielbare Handkarte (5♥, Tableau 1 ist leer) blockiert andere Quellen.
+        // Die Ablage auf den eigenen Waste bleibt davon unberührt
+        // („Ablage immer frei“).
         assertTrue(game.canMove(game.hands[0], game.tableau[1]))
         assertFalse(game.canMove(game.tableau[0], game.foundations[0]))
-        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
     }
 
     @Test
     fun testDefaults_StoppRuleIsOn() {
         assertTrue(GameRules().stoppRuleEnabled)
-    }
-
-    @Test
-    fun testDefaults_MovePriorityIsOff() {
-        assertFalse(GameRules().movePriorityEnforced)
     }
 
     @Test
@@ -142,38 +138,6 @@ class GameRulesTest {
         assertEquals(1, game.currentPlayer)
     }
 
-    // ========== Zugpriorisierung ==========
-
-    @Test
-    fun testMovePriority_Enforced_BlocksLowerPriorityWhileFoundationAvailable() {
-        game.rules = GameRules(movePriorityEnforced = true, handCardRule = HandCardRuleOption.FREE)
-        // Ass-Stapel-Zug (Priorität 1) vorhanden → Tableau-Zug (2) gesperrt
-        assertFalse(game.canMove(game.hands[0], game.tableau[1]))
-        // Der Ass-Stapel-Zug selbst bleibt erlaubt
-        assertTrue(game.move(game.tableau[0], game.foundations[0]))
-        // Ohne höheren Zug ist der Tableau-Zug wieder frei
-        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
-        // Waste (niedrigste Priorität) bleibt gesperrt, solange der
-        // Tableau-Zug als höherer Zug existiert
-        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
-    }
-
-    @Test
-    fun testMovePriority_Enforced_AllowsWasteWhenItIsTheOnlyMove() {
-        for (t in game.tableau) t.cards.add(Card(Suit.KARO, 9, 0, true))
-        game.rules = GameRules(movePriorityEnforced = true)
-        // Rote Handkarte passt auf keinen roten Tableau-Top und nicht auf
-        // den leeren Ass-Stapel → Waste ist der einzig mögliche Zug
-        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
-    }
-
-    @Test
-    fun testMovePriority_Free_AllowsAllMoves() {
-        game.rules = GameRules(movePriorityEnforced = false, handCardRule = HandCardRuleOption.FREE)
-        assertTrue(game.canMove(game.hands[0], game.tableau[1]))
-        assertTrue(game.canMove(game.tableau[0], game.foundations[0]))
-    }
-
     // ========== Handkarten-Regel ==========
     // Strikte Regel (Streitpatience/Crapette): Eine aufgedeckte Handkarte MUSS
     // sofort gespielt werden, wenn sie einen gültigen Zug hat; ist sie
@@ -186,8 +150,9 @@ class GameRulesTest {
         // Offene Handkarte (5♥) ist spielbar (Tableau 1 ist leer) → nur Züge
         // mit der Handkarte erlaubt
         assertFalse(game.canMove(game.tableau[0], game.foundations[0]))
-        // Die spielbare Karte darf NICHT auf den eigenen Waste gelegt werden
-        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+        // Die spielbare Karte DARF auf den eigenen Waste gelegt werden
+        // (Hausregel „Ablage immer frei“)
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
         // Stattdessen muss sie gespielt werden, z. B. auf das leere Tableau
         assertTrue(game.canMove(game.hands[0], game.tableau[1]))
         assertTrue(game.move(game.hands[0], game.tableau[1]))
@@ -196,13 +161,14 @@ class GameRulesTest {
     }
 
     @Test
-    fun testHandCardRule_MustPlay_MoveToWasteRejectedWhilePlayable() {
+    fun testHandCardRule_MustPlay_MoveToWasteAlwaysAllowed() {
         game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
-        assertFalse(game.move(game.hands[0], game.wastes[0]))
-        // Zustand unverändert: Karte liegt noch auf der Hand, kein Zugwechsel
-        assertEquals(1, game.hands[0].cards.size)
-        assertEquals(0, game.wastes[0].cards.size)
-        assertEquals(0, game.currentPlayer)
+        // Ablage immer frei: Auch bei offener, spielbarer Handkarte ist das
+        // Ablegen auf den eigenen Waste erlaubt und beendet den Zug.
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(0, game.hands[0].cards.size)
+        assertEquals(1, game.wastes[0].cards.size)
+        assertEquals(1, game.currentPlayer)
     }
 
     @Test
@@ -320,13 +286,14 @@ class GameRulesTest {
     @Test
     fun testMustPlayHandCard_StillTrueWhenTableauAlsoFits() {
         // Passt die Handkarte zusätzlich auf ein echtes Ziel (Tableau),
-        // bleibt die eigene Ablage gesperrt – auch wenn ein Streit-Zug möglich wäre.
+        // bleibt mustPlayHandCard() true – die eigene Ablage ist aber trotzdem
+        // frei („Ablage immer frei“), auch wenn ein Streit-Zug möglich wäre.
         game.rules = GameRules(handCardRule = HandCardRuleOption.MUST_PLAY)
         game.wastes[1].cards.add(Card(Suit.HERZ, 4, 1, true)) // 5♥ (board) passt auch auf gegnerische Ablage
         // board(): Tableau 1 ist leer → 5♥ spielbar
         assertTrue(game.mustPlayHandCard())
         assertTrue(game.canMove(game.hands[0], game.wastes[1]))
-        assertFalse(game.canMove(game.hands[0], game.wastes[0]))
+        assertTrue(game.canMove(game.hands[0], game.wastes[0]))
     }
 
     // ========== JSON-Serialisierung (Issue #24: Hausregeln im Spielzustand) ==========
@@ -335,7 +302,6 @@ class GameRulesTest {
     fun testToJsonFromJson_RoundtripPreservesRules() {
         val rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
             wasteCardsPlayable = true,
@@ -364,7 +330,6 @@ class GameRulesTest {
         assertFalse(d.sequenceMovesEnabled)
         assertTrue(d.wasteCardsPlayable)
         assertFalse(d.autoRevealReserveTop)
-        assertFalse(d.movePriorityEnforced)
         // fromJson(null) liefert dieselben Standardregeln
         assertEquals(d, GameRules.fromJson(null))
     }
@@ -391,7 +356,6 @@ class GameRulesTest {
         // "autoRevealReserveTop" -> opt-Default false = Standardregel (aus).
         val json = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY
         ).toJson()
         json.put("v", 2)
@@ -400,7 +364,6 @@ class GameRulesTest {
         assertFalse(rules.autoRevealReserveTop)
         // Die übrigen v2-Felder werden weiter korrekt gelesen
         assertFalse(rules.stoppRuleEnabled)
-        assertTrue(rules.movePriorityEnforced)
         assertEquals(HandCardRuleOption.MUST_PLAY, rules.handCardRule)
     }
 
@@ -410,7 +373,6 @@ class GameRulesTest {
         // "wasteCardsPlayable" -> opt-Default true = Standard-Hausregel.
         val json = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY
         ).toJson()
         json.put("v", 1)
@@ -419,7 +381,6 @@ class GameRulesTest {
         assertTrue(rules.wasteCardsPlayable)
         // Die übrigen v1-Felder werden weiter korrekt gelesen
         assertFalse(rules.stoppRuleEnabled)
-        assertTrue(rules.movePriorityEnforced)
         assertEquals(HandCardRuleOption.MUST_PLAY, rules.handCardRule)
     }
 
@@ -433,7 +394,6 @@ class GameRulesTest {
     fun testFromJson_UnknownVersionFallsBackToDefaultRules() {
         val json = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false
         ).toJson()

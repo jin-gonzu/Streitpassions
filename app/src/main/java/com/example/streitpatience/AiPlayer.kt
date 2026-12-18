@@ -1621,24 +1621,4 @@ object MovePrioritizer {
         return false
     }
 
-    /**
-     * true, wenn es neben dem Kandidatenzug (from → to) einen Basis-zulässigen
-     * Zug mit höherer Priorität gibt (Dreizehner → Ass-Stapel → Tableau → Waste).
-     *
-     * Basis-Variante für die Hausregel movePriorityEnforced: prüft mit
-     * baseCanMove() statt canMove(), damit über GameRules.allowsMove() keine
-     * Rekursion über die Hausregeln entsteht.
-     */
-    internal fun hasHigherPriorityBaseMove(game: Game, from: Pile, to: Pile): Boolean {
-        val candidate = priorityOf(from, to) ?: return false
-        for (source in game.allPiles) {
-            if (!game.isSource(source)) continue
-            for (target in game.allPiles) {
-                if (target === source || !game.baseCanMove(source, target)) continue
-                val priority = priorityOf(source, target) ?: continue
-                if (priority.order < candidate.order) return true
-            }
-        }
-        return false
-    }
 }

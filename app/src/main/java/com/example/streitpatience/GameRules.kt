@@ -12,8 +12,6 @@ import kotlin.math.abs
 data class GameRules(
     /** "Stopp!"-Regel: Der Gegner darf Stopp rufen, wenn beim Zugwechsel ein Pflichtzug (Ass-Stapel) übersehen wurde. */
     val stoppRuleEnabled: Boolean = true,
-    /** Zugpriorisierung erzwingen: Züge sind nur in der Reihenfolge Dreizehner → Ass-Stapel → Tableau → Waste erlaubt. */
-    val movePriorityEnforced: Boolean = false,
     /**
      * Handkarten-Regel: Eine aufgedeckte Handkarte muss sofort gespielt
      * werden; ist sie nirgendwo spielbar, geht sie sofort auf die eigene
@@ -47,20 +45,19 @@ data class GameRules(
      * Nutzt bewusst nur baseCanMove() (nie canMove()), damit keine Rekursion entsteht.
      */
     fun allowsMove(game: Game, from: Pile, to: Pile): Boolean {
-        if (movePriorityEnforced && MovePrioritizer.hasHigherPriorityBaseMove(game, from, to)) return false
+        // Ablage immer frei: Das Ablegen der eigenen Handkarte auf die eigene
+        // Ablage (Zugende / "nicht weiterspielen") ist IMMER erlaubt – auch
+        // bei offener, spielbarer Handkarte (MUST_PLAY). Früher Return vor
+        // allen anderen Prüfungen.
+        if (from === game.hands[game.currentPlayer] && to === game.wastes[game.currentPlayer]) return true
         if (handCardRule == HandCardRuleOption.MUST_PLAY) {
             val hand = game.hands[game.currentPlayer]
-            // Strikte Regel: Liegt die oberste Handkarte offen, ist sie die
-            // einzige spielbare Quelle. Ist sie auf Ass-Stapel/Tableau
-            // spielbar, darf sie nicht auf die eigene Ablage gelegt werden
-            // (Pflichtzug); ist sie dort nirgendwo spielbar, bleibt als
-            // möglicher Zug die Ablage – sie beendet den Zug. Ein Streit-Zug
-            // auf einen gegnerischen Stapel zählt nicht als Pflichtzug.
-            // Erst danach bzw. mit verdeckter Handkarte sind andere
-            // Quellen wieder frei.
+            // Liegt die oberste Handkarte offen, ist sie die einzige
+            // spielbare Quelle – andere Quellen sind bis dahin gesperrt.
+            // Die Ablage auf den eigenen Waste bleibt davon unberührt
+            // (siehe Früh-Return oben).
             if (hand.top?.faceUp == true) {
                 if (from !== hand) return false
-                if (game.mustPlayHandCard() && to === game.wastes[game.currentPlayer]) return false
             }
         }
         return true
@@ -75,7 +72,6 @@ data class GameRules(
     fun toJson(): JSONObject = JSONObject()
         .put("v", RULES_JSON_VERSION)
         .put("stoppRuleEnabled", stoppRuleEnabled)
-        .put("movePriorityEnforced", movePriorityEnforced)
         .put("handCardRule", handCardRule.name)
         .put("sequenceMovesEnabled", sequenceMovesEnabled)
         .put("wasteCardsPlayable", wasteCardsPlayable)
@@ -103,6 +99,10 @@ data class GameRules(
          *   ist nur eine aufgedeckte Karte). Versionen 1/2 kennen das Feld
          *   noch nicht – der opt-Default false entspricht der Standardregel
          *   (aus).
+         * - Version 4 entfernt "movePriorityEnforced" (Hausregel „Zugpriorisierung
+         *   erzwingen" ist nicht mehr gewollt und wurde aus dem System entfernt).
+         *   Ältere v1–v3-Serialisierungen werden weiterhin gelesen; das Feld wird
+         *   ignoriert (Default false).
          * - Eine neuere Version (v > [RULES_JSON_VERSION], zukünftiges Format)
          *   wird bewusst als Standard-GameRules gelesen, statt Felder
          *   fehlzuinterpretieren. Sollte sich das Format je ändern, muss
@@ -111,7 +111,7 @@ data class GameRules(
          *   Umgekehrt brechen neue Serialisierungen alte App-Versionen nicht:
          *   org.json ignoriert das unbekannte Feld "rules" einfach.
          */
-        const val RULES_JSON_VERSION = 3
+        const val RULES_JSON_VERSION = 4
 
         /** Liest Hausregeln; fehlendes Objekt → Standard-GameRules. */
         fun fromJson(json: JSONObject?): GameRules {
@@ -119,7 +119,6 @@ data class GameRules(
             if (json.optInt("v", RULES_JSON_VERSION) !in 1..RULES_JSON_VERSION) return GameRules()
             return GameRules(
                 stoppRuleEnabled = json.optBoolean("stoppRuleEnabled", true),
-                movePriorityEnforced = json.optBoolean("movePriorityEnforced", false),
                 handCardRule = enumOrDefault(
                     // optString liefert "" für fehlenden/unlesbaren Wert;
                     // enumOrDefault fällt dafür auf MUST_PLAY zurück
@@ -212,15 +211,13 @@ private fun fitsOpponent(card: Card, target: Card?) =
 
 /** Debug-Hilfe: Grund, warum [GameRules.allowsMove] false liefert – oder null, wenn erlaubt. */
 private fun allowsMoveRejectionReason(rules: GameRules, game: Game, from: Pile, to: Pile): String? {
-    if (rules.movePriorityEnforced && MovePrioritizer.hasHigherPriorityBaseMove(game, from, to))
-        return "Hausregel movePriorityEnforced: höherpriorisierter Zug vorhanden"
+    // Ablage immer frei (spiegelt den Früh-Return in allowsMove)
+    if (from === game.hands[game.currentPlayer] && to === game.wastes[game.currentPlayer]) return null
     if (rules.handCardRule == HandCardRuleOption.MUST_PLAY) {
         val hand = game.hands[game.currentPlayer]
         if (hand.top?.faceUp == true) {
             if (from !== hand)
                 return "Hausregel MUST_PLAY: offene Handkarte ${GameLog.card(hand.top)} – nur Züge von der Hand erlaubt (from=${from.type}[owner=${from.owner}])"
-            if (game.mustPlayHandCard() && to === game.wastes[game.currentPlayer])
-                return "Hausregel MUST_PLAY: Pflichtzug vorhanden – Ablage auf eigenen Waste verboten"
         }
     }
     return null

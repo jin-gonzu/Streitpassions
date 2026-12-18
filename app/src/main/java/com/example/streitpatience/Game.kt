@@ -1153,7 +1153,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // derselben App-Version (z. B. Rotation/Prozess-Tod in einer
         // Multiplayer-Partie), die Ordinal-Kopplung ist daher unproblematisch.
         dest.writeInt(if (rules.stoppRuleEnabled) 1 else 0)
-        dest.writeInt(if (rules.movePriorityEnforced) 1 else 0)
         dest.writeInt(rules.handCardRule.ordinal)
         dest.writeInt(if (rules.sequenceMovesEnabled) 1 else 0)
         dest.writeInt(if (rules.wasteCardsPlayable) 1 else 0)
@@ -1185,7 +1184,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Hausregeln: gleiche Reihenfolge wie writeToParcel (Issue #24)
         rules = GameRules(
             stoppRuleEnabled = src.readInt() == 1,
-            movePriorityEnforced = src.readInt() == 1,
             handCardRule = HandCardRuleOption.values().getOrNull(src.readInt())
                 ?: HandCardRuleOption.FREE,
             sequenceMovesEnabled = src.readInt() == 1,

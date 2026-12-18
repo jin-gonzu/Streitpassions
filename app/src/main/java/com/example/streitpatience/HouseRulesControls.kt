@@ -103,14 +103,9 @@ internal class HouseRulesControls(
         )
     }
 
-    // „Zugpriorisierung erzwingen“ ist in der UI vorerst ausgeblendet; der
-    // bisherige Wert wird unverändert aus [initial] übernommen (Default false).
-    private val movePriorityEnforced = initial.movePriorityEnforced
-
     /** Aktuell gewählte Hausregeln. */
     fun selected(): GameRules = GameRules(
         stoppRuleEnabled = stoppSwitch.isChecked,
-        movePriorityEnforced = movePriorityEnforced,
         handCardRule = if (handSwitch.isChecked) HandCardRuleOption.MUST_PLAY
         else HandCardRuleOption.FREE,
         sequenceMovesEnabled = sequenceSwitch.isChecked,

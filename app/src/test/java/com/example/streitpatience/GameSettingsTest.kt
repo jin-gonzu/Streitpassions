@@ -24,7 +24,6 @@ class GameSettingsTest {
         val settings = GameSettings(InMemoryPrefs())
         val rules = GameRules(
             stoppRuleEnabled = false,
-            movePriorityEnforced = true,
             handCardRule = HandCardRuleOption.MUST_PLAY,
             sequenceMovesEnabled = false,
             wasteCardsPlayable = true,
