@@ -77,6 +77,7 @@ class AiFreistellenTest {
     fun testFreistellen_ReserveGefuelltTopOffen() {
         achtHerzSpalte()
         siebenKreuzAllein()
+        restSpaltenBlocken()
         // KI-13er gefüllt, Spitze bereits offen (in einem früheren Zug aufgedeckt)
         repeat(4) { game.reserves[1].cards.add(card(Suit.PIK, it + 2, 1, false)) }
         game.reserves[1].cards.add(card(Suit.KARO, 10, 1, true))
@@ -95,6 +96,7 @@ class AiFreistellenTest {
     fun testFreistellen_ReserveGefuelltTopVerdeckt() {
         achtHerzSpalte()
         siebenKreuzAllein()
+        restSpaltenBlocken()
         // Gleiche Stellung, aber 13er-Spitze verdeckt (autoRevealReserveTop aus)
         repeat(4) { game.reserves[1].cards.add(card(Suit.PIK, it + 2, 1, false)) }
         game.reserves[1].cards.add(card(Suit.KARO, 10, 1, false))
