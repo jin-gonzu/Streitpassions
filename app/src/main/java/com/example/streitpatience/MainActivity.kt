@@ -288,17 +288,12 @@ class MainActivity : Activity() {
     }
 
     /** Verteilt die KI-Schwierigkeit (Issue #17) an alle vier Layout-Views
-     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView).
-     *  EXPERTE ist noch nicht release-reif: Im Release fällt die Auswahl
-     *  deterministisch auf HARD zurück (auch bei persistierten oder
-     *  wiederhergestellten EXPERTE-Werten). */
+     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView). */
     private fun applyAiDifficulty(difficulty: AiDifficulty) {
-        val effective = if (!BuildConfig.DEBUG && difficulty == AiDifficulty.EXPERTE)
-            AiDifficulty.HARD else difficulty
-        gameView.aiDifficulty = effective
-        zonesGameView.aiDifficulty = effective
-        extraGameView.aiDifficulty = effective
-        extraVerticalGameView.aiDifficulty = effective
+        gameView.aiDifficulty = difficulty
+        zonesGameView.aiDifficulty = difficulty
+        extraGameView.aiDifficulty = difficulty
+        extraVerticalGameView.aiDifficulty = difficulty
     }
 
     /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
@@ -394,7 +389,6 @@ class MainActivity : Activity() {
             messageRes = R.string.exit_confirm_message,
             confirmRes = R.string.exit_confirm_quit,
             onConfirm = {
-                abandonCurrentGame()
                 // Laufende Partie nicht weiter sichern (Meldung im Dialog)
                 gameStarted = false
                 showStartMenu()
@@ -409,24 +403,9 @@ class MainActivity : Activity() {
             messageRes = R.string.new_game_confirm_message,
             confirmRes = R.string.new_game_confirm_start,
             onConfirm = {
-                abandonCurrentGame()
                 startNewGameFromMenu()
             }
         )
-    }
-
-    /**
-     * Freiwilliges Beenden der laufenden Partie: Im EXPERTE-Einzelspieler-Modus
-     * gilt das als Aufgabe des menschlichen Spielers – Sieg für die EXPERTE-KI
-     * ([Game.resign]), das Ergebnis wird gespeichert. In allen anderen Modi
-     * bleibt das bisherige Verhalten (Partie wird nicht gewertet).
-     */
-    private fun abandonCurrentGame() {
-        val g = gameView.game
-        if (g.vsAi && !g.isGameOver() && gameView.aiDifficulty == AiDifficulty.EXPERTE) {
-            g.resign(gameView.localPlayer ?: 0)
-            recordResult(g.winner)
-        }
     }
 
     private fun showConfirmDialog(

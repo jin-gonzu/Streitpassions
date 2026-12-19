@@ -106,18 +106,10 @@ internal class StartMenuController(
         difficultyButtons = mapOf(
             AiDifficulty.EASY to startMenu.findViewById(R.id.menu_ai_difficulty_easy),
             AiDifficulty.MEDIUM to startMenu.findViewById(R.id.menu_ai_difficulty_medium),
-            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard),
-            AiDifficulty.EXPERTE to startMenu.findViewById(R.id.menu_ai_difficulty_experte)
+            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard)
         )
         difficultyButtons.forEach { (difficulty, button) ->
             button.setOnClickListener { selectDifficulty(difficulty) }
-        }
-        // EXPERTE ist noch nicht release-reif: Auswahl nur im Debug erlauben.
-        // Im Release wird die Pille ausgeblendet und eine gespeicherte
-        // EXPERTE-Wahl fällt auf HARD zurück (Restore-Pfad siehe MainActivity).
-        if (!BuildConfig.DEBUG) {
-            if (selectedDifficulty == AiDifficulty.EXPERTE) selectedDifficulty = AiDifficulty.HARD
-            difficultyButtons.getValue(AiDifficulty.EXPERTE).visibility = View.GONE
         }
         updateDifficultyButtons()
 

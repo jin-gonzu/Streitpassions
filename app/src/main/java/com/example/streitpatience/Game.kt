@@ -1013,23 +1013,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun isGameOver(): Boolean = winner != null || isDraw
 
     /**
-     * Freiwilliges Beenden der Partie durch [quittingPlayer] (Aufgabe):
-     * Gilt als Niederlage des Beendenden – Sieg für den Gegner. Laut
-     * Aufgabenstellung gibt es kein Unentschieden; im EXPERTE-Modus ist das
-     * Beenden durch den menschlichen Spieler damit Sieg für die EXPERTE-KI.
-     * Ist das Spiel bereits entschieden, bleibt das Ergebnis unverändert.
-     */
-    fun resign(quittingPlayer: Int) {
-        if (winner != null) return
-        winner = 1 - quittingPlayer
-        isDraw = false
-        if (endedAtMs == 0L) endedAtMs = System.currentTimeMillis()
-        stoppClaimableFor = null
-        stoppClaimableMove = null
-        stoppHint = false
-    }
-
-    /**
      * Vergangene Spielzeit in Sekunden; nach Partieende eingefroren
      * (End-Screen-Statistik, Issue #4).
      */

@@ -125,7 +125,7 @@ class GameView(context: Context) : BaseGameView(context) {
         // Debug-Modus KI vs KI: Die KI des Nicht-Säumigen klopft (claimStopp
         // verweigert den Selbst-Ruf über offender == byPlayer ohnehin).
         if ((game.vsAi || game.aiVsAi) && game.winner == null && game.stoppClaimableFor != null) {
-            // EXPERTE (und alle Stufen): KI klopft sofort – claimStoppIfClaimable
+            // Alle Stufen: KI klopft sofort – claimStoppIfClaimable
             // verweigert den Selbst-Ruf ohnehin (offender == player).
             val claimerAi = if (game.aiVsAi && game.stoppClaimableFor == ai.player) ai0 else ai
             val ok = claimerAi.claimStoppIfClaimable(game)

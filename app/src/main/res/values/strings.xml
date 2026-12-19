@@ -41,7 +41,6 @@
     <string name="ai_difficulty_easy">Leicht</string>
     <string name="ai_difficulty_medium">Mittel</string>
     <string name="ai_difficulty_hard">Schwer</string>
-    <string name="ai_difficulty_experte">Experte</string>
     <string name="menu_start_game">♠ Spielen</string>
     <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
     <string name="menu_score_stat_format">%1$d S · %2$d N · %3$d U</string>
