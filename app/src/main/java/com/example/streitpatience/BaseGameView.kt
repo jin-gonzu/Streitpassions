@@ -162,6 +162,7 @@ abstract class BaseGameView(context: Context) : View(context) {
             AiDifficulty.EASY -> R.string.ai_difficulty_easy
             AiDifficulty.MEDIUM -> R.string.ai_difficulty_medium
             AiDifficulty.HARD -> R.string.ai_difficulty_hard
+            AiDifficulty.EXPERTE -> R.string.ai_difficulty_experte
         }
     )
 

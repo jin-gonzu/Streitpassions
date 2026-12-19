@@ -125,15 +125,17 @@ class GameView(context: Context) : BaseGameView(context) {
         // Debug-Modus KI vs KI: Die KI des Nicht-Säumigen klopft (claimStopp
         // verweigert den Selbst-Ruf über offender == byPlayer ohnehin).
         if ((game.vsAi || game.aiVsAi) && game.winner == null && game.stoppClaimableFor != null) {
-            val claimer = if (game.aiVsAi) 1 - game.stoppClaimableFor!! else 1
-            val ok = game.claimStopp(claimer)
+            // EXPERTE (und alle Stufen): KI klopft sofort – claimStoppIfClaimable
+            // verweigert den Selbst-Ruf ohnehin (offender == player).
+            val claimerAi = if (game.aiVsAi && game.stoppClaimableFor == ai.player) ai0 else ai
+            val ok = claimerAi.claimStoppIfClaimable(game)
             if (!ok) {
                 // Diagnose für Bug-Reports (logcat): warum wurde der Stopp verweigert?
-                Log.w(TAG, "KI-Stopp gegen Spieler $claimer verweigert: " +
+                Log.w(TAG, "KI-Stopp gegen Spieler ${claimerAi.player} verweigert: " +
                     "isDraw=${game.isDraw} stoppRuleEnabled=${game.rules.stoppRuleEnabled} " +
                     "stoppClaimableMove=${game.stoppClaimableMove != null}")
             } else {
-                if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp durch Spieler $claimer)")
+                if (BuildConfig.DEBUG) GameLog.add("kickAi: KI ruft Stopp (claimStopp durch Spieler ${claimerAi.player})")
                 game.lastStopp?.let { onStoppClaimed?.invoke(it) }
             }
         }
@@ -169,8 +171,8 @@ class GameView(context: Context) : BaseGameView(context) {
             aiSteps++
             // Hat der Gegner beim Zugwechsel einen Pflichtzug übersehen,
             // ruft die KI "Stopp!" und ist danach selbst am Zug.
-            // claimStopp(currentPlayer) verweigert den Selbst-Ruf (offender == byPlayer).
-            if (game.stoppClaimableFor != null && game.claimStopp(game.currentPlayer)) {
+            // claimStoppIfClaimable verweigert den Selbst-Ruf (offender == player).
+            if (currentAi.claimStoppIfClaimable(game)) {
                 if (BuildConfig.DEBUG) GameLog.add("aiStep: KI ruft Stopp (claimStopp durch Spieler ${game.currentPlayer})")
             } else {
                 if (BuildConfig.DEBUG) GameLog.add("KI Schritt $aiSteps: executeNext starten")

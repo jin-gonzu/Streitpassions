@@ -111,6 +111,10 @@ sealed interface AiAction {
  *   bewusst suboptimal, damit Anfänger mithalten können.
  * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig.
  * - [HARD]: wählt immer den besten Zug (bisherige Logik).
+ * - [EXPERTE]: Expectimax-Suche über alle mit den sichtbaren Informationen
+ *   konsistenten Reihenfolgen der verdeckten gegnerischen Karten
+ *   ([ExpertAiEngine]) – maximiert die erwartete Gewinnwahrscheinlichkeit
+ *   unter unvollständiger Information. EASY/MEDIUM/HARD bleiben unverändert.
  *
  * Issue #36 füllt die Stufen mit den Heuristiken aus #31–#35 (Mapping siehe
  * [defaultLeadThreshold]/[defaultTrailThreshold] und die Stufen-Parameter in
@@ -126,7 +130,7 @@ sealed interface AiAction {
  * sind. Reine Kotlin-Logik ohne Android-Abhängigkeiten.
  */
 enum class AiDifficulty {
-    EASY, MEDIUM, HARD;
+    EASY, MEDIUM, HARD, EXPERTE;
 
     /**
      * Issue #36 (#17/#35): Standard-Restkartenschwelle, ab der die Stufe die
@@ -141,6 +145,7 @@ enum class AiDifficulty {
             EASY -> PHASE_DISABLED_THRESHOLD
             MEDIUM -> MEDIUM_PHASE_THRESHOLD
             HARD -> AiPlayer.DEFAULT_LEAD_THRESHOLD
+            EXPERTE -> PHASE_DISABLED_THRESHOLD
         }
 
     /**
@@ -152,6 +157,7 @@ enum class AiDifficulty {
             EASY -> PHASE_DISABLED_THRESHOLD
             MEDIUM -> MEDIUM_PHASE_THRESHOLD
             HARD -> AiPlayer.DEFAULT_TRAIL_THRESHOLD
+            EXPERTE -> PHASE_DISABLED_THRESHOLD
         }
 
     companion object {
@@ -196,7 +202,7 @@ enum class AiPhase {
 }
 
 class AiPlayer(
-    private val player: Int = 1,
+    val player: Int = 1,
     /** Schwierigkeitsgrad der Zugauswahl (Issue #17); Default = bisherige Logik. */
     private val difficulty: AiDifficulty = AiDifficulty.HARD,
     /** Seed des Zufallsgenerators: festes Seed = reproduzierbare Züge (Tests). */
@@ -212,7 +218,12 @@ class AiPlayer(
      * Gegner), ab dem die KI auf Blockieren umschaltet.
      * null = Stufen-Default ([AiDifficulty.defaultTrailThreshold], Issue #36).
      */
-    trailThreshold: Int? = null
+    trailThreshold: Int? = null,
+    /**
+     * EXPERTE: Limits der Expectimax-Suche (Zeit/Knoten/Speicher/Determinisierungen).
+     * Nur für [AiDifficulty.EXPERTE] wirksam; EASY/MEDIUM/HARD bleiben unverändert.
+     */
+    expertLimits: ExpertAiEngine.ExpertLimits = ExpertAiEngine.ExpertLimits()
 ) {
 
     /**
@@ -221,6 +232,13 @@ class AiPlayer(
      * Seeds (z. B. Millisekunden-Zeitstempel) keine korrelierten Züge liefern.
      */
     private val random = java.util.Random(mixSeed(seed))
+
+    /**
+     * EXPERTE-Suchengine (nur bei [AiDifficulty.EXPERTE] genutzt): Expectimax
+     * über alle mit den sichtbaren Informationen konsistenten Reihenfolgen
+     * der verdeckten gegnerischen Karten – siehe [ExpertAiEngine].
+     */
+    internal val expert = ExpertAiEngine(player, seed, expertLimits)
 
     /**
      * Loop-Schutz (Bug „schwer“: 10↔Bube-Oszillation auf einer Freistelle):
@@ -295,6 +313,14 @@ class AiPlayer(
         }
         visitedTurnStates.add(boardKey(game))
 
+        // EXPERTE: Expectimax-Suche unter unvollständiger Information; wird nach
+        // jeder Zustandsänderung (auch mitten im Zug) neu berechnet. Liefert nur
+        // legale Aktionen und nie einen übersehenen Pflichtzug (Stopp-Filter im
+        // Suchmodell, siehe ExpertAiEngine).
+        if (difficulty == AiDifficulty.EXPERTE) {
+            return expert.chooseAction(game)
+        }
+
         // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
         if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
             // Issue #50: Bricht die Planung vorzeitig ab (Loop-Erkennung oder
@@ -354,6 +380,20 @@ class AiPlayer(
         move?.let { return it }
 
         return fallbackAction(game)
+    }
+
+    /**
+     * "Stopp!"-Ruf der KI: Ist ein Stopp-Anspruch gegen den Gegner offen
+     * ([Game.stoppClaimableFor] != null und != KI-Spieler), löst die KI ihn
+     * sofort ein ([Game.claimStopp]). Übersieht der menschliche Spieler einen
+     * Pflichtzug, ruft die KI damit sofort "Stopp!" – für alle Stufen gleich.
+     *
+     * @return true, wenn die KI gerufen hat
+     */
+    fun claimStoppIfClaimable(game: Game): Boolean {
+        val offender = game.stoppClaimableFor ?: return false
+        if (offender == player || game.isGameOver()) return false
+        return game.claimStopp(player)
     }
 
     /**
@@ -799,6 +839,10 @@ class AiPlayer(
                     OPPONENT_REPLY_TOP_N_MEDIUM, OPPONENT_REPLY_FACTOR_MEDIUM
                 )
             AiDifficulty.EASY -> candidates
+            // EXPERTE erreicht bestMove() nicht (chooseAction delegiert an die
+            // ExpertAiEngine); defensiv wie HARD behandeln.
+            AiDifficulty.EXPERTE ->
+                rankByOpponentReply(game, candidates, OPPONENT_REPLY_TOP_N, OPPONENT_REPLY_FACTOR)
         }
         // Loop-Schutz: Kandidaten, deren Folgezustand im laufenden KI-Zug schon
         // einmal besucht wurde (Rücksprung/Oszillation), werden gemieden –
@@ -822,6 +866,8 @@ class AiPlayer(
                 if (random.nextBoolean()) best
                 else pool[random.nextInt(pool.size)].first
             AiDifficulty.EASY -> pool[random.nextInt(pool.size)].first
+            // EXPERTE: unzugänglich (siehe oben); defensiv bester Zug.
+            AiDifficulty.EXPERTE -> best
         }
         if (BuildConfig.DEBUG) {
             GameLog.add("KI bestMove: fertig, ${candidates.size} Kandidaten, " +

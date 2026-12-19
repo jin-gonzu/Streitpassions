@@ -389,6 +389,7 @@ class MainActivity : Activity() {
             messageRes = R.string.exit_confirm_message,
             confirmRes = R.string.exit_confirm_quit,
             onConfirm = {
+                abandonCurrentGame()
                 // Laufende Partie nicht weiter sichern (Meldung im Dialog)
                 gameStarted = false
                 showStartMenu()
@@ -402,8 +403,25 @@ class MainActivity : Activity() {
             titleRes = R.string.new_game_confirm_title,
             messageRes = R.string.new_game_confirm_message,
             confirmRes = R.string.new_game_confirm_start,
-            onConfirm = { startNewGameFromMenu() }
+            onConfirm = {
+                abandonCurrentGame()
+                startNewGameFromMenu()
+            }
         )
+    }
+
+    /**
+     * Freiwilliges Beenden der laufenden Partie: Im EXPERTE-Einzelspieler-Modus
+     * gilt das als Aufgabe des menschlichen Spielers – Sieg für die EXPERTE-KI
+     * ([Game.resign]), das Ergebnis wird gespeichert. In allen anderen Modi
+     * bleibt das bisherige Verhalten (Partie wird nicht gewertet).
+     */
+    private fun abandonCurrentGame() {
+        val g = gameView.game
+        if (g.vsAi && !g.isGameOver() && gameView.aiDifficulty == AiDifficulty.EXPERTE) {
+            g.resign(gameView.localPlayer ?: 0)
+            recordResult(g.winner)
+        }
     }
 
     private fun showConfirmDialog(

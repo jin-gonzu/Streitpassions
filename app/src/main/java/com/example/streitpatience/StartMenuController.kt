@@ -106,7 +106,8 @@ internal class StartMenuController(
         difficultyButtons = mapOf(
             AiDifficulty.EASY to startMenu.findViewById(R.id.menu_ai_difficulty_easy),
             AiDifficulty.MEDIUM to startMenu.findViewById(R.id.menu_ai_difficulty_medium),
-            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard)
+            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard),
+            AiDifficulty.EXPERTE to startMenu.findViewById(R.id.menu_ai_difficulty_experte)
         )
         difficultyButtons.forEach { (difficulty, button) ->
             button.setOnClickListener { selectDifficulty(difficulty) }

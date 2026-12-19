@@ -281,6 +281,18 @@
             android:text="@string/ai_difficulty_hard"
             android:textSize="12.5sp"
             android:textColor="@color/menu_white_85" />
+
+        <TextView
+            android:id="@+id/menu_ai_difficulty_experte"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:background="@drawable/bg_menu_pill"
+            android:text="@string/ai_difficulty_experte"
+            android:textSize="12.5sp"
+            android:textColor="@color/menu_white_85" />
     </LinearLayout>
 
     <Button
