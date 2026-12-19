@@ -288,12 +288,17 @@ class MainActivity : Activity() {
     }
 
     /** Verteilt die KI-Schwierigkeit (Issue #17) an alle vier Layout-Views
-     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView). */
+     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView).
+     *  EXPERTE ist noch nicht release-reif: Im Release fällt die Auswahl
+     *  deterministisch auf HARD zurück (auch bei persistierten oder
+     *  wiederhergestellten EXPERTE-Werten). */
     private fun applyAiDifficulty(difficulty: AiDifficulty) {
-        gameView.aiDifficulty = difficulty
-        zonesGameView.aiDifficulty = difficulty
-        extraGameView.aiDifficulty = difficulty
-        extraVerticalGameView.aiDifficulty = difficulty
+        val effective = if (!BuildConfig.DEBUG && difficulty == AiDifficulty.EXPERTE)
+            AiDifficulty.HARD else difficulty
+        gameView.aiDifficulty = effective
+        zonesGameView.aiDifficulty = effective
+        extraGameView.aiDifficulty = effective
+        extraVerticalGameView.aiDifficulty = effective
     }
 
     /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */

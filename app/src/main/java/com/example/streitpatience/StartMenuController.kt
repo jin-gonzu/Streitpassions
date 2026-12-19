@@ -112,6 +112,13 @@ internal class StartMenuController(
         difficultyButtons.forEach { (difficulty, button) ->
             button.setOnClickListener { selectDifficulty(difficulty) }
         }
+        // EXPERTE ist noch nicht release-reif: Auswahl nur im Debug erlauben.
+        // Im Release wird die Pille ausgeblendet und eine gespeicherte
+        // EXPERTE-Wahl fällt auf HARD zurück (Restore-Pfad siehe MainActivity).
+        if (!BuildConfig.DEBUG) {
+            if (selectedDifficulty == AiDifficulty.EXPERTE) selectedDifficulty = AiDifficulty.HARD
+            difficultyButtons.getValue(AiDifficulty.EXPERTE).visibility = View.GONE
+        }
         updateDifficultyButtons()
 
         // Gespeicherte Namen vorbelegen (vor dem Anbringen der Listener, wie bisher).
