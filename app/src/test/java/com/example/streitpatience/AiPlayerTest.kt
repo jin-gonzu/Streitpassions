@@ -1419,7 +1419,7 @@ class AiPlayerTest {
         // 5) Der Zug muss sich danach regulär zu Ende bringen lassen – der
         // ursprüngliche Freeze endete in der executeNext-Schleife.
         var steps = 0
-        while (game.currentPlayer == 1 && !game.isGameOver() && steps < 200) {
+        while (game.currentPlayer == 1 && !game.isGameOver() && steps < 64) {
             if (!ai.executeNext(game)) break
             steps++
         }

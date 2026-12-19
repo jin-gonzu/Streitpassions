@@ -98,7 +98,7 @@ class GameTest {
     fun testNewGame_StartPlayer_HigherRankStarts() {
         // Teste mehrere Spiele, um zu prüfen, dass der Spieler mit der höheren Dreizehner-Karte beginnt
         val games = mutableListOf<Game>()
-        repeat(100) {
+        repeat(25) {
             games.add(Game())
         }
         

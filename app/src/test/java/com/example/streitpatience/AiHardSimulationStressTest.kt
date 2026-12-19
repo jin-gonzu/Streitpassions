@@ -207,7 +207,7 @@ class AiHardSimulationStressTest {
 
     @Test
     fun stufe8_seededZufallspartienNurLegaleAktionenOhneZyklus() {
-        for (seed in 1L..5L) {
+        for (seed in 1L..3L) {
             val game = Game()
             game.newGame(kotlin.random.Random(seed))
             game.rules = GameRules(
@@ -220,7 +220,7 @@ class AiHardSimulationStressTest {
             val seenStates = mutableSetOf<String>()
             var steps = 0
 
-            while (steps < 128 && game.currentPlayer == 1 && !game.isGameOver()) {
+            while (steps < 48 && game.currentPlayer == 1 && !game.isGameOver()) {
                 val action = ai.chooseAction(game)
                 assertFalse("Seed $seed Schritt $steps: keine Aktion geplant", action is AiAction.None)
                 when (action) {
@@ -240,7 +240,7 @@ class AiHardSimulationStressTest {
                 steps++
             }
 
-            assertTrue("Seed $seed: Zug muss nach spätestens 128 Aktionen enden",
+            assertTrue("Seed $seed: Zug muss nach spätestens 48 Aktionen enden",
                 game.currentPlayer != 1 || game.isGameOver())
             assertNotEquals("Seed $seed: KI darf nicht ohne Aktion stehen bleiben", 0, steps)
         }

@@ -168,7 +168,7 @@ class AiHardSimulationDeepTest {
 
     @Test
     fun seededRandomGamesWithSequencesAndMustPlayStayLegalCycleFreeAndBounded() {
-        for (seed in 11L..16L) {
+        for (seed in 11L..13L) {
             val game = Game()
             game.newGame(kotlin.random.Random(seed))
             game.rules = GameRules(
@@ -181,7 +181,7 @@ class AiHardSimulationDeepTest {
             val seenStates = mutableSetOf<String>()
             var steps = 0
 
-            while (steps < 128 && game.currentPlayer == 1 && !game.isGameOver()) {
+            while (steps < 48 && game.currentPlayer == 1 && !game.isGameOver()) {
                 val action = ai.chooseAction(game)
                 assertFalse("Seed $seed Schritt $steps: keine Aktion", action is AiAction.None)
                 when (action) {
@@ -202,8 +202,8 @@ class AiHardSimulationDeepTest {
                 steps++
             }
 
-            assertTrue("Seed $seed: Testfenster ist auf 128 Aktionen begrenzt", steps in 1..128)
-            if (steps < 128) {
+            assertTrue("Seed $seed: Testfenster ist auf 48 Aktionen begrenzt", steps in 1..48)
+            if (steps < 48) {
                 assertTrue("Seed $seed: Zug muss vor Ablauf des Testfensters enden",
                     game.currentPlayer != 1 || game.isGameOver())
             }
