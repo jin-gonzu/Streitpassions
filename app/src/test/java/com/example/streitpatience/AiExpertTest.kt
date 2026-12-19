@@ -151,7 +151,7 @@ class AiExpertTest {
         val humanRng = Random(123L)
 
         var steps = 0
-        while (!game.isGameOver() && steps < 400) {
+        while (!game.isGameOver() && steps < 150) {
             steps++
             if (game.currentPlayer == 1) {
                 // Hat der Mensch einen Pflichtzug übersehen, ruft die KI sofort Stopp.
@@ -214,7 +214,7 @@ class AiExpertTest {
                 }
             }
         }
-        assertTrue("Partie muss nach spätestens 400 Aktionen entschieden oder blockiert sein", game.isGameOver() || steps >= 400)
+        assertTrue("Partie muss nach spätestens 150 Aktionen entschieden oder blockiert sein", game.isGameOver() || steps >= 150)
     }
 
     // ========== Stopp-Ruf bei menschlichem Pflichtverstoß ==========

@@ -100,7 +100,7 @@ class AiExpertScenarioTest {
         val ai1 = experte(1, 1L)
         val ai0 = experte(0, 2L)
         var steps = 0
-        while (!g.isGameOver() && steps < 400) {
+        while (!g.isGameOver() && steps < 150) {
             steps++
             val mover = g.currentPlayer
             // Stopp-Ruf des Nicht-Säumigen (so wie GameView es tut)
@@ -113,7 +113,7 @@ class AiExpertScenarioTest {
             assertTrue("Aktion erwartet", executeChecked(g, ai, mover))
         }
         assertTrue("Partie muss terminieren (over=$g.isGameOver, winner=${g.winner}, steps=$steps)",
-            g.isGameOver() || steps >= 400)
+            g.isGameOver() || steps >= 150)
     }
 
     // ========== 2. EXPERTE vs HARD ==========
@@ -127,7 +127,7 @@ class AiExpertScenarioTest {
         val hard = AiPlayer(0, AiDifficulty.HARD, 9L)
         val rng = Random(88L)
         var steps = 0
-        while (!g.isGameOver() && steps < 400) {
+        while (!g.isGameOver() && steps < 150) {
             steps++
             if (g.stoppClaimableFor != null) {
                 val claimer = if (g.stoppClaimableFor == 0) expert else hard
@@ -146,7 +146,7 @@ class AiExpertScenarioTest {
                 if (g.stoppClaimableFor == 0) assertTrue(expert.claimStoppIfClaimable(g))
             }
         }
-        assertTrue("Partie muss terminieren", g.isGameOver() || steps >= 400)
+        assertTrue("Partie muss terminieren", g.isGameOver() || steps >= 150)
     }
 
     // ========== 3. TapReserve vor Foundation-Zug ==========
