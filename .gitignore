@@ -67,3 +67,7 @@ ehthumbs_vista.db
 /TestNewFeatures.kt
 /TestNewFeatures.jar
 keystore.base64.txt
+
+# Lokaler Emulator-Export (nicht versionieren)
+/adb-export.sh
+/.adb-export/

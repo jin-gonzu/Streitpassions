@@ -3,6 +3,7 @@ package com.example.streitpatience
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -59,6 +60,43 @@ class AiPlayerTest {
         assertEquals(AiAction.TapReserve, action)
         assertTrue(ai.executeNext(game))
         assertTrue(game.reserves[1].top?.faceUp == true)
+    }
+
+    @Test
+    fun testChooseAction_StoppActivePlaysFoundationBeforeReserveReveal() {
+        for (difficulty in AiDifficulty.values()) {
+            val game = Game()
+            game.rules = GameRules(
+                stoppRuleEnabled = true,
+                handCardRule = HandCardRuleOption.FREE,
+                sequenceMovesEnabled = true,
+                autoRevealReserveTop = false
+            )
+            game.allPiles.forEach { it.cards.clear() }
+            game.clearMoveHistory()
+            game.resetGameState()
+            game.currentPlayer = 1
+            game.foundations[0].cards.add(card(Suit.PIK, 12, 0))
+            game.hands[1].cards.add(card(Suit.PIK, 13))
+            game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+            assertTrue(game.hasFoundationMove(1))
+            assertTrue(game.canMove(game.hands[1], game.foundations[0]))
+
+            val ai = AiPlayer(1, difficulty)
+            val action = ai.chooseAction(game)
+
+            assertTrue("$difficulty muss den offenen Foundation-Pflichtzug spielen, war $action",
+                action is AiAction.Play)
+            action as AiAction.Play
+            assertSame(game.hands[1], action.from)
+            assertSame(game.foundations[0], action.to)
+            assertTrue(ai.executeNext(game))
+            assertEquals(13, game.foundations[0].top?.rank)
+            assertNull("Der Pflichtzug darf keinen Stopp-Anspruch erzeugen",
+                game.stoppClaimableFor)
+            assertFalse("Der 13er-Stapel darf bei offenem Pflichtzug nicht umgedreht werden",
+                game.reserves[1].top!!.faceUp)
+        }
     }
 
     @Test
@@ -1033,6 +1071,49 @@ class AiPlayerTest {
         AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
         assertFalse("MEDIUM darf nicht graben (rein greedy, keine Kette)",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+    }
+
+    @Test
+    fun testTakeTurn_HardPlaysReserveKingToCreateFollowUpFreeSpot() {
+        game.rules = GameRules(
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = false,
+            autoRevealReserveTop = false
+        )
+        // Genau eine Freistelle; Dame Herz auf einem anderen Tableau-Stapel.
+        game.tableau[1].cards.add(card(Suit.HERZ, 12, 0))
+        for (i in 2 until game.tableau.size) {
+            game.tableau[i].cards.add(card(Suit.PIK, 2, 0, false))
+        }
+        keepAlive()
+        // 13er-Stapel von unten nach oben: verdeckt, gegnerische Dame Pik,
+        // gegnerischer König Pik auf genau diesem passenden Vorgänger.
+        game.reserves[1].cards.add(card(Suit.KREUZ, 2, 1, false))
+        game.reserves[1].cards.add(card(Suit.PIK, 12, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 13, 0))
+
+        val first = ai.chooseAction(game)
+        assertTrue("Erwartet König Pik von der Reserve auf die Freistelle, war $first",
+            first is AiAction.Play)
+        first as AiAction.Play
+        assertSame(game.reserves[1], first.from)
+        assertSame(game.tableau[0], first.to)
+        assertTrue(ai.executeNext(game))
+
+        val second = ai.chooseAction(game)
+        assertTrue("Erwartet Dame Herz auf König Pik, war $second", second is AiAction.Play)
+        second as AiAction.Play
+        assertSame(game.tableau[1], second.from)
+        assertSame(game.tableau[0], second.to)
+        assertTrue(ai.executeNext(game))
+
+        val third = ai.chooseAction(game)
+        assertTrue("Erwartet Dame Pik auf die neue Freistelle, war $third", third is AiAction.Play)
+        third as AiAction.Play
+        assertSame(game.reserves[1], third.from)
+        assertSame(game.tableau[1], third.to)
+        assertTrue(ai.executeNext(game))
+        assertEquals("Der KI-Zug muss nach der Sequenz weiterlaufen", 1, game.currentPlayer)
     }
 
     // ========== Loop-Bug (schwer): 10↔Bube-Oszillation auf der Freistelle ==========

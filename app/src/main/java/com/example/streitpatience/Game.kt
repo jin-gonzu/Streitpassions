@@ -123,6 +123,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      */
     var aiVsAi: Boolean = false
 
+    /** Seed der Karteauscheidung dieser Partie; für reproduzierbare Unit-Tests. */
+    var gameSeed: Long? = null
+        private set
+
     /** Konfigurierbare Hausregeln (werden aus den Einstellungen geladen). */
     var rules: GameRules = GameRules()
 
@@ -163,12 +167,30 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
 
     /**
      * Mischt und teilt ein neues Spiel aus. [rng] erlaubt deterministische
-     * Tests (fester Seed); Standard ist der globale Zufall (bisheriges Verhalten).
+     * Tests; der Standard erzeugt einen partspezifischen Seed.
      */
     fun newGame(rng: Random = Random.Default) {
+        if (rng === Random.Default) {
+            newGame(Random.Default.nextLong())
+        } else {
+            gameSeed = null
+            newGameInternal(rng, null)
+        }
+    }
+
+    /** Startet eine Partie mit einem dauerhaft gespeicherten Seed. */
+    fun newGame(seed: Long) {
+        gameSeed = seed
+        newGameInternal(Random(seed), seed)
+    }
+
+    private fun newGameInternal(rng: Random, seed: Long?) {
         allPiles.forEach { it.cards.clear() }
         moveHistory.clear()
-        if (BuildConfig.DEBUG) GameLog.clear()
+        if (BuildConfig.DEBUG) {
+            GameLog.clear()
+            seed?.let { GameLog.add("Spiel-Seed: $it") }
+        }
         resetGameState()
         startedAtMs = System.currentTimeMillis()
         stoppClaimableFor = null
@@ -1046,6 +1068,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         root.put("stoppHint", stoppHint)
         root.put("startedAtMs", startedAtMs)
         root.put("endedAtMs", endedAtMs)
+        gameSeed?.let { root.put("gameSeed", it) }
         // Hausregeln mitführen (Issue #24): Im Multiplayer übernimmt die Gegenseite
         // per deserialize() das Regelwerk des Senders – ohne dieses Feld würden beide
         // Geräte nach ihren eigenen Einstellungen validieren (Desync).
@@ -1084,6 +1107,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         stoppHint = root.optBoolean("stoppHint", false)
         startedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
         endedAtMs = root.optLong("endedAtMs", 0L)
+        gameSeed = if (root.has("gameSeed") && !root.isNull("gameSeed")) root.getLong("gameSeed") else null
         // Hausregeln des Senders übernehmen (Issue #24). Fehlt das rules-Objekt
         // (Serialisierungen älterer App-Versionen), greift der Standard
         // (Default-GameRules), statt die lokalen Einstellungen zu behalten.
@@ -1148,6 +1172,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         dest.writeInt(if (vsAi) 1 else 0)
         dest.writeLong(startedAtMs)
         dest.writeLong(endedAtMs)
+        dest.writeInt(if (gameSeed == null) 0 else 1)
+        gameSeed?.let { dest.writeLong(it) }
         // Hausregeln (Issue #24): Boolesche Regeln als int-Flags, Handkarten-Option
         // als Enum-Ordinal (wie Card.suit). Parcel ist Instance-State innerhalb
         // derselben App-Version (z. B. Rotation/Prozess-Tod in einer
@@ -1181,6 +1207,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         vsAi = src.readInt() == 1
         startedAtMs = src.readLong()
         endedAtMs = src.readLong()
+        gameSeed = if (src.readInt() == 1) src.readLong() else null
         // Hausregeln: gleiche Reihenfolge wie writeToParcel (Issue #24)
         rules = GameRules(
             stoppRuleEnabled = src.readInt() == 1,
@@ -1227,6 +1254,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         rules = other.rules
         startedAtMs = other.startedAtMs
         endedAtMs = other.endedAtMs
+        gameSeed = other.gameSeed
         allPiles.forEachIndexed { i, pile ->
             pile.cards.clear()
             pile.cards.addAll(other.allPiles[i].cards)

@@ -6,8 +6,8 @@ package com.example.streitpatience
  */
 enum class AiSpeed(val value: String, val delayMs: Long) {
     FAST("fast", 200L),
-    NORMAL("normal", 2000L),
-    SLOW("slow", 5000L);
+    NORMAL("normal", 1000L),
+    SLOW("slow", 2000L);
 
     companion object {
         /** Parst den gespeicherten Wert; unbekannte/fehlende Werte ergeben NORMAL. */

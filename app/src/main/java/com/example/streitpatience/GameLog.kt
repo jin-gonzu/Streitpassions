@@ -17,6 +17,9 @@ object GameLog {
     private const val TAG = "GameLog"
     private const val MAX_ENTRIES = 2000
 
+    /** Markiert den Beginn einer Partie im Logcat für den aktuellen Spiel-Export. */
+    const val GAME_START_MARKER = "=== NEUES SPIEL ==="
+
     private val entries = ArrayDeque<String>()
     private val timestampFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
@@ -34,7 +37,8 @@ object GameLog {
      * Stummschaltung für KI-Simulationen (planTurn, rankByOpponentReply):
      * Aufrufe von [add] während [muted] == true werden verworfen, damit
      * simulierte Züge (sim.move auf einer Kopie) nicht das Log verpesten.
-     * Aufrufer: `try { GameLog.muted = true ... } finally { GameLog.muted = false }`.
+     * Verschachtelte Aufrufer müssen den vorherigen Wert speichern und in `finally`
+     * wiederherstellen, damit ein innerer Simulation-Scope den äußeren nicht aufhebt.
      */
     @Volatile
     var muted: Boolean = false
@@ -43,7 +47,10 @@ object GameLog {
     fun dump(): String = entries.joinToString("\n")
 
     @Synchronized
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        if (BuildConfig.DEBUG) Log.d(TAG, GAME_START_MARKER)
+    }
 
     /** Kurze Beschreibung einer Karte für Log-Ausgaben. */
     fun card(c: Card?): String =

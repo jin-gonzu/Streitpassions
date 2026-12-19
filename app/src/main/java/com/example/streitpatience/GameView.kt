@@ -164,7 +164,7 @@ class GameView(context: Context) : BaseGameView(context) {
             if (BuildConfig.DEBUG) GameLog.add("aiStep: kein KI-Zug mehr, return")
             return
         }
-        if (BuildConfig.DEBUG) GameLog.add("--- KI-Zug beginnt (Schritt $aiSteps) ---")
+        if (BuildConfig.DEBUG) GameLog.add("--- KI-Zug beginnt (Schritt ${aiSteps + 1}) ---")
         // Debug-Modus KI vs KI: AiPlayer passend zum Spieler am Zug wählen.
         val currentAi = if (game.aiVsAi && game.currentPlayer == 0) ai0 else ai
         if (aiSteps < maxAiStepsPerTurn) {

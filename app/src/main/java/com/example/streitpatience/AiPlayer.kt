@@ -95,9 +95,9 @@ sealed interface AiAction {
 
     /**
      * Eigene 13er-Stapel-Top-Karte manuell aufdecken (Game.tapReserve).
-     * Freie Aktion ohne Zugwechsel – die KI führt sie immer aus, wenn die
-     * Top-Karte ihres Dreizehner-Stapels verdeckt ist, damit die Karte
-     * spielbar wird (reine Information, kein Risiko).
+     * Freie Aktion ohne Zugwechsel – die KI führt sie aus, wenn die
+     * Top-Karte ihres Dreizehner-Stapels verdeckt ist und kein offener
+     * Foundation-Pflichtzug das Umdrehen bei aktivem Stopp verbietet.
      */
     data object TapReserve : AiAction
     data object None : AiAction
@@ -313,7 +313,7 @@ class AiPlayer(
                     if (BuildConfig.DEBUG) {
                         val a = turnPlan[planPos]
                         GameLog.add("KI chooseAction: Plan-Aktion ${planPos + 1}/${turnPlan.size} = " +
-                            (a as? AiAction.CardMove)?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)}" } ?: a.toString())
+                            describeAction(game, a))
                     }
                     return turnPlan[planPos]
                 }
@@ -329,7 +329,7 @@ class AiPlayer(
                 if (BuildConfig.DEBUG) {
                     val a = turnPlan[planPos]
                     GameLog.add("KI chooseAction: return frischer Plan[$planPos] of ${turnPlan.size}: " +
-                        (a as? AiAction.CardMove)?.let { "${GameLog.pile(it.from)} -> ${GameLog.pile(it.to)}" } ?: a.toString())
+                        describeAction(game, a))
                 }
                 return turnPlan[planPos]
             }
@@ -337,7 +337,7 @@ class AiPlayer(
 
         // Erst nach der HARD-Planung bzw. bei den nicht planenden Stufen
         // darf eine freie Aufdeckaktion auf dem echten Spiel ausgeführt werden.
-        revealReserveIfFaceDown(game)?.let { return it }
+        faceDownReserveAction(game)?.let { return it }
 
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
         val move = bestMove(game)
@@ -371,13 +371,34 @@ class AiPlayer(
     }
 
     /**
-     * Prüft, ob die oberste Karte des eigenen 13er-Stapels verdeckt liegt,
-     * und gibt dann [AiAction.TapReserve] zurück – sonst null. Die KI deckt
-     * die Karte immer auf: reine Informationsaktion ohne Zugwechsel.
+     * Liefert bei aktivierter Stopp-Regel einen offenen Foundation-Pflichtzug.
+     * Tableau-Pflichtzüge (P1) haben Vorrang vor Pflichtzügen von eigenen
+     * Stapeln (P2). Ohne offenen Pflichtzug wird null zurückgegeben.
      */
-    private fun revealReserveIfFaceDown(game: Game): AiAction? {
+    private fun mandatoryFoundationMove(game: Game): AiAction.Play? {
+        if (!game.rules.stoppRuleEnabled || !game.hasFoundationMove(player)) return null
+        val foundationMoves = game.prioritizedMoves()
+            .filter { it.second.type == PileType.FOUNDATION }
+        val move = if (game.hasFoundationMoveFrom(player, PileType.TABLEAU)) {
+            foundationMoves.firstOrNull { it.first.type == PileType.TABLEAU }
+        } else {
+            foundationMoves.firstOrNull()
+        } ?: return null
+        return AiAction.Play(move.first, move.second)
+    }
+
+    /**
+     * Aktion für eine verdeckte 13er-Spitze: Bei aktivem Stopp und offenem
+     * Foundation-Pflichtzug wird dieser statt des verbotenen TapReserve
+     * geliefert. Ohne Pflichtzug ist TapReserve die freie Informationsaktion.
+     */
+    private fun faceDownReserveAction(game: Game): AiAction? {
         val top = game.reserves[player].top ?: return null
-        return if (!top.faceUp) AiAction.TapReserve else null
+        if (top.faceUp) return null
+        if (game.rules.stoppRuleEnabled && game.hasFoundationMove(player)) {
+            return mandatoryFoundationMove(game)
+        }
+        return AiAction.TapReserve
     }
 
     /**
@@ -387,7 +408,7 @@ class AiPlayer(
      * Zug abgeben (TapHand/Passen).
      */
     private fun fallbackAction(game: Game): AiAction {
-        revealReserveIfFaceDown(game)?.let { return it }
+        faceDownReserveAction(game)?.let { return it }
         val hand = game.hands[player]
         val top = hand.top
         if (top != null && !top.faceUp) {
@@ -445,6 +466,7 @@ class AiPlayer(
         // bestMove() die Simulations-Zustände statt der echten Zugzustände.
         loopGuardStates = planVisitedStates
         // Simulations-Züge (sim.move auf der Kopie) nicht ins GameLog schreiben.
+        val previousMuted = GameLog.muted
         GameLog.muted = true
         // Debug: geplante Sim-Züge sammeln (muted unterdrückt add()) und nach der Planung ausgeben.
         val debugPlan = if (BuildConfig.DEBUG) mutableListOf<String>() else null
@@ -502,7 +524,7 @@ class AiPlayer(
                     continue
                 }
                 val simAction: AiAction =
-                    revealReserveIfFaceDown(sim) ?: bestPlanningMove(sim) ?: fallbackAction(sim)
+                    faceDownReserveAction(sim) ?: bestPlanningMove(sim) ?: fallbackAction(sim)
                 if (simAction is AiAction.None) break
                 if (debugPlan != null && simAction is AiAction.CardMove)
                     debugPlan.add("Plan ${n + 1}: ${describeCardMove(sim, simAction)}")
@@ -527,7 +549,7 @@ class AiPlayer(
             // Planung beendet (auch im Fehlerfall): Der Kandidatenfilter läuft
             // wieder über die echt erreichten Zustände des laufenden Zugs.
             loopGuardStates = visitedTurnStates
-            GameLog.muted = false
+            GameLog.muted = previousMuted
         }
         // Erst jetzt sim -> game mappen: toRealAction liest nur Stapel-Indizes
         // (sim.allPiles ist seit deserialize stabil); sim wird ab hier nicht
@@ -564,6 +586,36 @@ class AiPlayer(
                 "canMoveSequence(sim)=${game.canMoveSequence(move.from, move.startIndex, move.to)}"
     }
 
+    /** Beschreibt eine Aktion mit den aktuellen Karten für das Ausführungs-Log. */
+    private fun describeAction(game: Game, action: AiAction): String = when (action) {
+        is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)} " +
+            "Karte=${GameLog.card(action.from.top)})"
+        is AiAction.PlaySequence -> "PlaySequence(${GameLog.pile(action.from)} ab Index ${action.startIndex} -> " +
+            "${GameLog.pile(action.to)})"
+        AiAction.TapHand -> "TapHand(Hand=${GameLog.pile(game.hands[player])} " +
+            "Top=${GameLog.card(game.hands[player].top)})"
+        AiAction.TapReserve -> "TapReserve(Reserve=${GameLog.pile(game.reserves[player])} " +
+            "Top=${GameLog.card(game.reserves[player].top)})"
+        AiAction.None -> "None"
+    }
+
+    /** Loggt Erfolg und resultierende Stapel einer tatsächlich ausgeführten KI-Aktion. */
+    private fun logExecutionResult(game: Game, action: AiAction, success: Boolean, movedCard: Card?) {
+        if (!BuildConfig.DEBUG) return
+        val cardInfo = movedCard?.let { " Karte=${GameLog.card(it)}" } ?: ""
+        val details = when (action) {
+            is AiAction.Play ->
+                "fromTop=${GameLog.card(action.from.top)} toTop=${GameLog.card(action.to.top)}"
+            is AiAction.PlaySequence ->
+                "fromTop=${GameLog.card(action.from.top)} toTop=${GameLog.card(action.to.top)}"
+            AiAction.TapHand -> "Hand=${GameLog.pile(game.hands[player])} Waste=${GameLog.pile(game.wastes[player])}"
+            AiAction.TapReserve -> "Reserve=${GameLog.pile(game.reserves[player])} " +
+                "Top=${GameLog.card(game.reserves[player].top)} faceUp=${game.reserves[player].top?.faceUp}"
+            AiAction.None -> "keine Aktion"
+        }
+        GameLog.add("KI executeNext: Ergebnis=$success$cardInfo $details currentPlayer=${game.currentPlayer}")
+    }
+
     /**
      * Führt genau eine Aktion der KI aus.
      * @return false, wenn keine Aktion möglich war
@@ -571,12 +623,17 @@ class AiPlayer(
     fun executeNext(game: Game): Boolean {
         if (BuildConfig.DEBUG) GameLog.add("KI executeNext: chooseAction aufrufen (currentPlayer=${game.currentPlayer})")
         val action = chooseAction(game)
-        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${when (action) { is AiAction.Play -> "Play(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)})"; is AiAction.PlaySequence -> "PlaySequence(${GameLog.pile(action.from)} ab Index ${action.startIndex} -> ${GameLog.pile(action.to)})"; AiAction.TapHand -> "TapHand"; AiAction.TapReserve -> "TapReserve"; AiAction.None -> "None" }}")
+        if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${describeAction(game, action)}")
+        val movedCard = if (BuildConfig.DEBUG) when (action) {
+            is AiAction.Play -> action.from.top
+            is AiAction.PlaySequence -> action.from.cards.getOrNull(action.startIndex)
+            else -> null
+        } else null
         return when (action) {
             is AiAction.Play -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
                 val ok = game.move(action.from, action.to)
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move Ergebnis=$ok")
+                logExecutionResult(game, action, ok, movedCard)
                 if (ok) {
                     onPlannedActionDone(action)
                     visitedTurnStates.add(boardKey(game))
@@ -592,7 +649,7 @@ class AiPlayer(
             is AiAction.PlaySequence -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.moveSequence starten")
                 val ok = game.moveSequence(action.from, action.startIndex, action.to)
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: moveSequence Ergebnis=$ok")
+                logExecutionResult(game, action, ok, movedCard)
                 if (ok) {
                     onPlannedActionDone(action)
                     visitedTurnStates.add(boardKey(game))
@@ -612,13 +669,13 @@ class AiPlayer(
                 game.tapHand(game.hands[player])
                 onPlannedActionDone(action)
                 visitedTurnStates.add(boardKey(game))
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand fertig")
+                logExecutionResult(game, action, true, movedCard)
                 true
             }
             is AiAction.TapReserve -> {
                 if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapReserve starten")
                 val ok = game.tapReserve(game.reserves[player])
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapReserve Ergebnis=$ok")
+                logExecutionResult(game, action, ok, movedCard)
                 if (ok) {
                     onPlannedActionDone(action)
                     visitedTurnStates.add(boardKey(game))
@@ -963,6 +1020,7 @@ class AiPlayer(
         val snapshot = game.serialize()
         val adjusted = HashMap<AiAction.CardMove, Int>()
         // Simulations-Züge nicht ins GameLog schreiben (verpesten sonst das Log).
+        val previousMuted = GameLog.muted
         GameLog.muted = true
         try {
             for ((move, baseScore) in top) {
@@ -970,7 +1028,7 @@ class AiPlayer(
                 adjusted[move] = baseScore - opponentReplyPenalty(game, snapshot, move, factor)
             }
         } finally {
-            GameLog.muted = false
+            GameLog.muted = previousMuted
         }
         if (adjusted.isEmpty()) return candidates
         return candidates.map { (move, baseScore) ->
@@ -1068,10 +1126,10 @@ class AiPlayer(
      * gibt keinen Kettenwert, sonst füttert MEDIUM Shuffle-Oszillationen.
      *
      * Auf-0-abgewertete Züge aus #30/#32/#34 können durch den Kettenwert
-     * nicht wiederbelebt werden: Er greift ausschließlich bei der sonst
-     * unbewerteten Tableau-Umsortierung; die Abwertungen betreffen andere
-     * Zugklassen (eigene Karte auf gegnerischen Dreizehner, Gegner-Karte
-     * auf leeres Tableau, Freistelle ohne Folgekarte).
+     * nicht wiederbelebt werden, mit einer HARD-Ausnahme für Reserve →
+     * Freistelle mit nachweisbarer Freistellen-Folge (#30). Die übrigen
+     * Abwertungen bleiben unverändert (eigene Karte auf gegnerischen
+     * Dreizehner, Freistelle ohne Folgekarte).
      *
      * @return Effektiver Score des Zugs oder 0 (kein Kettenwert)
      */
@@ -1080,6 +1138,9 @@ class AiPlayer(
         // greedy: kein Kettenwert, damit MEDIUM eine freigelegte Karte nicht als
         // "hat ja ein Ziel" belohnt und dadurch Shuffle-Oszillationen füttert.
         if (difficulty != AiDifficulty.HARD) return 0
+        if (from.type == PileType.RESERVE && to.type == PileType.TABLEAU && to.top == null) {
+            return reserveSetupChainScore(game, from, to)
+        }
         if (from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return 0
         if (from.cards.size <= 1 || !game.canMove(from, to)) return 0
         // Vorrang: Freistellen-Kette – lohnt es sich, den Stapel ganz zu leeren?
@@ -1099,11 +1160,12 @@ class AiPlayer(
         if (fromIndex < 0 || toIndex < 0) return 0
         val sim = Game.emptyState()
         sim.deserialize(game.serialize())
+        val previousMuted = GameLog.muted
         GameLog.muted = true
         val moved = try {
             sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
         } finally {
-            GameLog.muted = false
+            GameLog.muted = previousMuted
         }
         if (!moved) return 0
         val followUp = bestReplyScore(sim, player)
@@ -1116,6 +1178,52 @@ class AiPlayer(
                 "freilegt Folgezug Score=$followUp (Kettenwert $score)")
         }
         return score
+    }
+
+    /**
+     * HARD-Look-ahead für Reserve → leere Freistelle. Die Issue-#30-Abwertung
+     * verhindert sonst genau den Vorbereitungszug, der eine produktive
+     * Freistellen-Folge ermöglicht. Belohnt wird nur die vollständige Folge:
+     * Eine einzelne Tableau-Karte muss auf die bewegte Reserve-Karte passen
+     * (dadurch entsteht eine neue Freistelle), und danach muss noch ein
+     * bewerteter Zug möglich sein. Ohne diese Fortsetzung bleibt der Zug 0.
+     */
+    private fun reserveSetupChainScore(game: Game, from: Pile, to: Pile): Int {
+        val card = from.top ?: return 0
+        if (card.owner == player || !sitsOnFittingPredecessor(from, card)) return 0
+        if (!game.canMove(from, to)) return 0
+        val fromIndex = game.allPiles.indexOf(from)
+        val toIndex = game.allPiles.indexOf(to)
+        if (fromIndex < 0 || toIndex < 0) return 0
+
+        val previousMuted = GameLog.muted
+        GameLog.muted = true
+        try {
+            val sim = Game.emptyState()
+            sim.deserialize(game.serialize())
+            if (!sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])) return 0
+            if (sim.isGameOver() || sim.currentPlayer != player) return 0
+
+            var bestFollowUp = 0
+            for (followUp in freistellenCandidates(sim)) {
+                val followFromIndex = sim.allPiles.indexOf(followUp.from)
+                val followToIndex = sim.allPiles.indexOf(followUp.to)
+                if (followFromIndex < 0 || followToIndex < 0) continue
+                val followSim = Game.emptyState()
+                followSim.deserialize(sim.serialize())
+                if (!followSim.move(
+                        followSim.allPiles[followFromIndex],
+                        followSim.allPiles[followToIndex]
+                    )
+                ) continue
+                if (followSim.isGameOver() || followSim.currentPlayer != player) continue
+                bestFollowUp = maxOf(bestFollowUp, bestReplyScore(followSim, player))
+            }
+            if (bestFollowUp <= 0) return 0
+            return (DIG_CHAIN_BASE + bestFollowUp * DIG_CHAIN_FACTOR).roundToInt()
+        } finally {
+            GameLog.muted = previousMuted
+        }
     }
 
     /**
