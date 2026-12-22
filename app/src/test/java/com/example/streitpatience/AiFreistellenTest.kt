@@ -206,6 +206,31 @@ class AiFreistellenTest {
     }
 
     /**
+     * Fix-Richtung des Bug-Reports: Auch eine VERDECKTE Hand-Spitze ist eine
+     * Folgekarte – tapHand() deckt sie im selben Zug kostenlos auf, und das
+     * neu entstandene leere Tableau nimmt jede Karte an. Getestet ohne die
+     * HARD-Simulationsplanung (MEDIUM bewertet rein über scoreMove), damit
+     * die Heuristik selbst geprüft ist und nicht der HARD-Rettungspfad aus
+     * 95fad30 den Zug findet: Vor dem Fix wertete scoreMove den
+     * Freistellen-Zug auf 0 ab (baseCanMove lehnt verdeckte Quellen ab).
+     */
+    @Test
+    fun testVerdeckteHandFolgekarte_GiltOhneHARDPlanung() {
+        achtHerzSpalte()
+        siebenKreuzAllein()
+        restSpaltenBlocken()
+        kiHandVerdeckt()
+        gegnerAlive()
+
+        AiPlayer(1, AiDifficulty.MEDIUM, seed = 42).takeTurn(game)
+
+        assertTrue(
+            "Verdeckte Hand-Top ist eine Folgekarte: MEDIUM muss die Kreuz 7 auf die Herz 8 legen",
+            siebenAufHerzAcht()
+        )
+    }
+
+    /**
      * Grenzfall zur Abgrenzung: Liegt UNTER der Kreuz 7 eine Karte ohne
      * sofortiges Ziel (hier Herz 9 ohne schwarze 10), ist der Zug nach
      * der #40-Philosophie („Ausgraben nur mit Auszahlung") 0 Punkte wert
