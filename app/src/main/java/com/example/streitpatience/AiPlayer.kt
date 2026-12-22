@@ -18,7 +18,10 @@ import kotlin.math.roundToInt
  *    fähig auf ein belegtes Tableau-Feld – solche Karten sind als
  *    Ass-Stapel-/Tableau-Material zu wertvoll, um sie im gegnerischen
  *    Dreizehner zu begraben)
- * 5. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte)
+ * 5. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte;
+ *    Issue #53: auf 0 abgewertet, wenn die bewegte Karte der einzige
+ *    Ass-Stapel-/Tableau-Landeplatz der bekannten nächsten Handkarte ist –
+ *    die Handkarte stürbe sonst nach dem Streit auf der eigenen Ablage)
  * 6. Freistelle auf dem Tableau erschaffen durch Umsortierung (80 Punkte;
  *    Issue #34: nur wenn die KI im selben Zug eine eigene Folgekarte
  *    (aufgedeckte Hand-Top oder Reserve-Top) laut baseCanMove auf das
@@ -39,7 +42,7 @@ import kotlin.math.roundToInt
  * eigene Ausspielzüge aufs Tableau) bevorzugt und Blockier-Züge (Streit auf
  * gegnerische Stapel) gedämpft; im Rückstand werden Blockier-Züge bevorzugt;
  * bei ausgeglichener Lage bleibt es bei der Basis-Bewertung (Status quo).
- * Auf 0 abgewertete Züge (Issues #30/#32/#34) bleiben in jedem Modus
+ * Auf 0 abgewertete Züge (Issues #30/#32/#34/#53) bleiben in jedem Modus
  * verboten.
  *
  * Gibt es keinen bewerteten Zug mehr, deckt die KI ihre Handkarte auf
@@ -1368,7 +1371,16 @@ class AiPlayer(
                     (isFoundationReady(game, from) || hasImmediateTableauTarget(game, from)) -> 0
                 else -> 90
             }
-            fromTableau && toOpponent -> 89
+            // Issue #53: Der Streit mit einer Tableau-Karte bleibt nur dann
+            // 89 Punkte wert, wenn er der bekannten nächsten Handkarte des
+            // ziehenden Spielers nicht deren EINZIGEN Ass-Stapel-/Tableau-
+            // Landeplatz wegnimmt. Sonst stirbt die Handkarte nach dem Streit
+            // auf der eigenen Ablage (Zugende mit Tempo-Verlust) und der Zug
+            // wird auf 0 abgewertet – Basis 0 liegt VOR der Phasen-Gewichtung,
+            // die Abschaltung greift damit auch im Rückstand (89+15=104
+            // überholt sonst den Hand→Tableau-Zug mit 70 Punkten).
+            fromTableau && toOpponent ->
+                if (streitBuriesSoleHandCardTarget(game, from, movingPlayer)) 0 else 89
             // Zusätzliche Freistelle auf dem Tableau erschaffen: Ziel ist leer,
             // Quelle hat nur die eine Karte und ist danach ebenfalls leer.
             // Issue #34: Die Freistelle ist nur etwas wert, wenn die KI im
@@ -1409,7 +1421,7 @@ class AiPlayer(
         // (Hand/Dreizehner) aufs Tableau – sie verringern die eigenen
         // Restkarten bzw. räumen Karten endgültig ab. Blockier-Züge = Streit
         // auf gegnerische Stapel – sie bremsen das gegnerische Rennen.
-        // Auf 0 abgewertete Kandidaten (Issues #30/#32/#34) bleiben in
+        // Auf 0 abgewertete Kandidaten (Issues #30/#32/#34/#53) bleiben in
         // jedem Modus verboten und werden nicht durch einen Bonus belebt.
         if (base <= 0) return 0
         val tempoMove = to.type == PileType.FOUNDATION ||
@@ -1508,6 +1520,61 @@ class AiPlayer(
      */
     private fun hasImmediateTableauTarget(game: Game, from: Pile): Boolean =
         game.tableau.any { it.top != null && game.baseCanMove(from, it) }
+
+    /**
+     * Issue #53: True, wenn der Streit-Zug mit der Tableau-Karte auf dem
+     * Quell-Stapel [from] die bekannte nächste Handkarte des ziehenden
+     * Spielers [movingPlayer] ihres einzigen Landeplatzes beraubt: Die
+     * bewegte Karte ist der EINZIGE Ass-Stapel-/Tableau-Zielplatz der
+     * nächsten Handkarte (Tableau-Karte, auf die sie passt, bzw. Ass-Stapel,
+     * auf den sie darf). Nach dem Streit wäre die Handkarte nirgendwo mehr
+     * spielbar und stürbe auf der eigenen Ablage – Zugende mit Tempo-Verlust.
+     *
+     * Die nächste Handkarte wird auf einer Zustandskopie per tapHand
+     * aufgedeckt (analog followUpScoreAfterReveals(), Issue #34) – das echte
+     * Spiel bleibt unverändert. Landeplätze sind alle Ass-Stapel und Tableau-
+     * Felder, die baseCanMove() akzeptiert (belegte Felder mit passender
+     * Karte sowie leere Felder, die jede Karte annehmen).
+     *
+     * Ausnahmen (Streit bleibt erlaubt, Rückgabe false):
+     * - Die Handkarte hat einen ZWEITEN Landeplatz (anderes Tableau-Feld
+     *   oder Ass-Stapel) – der Streit zerstört dann nichts Unersetzliches.
+     * - Der ziehende Spieler hat keine Handkarten mehr.
+     * - Die Handkarte liegt bereits offen: Bei MUST_PLAY wäre der Streit
+     *   gar nicht legal (scoreMove() hat canMove() schon geprüft), bei FREE
+     *   darf die Handkarte offen liegen bleiben.
+     */
+    private fun streitBuriesSoleHandCardTarget(game: Game, from: Pile, movingPlayer: Int): Boolean {
+        val hand = game.hands[movingPlayer]
+        if (hand.cards.isEmpty()) return false
+        if (hand.top?.faceUp == true) return false
+        val fromIndex = game.allPiles.indexOf(from)
+        if (fromIndex < 0) return false
+        // Zustandskopie + tapHand in der Simulation: nächste Handkarte
+        // aufdecken, ohne das echte Spiel zu verändern. Sim-Zug nicht loggen.
+        val previousMuted = GameLog.muted
+        GameLog.muted = true
+        try {
+            val sim = Game.emptyState()
+            sim.deserialize(game.serialize())
+            val simHand = sim.hands[movingPlayer]
+            sim.tapHand(simHand)
+            var targets = 0
+            var fromIsTarget = false
+            for (to in sim.foundations) {
+                if (sim.baseCanMove(simHand, to)) targets++
+            }
+            for (to in sim.tableau) {
+                if (sim.baseCanMove(simHand, to)) {
+                    targets++
+                    if (sim.allPiles.indexOf(to) == fromIndex) fromIsTarget = true
+                }
+            }
+            return fromIsTarget && targets == 1
+        } finally {
+            GameLog.muted = previousMuted
+        }
+    }
 
     /**
      * Issue #34: True, wenn [movingPlayer] nach dem Kandidatenzug im selben
