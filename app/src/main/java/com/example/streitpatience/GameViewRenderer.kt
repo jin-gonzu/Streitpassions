@@ -9,6 +9,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -418,6 +419,33 @@ internal class GameViewRenderer(private val view: GameView) {
             paint.color = BaseGameView.withAlpha(color, 230)
             canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
         }
+    }
+
+    /**
+     * Kurzer, abklingender Puls auf dem Zielfeld des letzten KI-Kartenzugs
+     * (TODO „KI baut in einem Zug eine Folge auf eine Spalte auf“): Das
+     * Fenster entspricht der Mindest-Sichtzeit
+     * [AiMovePacing.MOVE_MIN_VISIBLE_MS], in der der nächste KI-Schritt
+     * wartet. Bei einem Folgeaufbau auf derselben Spalte landen so zwei
+     * deutlich getrennte Pulse, und die Einzelzüge verschmelzen nicht zu
+     * einem scheinbaren Sequenz-Zug (Hausregel bleibt AUS). Solange der Puls
+     * läuft, wird der nächste Frame angefordert, damit er abklingt.
+     */
+    fun drawAiMoveFlash(canvas: Canvas) {
+        val target = view.aiMoveFlashTarget ?: return
+        val progress = AiMovePacing.flashProgress(
+            SystemClock.elapsedRealtime(), view.aiMoveFlashAtMs
+        ) ?: return
+        val rect = view.opponentMoveRect(target) ?: return
+        val color = view.context.getColor(R.color.highlight_opponent_move)
+        paint.style = Paint.Style.FILL
+        paint.color = BaseGameView.withAlpha(color, (110 * progress).toInt())
+        canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (2.5f + 3.5f * progress) * cardU
+        paint.color = BaseGameView.withAlpha(color, (230 * progress).toInt())
+        canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
+        view.postInvalidateOnAnimation()
     }
 
     /**

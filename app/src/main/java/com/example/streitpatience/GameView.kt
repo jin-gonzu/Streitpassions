@@ -66,6 +66,28 @@ class GameView(context: Context) : BaseGameView(context) {
     private val aiRunnable = Runnable { aiStep() }
 
     /**
+     * TODO „KI baut in einem Zug eine Folge auf eine Spalte auf“: Zeitstempel
+     * (SystemClock.elapsedRealtime) des letzten KI-Kartenzugs im laufenden
+     * KI-Zug oder null. [AiMovePacing.nextStepDelayMs] leitet daraus die
+     * Mindest-Sichtzeit ab: Jeder KI-Kartenzug bleibt mindestens
+     * [AiMovePacing.MOVE_MIN_VISIBLE_MS] sichtbar, bevor der nächste KI-Schritt
+     * folgt – so verschmelzen zwei Einzelzüge auf derselben Spalte nie zu
+     * einem scheinbaren Sequenz-Zug (Hausregel bleibt AUS).
+     */
+    private var lastAiMoveAtMs: Long? = null
+
+    /**
+     * Zielfeld und Zeitstempel des kurzen Ziel-Pulses nach dem letzten
+     * KI-Kartenzug (TODO „KI baut in einem Zug eine Folge auf eine Spalte
+     * auf“): ein abklingendes Highlight des Zielfelds über
+     * [AiMovePacing.MOVE_MIN_VISIBLE_MS], gezeichnet im
+     * [GameViewRenderer.drawAiMoveFlash]. null, wenn kein Kartenzug vorliegt
+     * oder das Fenster abgelaufen ist.
+     */
+    internal var aiMoveFlashTarget: Pile? = null
+    internal var aiMoveFlashAtMs: Long? = null
+
+    /**
      * Issue #36: Zählt aufeinanderfolgende Exceptions der KI-Schritte –
      * nach dem Schwellwert wird der Endlos-Retry abgebrochen und der
      * KI-Zug als 'passen' behandelt (siehe [passAiTurn]).
@@ -120,6 +142,8 @@ class GameView(context: Context) : BaseGameView(context) {
     fun kickAi() {
         aiSteps = 0
         aiRetryGuard.reset()
+        // Neuer KI-Zug: Mindest-Sichtzeit des vorherigen Zugs zurücksetzen.
+        lastAiMoveAtMs = null
         // KI klopft sofort, wenn der menschliche Spieler nach seinem Ablegen noch
         // einen Pflichtzug (Ass-Stapel) hat – auch mitten im Zug des Menschen.
         // Debug-Modus KI vs KI: Die KI des Nicht-Säumigen klopft (claimStopp
@@ -153,9 +177,22 @@ class GameView(context: Context) : BaseGameView(context) {
         if (game.currentPlayer == 0) {
             aiSteps = 0
             aiRetryGuard.reset()
+            lastAiMoveAtMs = null
         }
-        if (isAiTurn()) postDelayed(aiRunnable, aiStepDelayMs)
+        // Mindest-Sichtzeit pro KI-Kartenzug (AiMovePacing): Der nächste
+        // Schritt wartet mindestens so lange, dass der letzten Kartenzug
+        // sichtbar bleibt – auch bei Tempo „schnell“.
+        if (isAiTurn()) postDelayed(
+            aiRunnable,
+            AiMovePacing.nextStepDelayMs(
+                aiStepDelayMs, SystemClock.elapsedRealtime(), lastAiMoveAtMs
+            )
+        )
     }
+
+    /** Oberster echter Kartenzug der Historie (Identität für die Änderungserkennung in [aiStep]). */
+    private fun lastMoveEntry(): MoveHistory? =
+        game.moveHistory.lastOrNull { it.kind == MoveKind.MOVE }
 
     /** Führt eine Aktion der KI aus und plant die nächste. */
     private fun aiStep() {
@@ -165,6 +202,10 @@ class GameView(context: Context) : BaseGameView(context) {
             return
         }
         if (BuildConfig.DEBUG) GameLog.add("--- KI-Zug beginnt (Schritt ${aiSteps + 1}) ---")
+        // TODO „KI baut in einem Zug eine Folge auf eine Spalte auf“:
+        // Obersten Kartenzug vor dem Schritt merken (Identität), um danach
+        // zu erkennen, ob dieser Schritt einen Kartenzug ausgeführt hat.
+        val moveBefore = lastMoveEntry()
         // Debug-Modus KI vs KI: AiPlayer passend zum Spieler am Zug wählen.
         val currentAi = if (game.aiVsAi && game.currentPlayer == 0) ai0 else ai
         if (aiSteps < maxAiStepsPerTurn) {
@@ -226,6 +267,17 @@ class GameView(context: Context) : BaseGameView(context) {
                 Log.e(TAG, "KI-Sicherheitsnetz (maxAiStepsPerTurn) fehlgeschlagen", e)
             }
         }
+        // TODO „KI baut in einem Zug eine Folge auf eine Spalte auf“: Hat
+        // dieser Schritt einen Kartenzug ausgeführt (neuer oberster
+        // MOVE-Eintrag in der Historie), Zeitstempel und Ziel-Puls setzen –
+        // der nächste KI-Schritt wartet dann die Mindest-Sichtzeit und der
+        // kurze Puls auf dem Zielfeld macht den Einzelzug sichtbar. Zwei
+        // Züge auf dieselbe Spalte erscheinen damit nie als Sequenz-Zug.
+        if (lastMoveEntry() !== moveBefore) {
+            lastAiMoveAtMs = SystemClock.elapsedRealtime()
+            aiMoveFlashAtMs = lastAiMoveAtMs
+            aiMoveFlashTarget = game.lastMove?.to
+        }
         invalidate()
         scheduleAiIfTurn()
         if (BuildConfig.DEBUG) GameLog.add("aiStep: fertig, scheduleAiIfTurn aufgerufen")
@@ -239,6 +291,7 @@ class GameView(context: Context) : BaseGameView(context) {
                     game.newGame()
                     aiSteps = 0
                     aiRetryGuard.reset()
+                    lastAiMoveAtMs = null
                     invalidate()
                     scheduleAiIfTurn()
                     if (BuildConfig.DEBUG) GameLog.add("KI vs KI: neue Partie gestartet, currentPlayer=${game.currentPlayer}")
@@ -386,6 +439,9 @@ class GameView(context: Context) : BaseGameView(context) {
 
         // Gegnerzug-Hervorhebung: Start-/Zielfeld des letzten gegnerischen Zuges
         renderer.drawOpponentMoveHighlight(canvas)
+
+        // Kurzer Ziel-Puls nach jedem KI-Kartenzug (Mindest-Sichtzeit, s. AiMovePacing)
+        renderer.drawAiMoveFlash(canvas)
 
         // Gültige Ziel-Stapel während des Ziehens hervorheben
         renderer.drawValidTargets(canvas)
