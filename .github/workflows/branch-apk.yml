@@ -1,0 +1,48 @@
+name: Branch APK
+
+on:
+  push:
+    branches:
+      - refactoring/ki-aufteilung
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch, aus dem die Debug-APK gebaut werden soll'
+        required: true
+        type: string
+        default: refactoring/ki-aufteilung
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.branch || github.ref }}
+
+      - name: Java 17 installieren
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradlew ausführbar machen
+        run: chmod +x gradlew
+
+      - name: Unit-Tests ausführen
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Debug-APK bauen
+        run: ./gradlew assembleDebug
+
+      - name: APK als Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: streitpatience-branch-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
