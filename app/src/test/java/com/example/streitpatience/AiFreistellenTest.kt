@@ -233,16 +233,17 @@ class AiFreistellenTest {
     }
 
     @Test
-    fun testOffeneHandFolgekarte_GiltAuchFuerMedium() {
+    fun testOffeneReserveFolgekarte_GiltAuchFuerMedium() {
         achtHerzSpalte()
         siebenKreuzAllein()
         restSpaltenBlocken()
-        kiHandVerdeckt()
-        game.hands[1].top!!.faceUp = true
+        // MUST_PLAY sperrt bei einer offenen Handkarte jeden Nicht-Hand-Zug.
+        // Die offene Folgekarte kommt deshalb vom Dreizehner, die Hand bleibt leer.
+        game.reserves[1].cards.add(card(Suit.KARO, 10, 1, true))
         gegnerAlive()
         val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
 
-        assertEquals("MEDIUM darf eine bereits offene Folgekarte bewerten", 80,
+        assertEquals("MEDIUM darf eine bereits offene Reserve-Folgekarte bewerten", 80,
             medium.scoreMove(game, game.tableau[1], game.tableau[0]))
     }
 
