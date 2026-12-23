@@ -4,8 +4,9 @@ package com.example.streitpatience
  * Schwierigkeitsgrade des Computergegners (Issue #17) – steuern nur, wie
  * unter den regelkonformen Zügen ausgewählt wird ([AiPlayer.bestMove]):
  *
- * - [EASY]: wählt gleichverteilt zufällig unter allen bewerteten Zügen –
- *   bewusst suboptimal, damit Anfänger mithalten können.
+ * - [EASY]: leichte, friedfertige KI mit eigener Zugauswahl in [EasyAi]:
+ *   nur eigene Abbau-Züge, niemals auf gegnerische Stapel; mit Fehlerquote
+ *   zufälliger statt bester Zug; übersieht Pflichtzüge und ruft nie "Stopp!".
  * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig.
  * - [HARD]: wählt immer den besten Zug (bisherige Logik).
  *
@@ -15,8 +16,8 @@ package com.example.streitpatience
  * #31 mit Faktor 0.5/Top-4, Phasen-Bewertung aus #35 ab den Standard-
  * Schwellwerten), MEDIUM bewertet Gegenzüge nur abgeschwächt (#31-light:
  * Faktor 0.25, Top-2) und schaltet die Phasen-Bewertung erst bei klarer
- * Führung bzw. klarem Rückstand um (weite Schwellwerte), EASY verzichtet
- * ganz auf Phasen-Modi und bleibt beim reinen, seeded Zufalls-Wählen.
+ * Führung bzw. klarem Rückstand um (weite Schwellwerte). EASY verzichtet ganz auf Phasen-Modi; die
+ * Zugauswahl liegt jetzt vollständig in [EasyAi] (friedfertig mit Fehlerquote).
  *
  * EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded Random
  * ([AiPlayer] Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch

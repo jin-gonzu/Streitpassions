@@ -404,18 +404,20 @@ class AiPlayerTest {
     }
 
     @Test
-    fun testChooseAction_EasyAndMediumStillConsiderGiftedMove() {
-        // EASY bleibt weiter auf der unveränderten Basis-Bewertung, MEDIUM
-        // bewertet Gegenzüge seit Issue #36 nur abgeschwächt (#31-light):
-        // In beiden Fällen bleibt der "geschenkige" Streit (89) über den
-        // Zufallszweig wählbar, während HARD ihn meidet.
+    fun testChooseAction_EasyNeverPlaysStreitMediumStillCan() {
+        // Leichte KI (EasyAi) ist friedfertig: Streit-Züge auf gegnerische
+        // Stapel werden grundsätzlich nicht gewählt. MEDIUM bleibt unverändert
+        // und kann den "geschenkigen" Streit weiterhin über den Zufallszweig wählen.
         giftScenario()
         val easyMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
-        }.toSet()
-        assertEquals(
-            "EASY muss weiterhin beide Kandidaten wählen können (Streit, Hand→Tableau; keine Konsolidierung bei EASY/MEDIUM)",
-            2, easyMoves.size
+            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
+        }
+        assertTrue("EASY muss weiterhin Züge wählen", easyMoves.any { it is AiAction.Play })
+        assertTrue(
+            "EASY (friedfertig) darf nie auf einen gegnerischen Stapel ziehen",
+            easyMoves.all { action ->
+                action !is AiAction.Play || action.to.owner < 0 || action.to.owner == 1
+            }
         )
         val mediumMoves = (0L until 60L).map { seed ->
             AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
@@ -426,12 +428,9 @@ class AiPlayerTest {
             "MEDIUM muss weiterhin beide Kandidaten wählen können",
             2, mediumMoves.size
         )
-        // Der geschenkte Streit (Tableau → gegnerischer Dreizehner) muss
-        // dabei tatsächlich vorkommen.
         assertTrue(
-            "Der Streit-Zug muss für EASY/MEDIUM erreichbar bleiben",
-            easyMoves.any { it.from === game.tableau[0] } &&
-                mediumMoves.any { it.from === game.tableau[0] }
+            "Der Streit-Zug muss für MEDIUM erreichbar bleiben",
+            mediumMoves.any { it.from === game.tableau[0] }
         )
     }
 
@@ -845,19 +844,13 @@ class AiPlayerTest {
         // Gegenzugs ab (Faktor 0.25 statt 0.5): Der geschenkige Streit
         // (89 - 100 * 0.25 = 64) rutscht unter die Konsolidierung (75)
         // und ist damit für MEDIUM nur noch über den Zufallszweig erreichbar.
-        // MEDIUM muss den besten ruhigen Zug deshalb deutlich häufiger wählen
-        // als EASY, das rein zufällig unter den Kandidaten wählt (~1/3).
+        // Das Zufallsverhalten der leichten KI wird in EasyAiTest geprüft.
         giftScenario()
         val mediumMoves = (0L until 60L).map { seed ->
             AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game)
         }.toSet()
-        val easyMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
-        }.toSet()
         assertTrue("MEDIUM muss weiterhin mehrere Kandidaten wählen können (${mediumMoves.size})",
             mediumMoves.size >= 2)
-        assertTrue("EASY muss weiterhin mehrere Kandidaten wählen können (${easyMoves.size})",
-            easyMoves.size >= 2)
     }
 
     // ========== Issue #36: Fehler-Robustheit (Retry-Abbruch) ==========

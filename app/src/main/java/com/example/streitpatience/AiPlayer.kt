@@ -156,6 +156,8 @@ class AiPlayer(
     private val opponentReply = AiOpponentReply(player, scoring)
     /** Ausgrab-Ketten (Refactoring Schritt 3c: Klasse in AiDigChains.kt). */
     private val digChains = AiDigChains(player, difficulty, opponentReply)
+    /** Leichte KI (eigene Zugauswahl in EasyAi.kt), nur für EASY. */
+    private val easyAi = EasyAi(player, random)
 
     /**
      * Wählt die nächste Aktion der KI aus, ohne sie auszuführen.
@@ -218,6 +220,16 @@ class AiPlayer(
         // darf eine freie Aufdeckaktion auf dem echten Spiel ausgeführt werden.
         faceDownReserveAction(game)?.let { return it }
 
+        if (difficulty == AiDifficulty.EASY) {
+            // Leichte KI: eigene, friedfertige Zugauswahl statt bestMove().
+            val easyMove = easyAi.chooseMove(game, loopGuardStates)
+            if (easyMove != null) {
+                if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: EasyAi ${GameLog.pile(easyMove.from)} -> ${GameLog.pile(easyMove.to)}")
+                return easyMove
+            }
+            return fallbackAction(game)
+        }
+
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove suchen (player=$player)")
         val move = bestMove(game)
         if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: bestMove fertig")
@@ -239,11 +251,14 @@ class AiPlayer(
      * "Stopp!"-Ruf der KI: Ist ein Stopp-Anspruch gegen den Gegner offen
      * ([Game.stoppClaimableFor] != null und != KI-Spieler), löst die KI ihn
      * sofort ein ([Game.claimStopp]). Übersieht der menschliche Spieler einen
-     * Pflichtzug, ruft die KI damit sofort "Stopp!" – für alle Stufen gleich.
+     * Pflichtzug, ruft die KI damit sofort "Stopp!" – außer bei EASY: Die
+     * leichte KI ruft nie "Stopp!" (siehe EasyAi.kt).
      *
      * @return true, wenn die KI gerufen hat
      */
     fun claimStoppIfClaimable(game: Game): Boolean {
+        // Die leichte KI ruft nie "Stopp!".
+        if (difficulty == AiDifficulty.EASY) return false
         val offender = game.stoppClaimableFor ?: return false
         if (offender == player || game.isGameOver()) return false
         return game.claimStopp(player)
@@ -274,7 +289,8 @@ class AiPlayer(
     private fun faceDownReserveAction(game: Game): AiAction? {
         val top = game.reserves[player].top ?: return null
         if (top.faceUp) return null
-        if (game.rules.stoppRuleEnabled && game.hasFoundationMove(player)) {
+        // EASY übersieht Pflichtzüge: keine Erzwingung über mandatoryFoundationMove.
+        if (difficulty != AiDifficulty.EASY && game.rules.stoppRuleEnabled && game.hasFoundationMove(player)) {
             return mandatoryFoundationMove(game)
         }
         return AiAction.TapReserve
