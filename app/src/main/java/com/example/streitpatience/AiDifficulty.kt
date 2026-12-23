@@ -15,6 +15,9 @@ package com.example.streitpatience
  * - [HARD]: bisherige Logik mit bester Zugauswahl, Gegenzug-Bewertung,
  *   Ausgrab-Ketten und Zugplanung mit Simulation.
  *
+ * Die Karten-Zugauswahlimplementierungen liegen hinter [KiStrategy]:
+ * [EasyAi] für EASY und [GreedyAi] für MEDIUM/HARD.
+ *
  * Nur EASY zieht seine Zufälligkeit aus einem seeded Random ([AiPlayer]
  * Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch sind.
  * Reine Kotlin-Logik ohne Android-Abhängigkeiten.

@@ -30,14 +30,14 @@ internal class EasyAi(
     val player: Int,
     private val random: java.util.Random,
     private val errorRate: Double = DEFAULT_ERROR_RATE
-) {
+) : KiStrategy {
 
     /**
      * Wählt einen friedlichen Zug. Gibt null zurück, wenn es keinen gibt –
      * dann übernimmt [AiPlayer.fallbackAction] (Aufdecken/Ablegen/Zug abgeben).
      * [loopGuard] sind die bereits besuchten Brettzustände des laufenden Zugs.
      */
-    fun chooseMove(game: Game, loopGuard: Set<String>): AiAction.CardMove? {
+    override fun chooseMove(game: Game, loopGuard: Set<String>): AiAction.CardMove? {
         val candidates = mutableListOf<Pair<AiAction.CardMove, Int>>()
         for (from in game.allPiles) {
             if (!game.isSource(from)) continue
