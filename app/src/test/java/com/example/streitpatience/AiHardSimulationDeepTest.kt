@@ -69,13 +69,6 @@ class AiHardSimulationDeepTest {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun planStateKey(ai: AiPlayer, game: Game): String {
-        val method = AiPlayer::class.java.getDeclaredMethod("planStateKey", Game::class.java)
-        method.isAccessible = true
-        return method.invoke(ai, game) as String
-    }
-
-    @Suppress("UNCHECKED_CAST")
     @Test
     fun planKeysAreReplayedExactlyDuringRealExecution() {
         val game = freistelleScenario()
@@ -102,7 +95,7 @@ class AiHardSimulationDeepTest {
         while (pos < plan.size && game.currentPlayer == 1 && !game.isGameOver() && guard < 128) {
             val expected = if (pos == 0) baseKey else afterKeys[pos - 1]
             assertEquals("Plan-Key vor Schritt ${pos + 1} muss zum echten Zustand passen",
-                expected, planStateKey(ai, game))
+                expected, planStateKey(game))
 
             when (val action = plan[pos]) {
                 is AiAction.Play -> assertTrue(
@@ -127,13 +120,11 @@ class AiHardSimulationDeepTest {
 
     @Test
     fun hardPlanningIsDeterministicAcrossSeedsOnComplexChain() {
-        val boardKeyMethod = AiPlayer::class.java.getDeclaredMethod("boardKey", Game::class.java)
-        boardKeyMethod.isAccessible = true
         val keys = listOf(1L, 42L, 999L).map { seed ->
             val game = opponentWasteChainScenario()
             val ai = AiPlayer(1, AiDifficulty.HARD, seed = seed)
             ai.takeTurn(game)
-            boardKeyMethod.invoke(ai, game) as String
+            boardKey(game)
         }
         assertEquals("HARD darf bei gleicher Stellung nicht vom Seed abhängen", keys[0], keys[1])
         assertEquals("HARD darf bei gleicher Stellung nicht vom Seed abhängen", keys[0], keys[2])
