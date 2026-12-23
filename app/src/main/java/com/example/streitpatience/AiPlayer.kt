@@ -152,7 +152,7 @@ class AiPlayer(
     val leadThreshold: Int = leadThreshold ?: difficulty.defaultLeadThreshold
     val trailThreshold: Int = trailThreshold ?: difficulty.defaultTrailThreshold
     /** Bewertungsheuristik (Refactoring Schritt 3a: Klasse in AiScoring.kt). */
-    private val scoring = AiScoring(player, difficulty, leadThreshold, trailThreshold)
+    private val scoring = AiScoring(player, difficulty, this.leadThreshold, this.trailThreshold)
 
     /**
      * Wählt die nächste Aktion der KI aus, ohne sie auszuführen.
