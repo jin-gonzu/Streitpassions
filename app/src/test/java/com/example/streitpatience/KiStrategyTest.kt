@@ -24,10 +24,10 @@ class KiStrategyTest {
         game.currentPlayer = 1
 
         // Eindeutig bester Zug: König von der Hand auf die Dame im Ass-Stapel.
-        game.foundations[0].cards.add(Card(Suit.PIK, 12, 0))
-        game.hands[1].cards.add(Card(Suit.PIK, 13, 1))
-        game.reserves[1].cards.add(Card(Suit.HERZ, 7, 1))
-        game.hands[0].cards.add(Card(Suit.KARO, 1, 0))
+        game.foundations[0].cards.add(Card(Suit.PIK, 12, 0, faceUp = true))
+        game.hands[1].cards.add(Card(Suit.PIK, 13, 1, faceUp = true))
+        game.reserves[1].cards.add(Card(Suit.HERZ, 7, 1, faceUp = true))
+        game.hands[0].cards.add(Card(Suit.KARO, 1, 0, faceUp = true))
     }
 
     @Test
