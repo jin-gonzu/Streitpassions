@@ -7,7 +7,8 @@ package com.example.streitpatience
  * - [EASY]: leichte, friedfertige KI mit eigener Zugauswahl in [EasyAi]:
  *   nur eigene Abbau-Züge, niemals auf gegnerische Stapel; mit Fehlerquote
  *   zufälliger statt bester Zug; übersieht Pflichtzüge und ruft nie "Stopp!".
- * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig.
+ * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig; legt
+ *   eingegrabene Karten nur als Notausgang frei, wenn kein regulärer Zug bleibt.
  * - [HARD]: wählt immer den besten Zug (bisherige Logik).
  *
  * Issue #36 füllt die Stufen mit den Heuristiken aus #31–#35 (Mapping siehe
@@ -16,8 +17,11 @@ package com.example.streitpatience
  * #31 mit Faktor 0.5/Top-4, Phasen-Bewertung aus #35 ab den Standard-
  * Schwellwerten), MEDIUM bewertet Gegenzüge nur abgeschwächt (#31-light:
  * Faktor 0.25, Top-2) und schaltet die Phasen-Bewertung erst bei klarer
- * Führung bzw. klarem Rückstand um (weite Schwellwerte). EASY verzichtet ganz auf Phasen-Modi; die
- * Zugauswahl liegt jetzt vollständig in [EasyAi] (friedfertig mit Fehlerquote).
+ * Führung bzw. klarem Rückstand um (weite Schwellwerte). Gegen vermeidbare
+ * Blockaden darf MEDIUM eine Ausgrab-Kette mit Faktor 0.25 als Notausgang
+ * spielen, aber nur ohne regulären bewerteten Kandidaten. EASY verzichtet ganz
+ * auf Phasen-Modi; die Zugauswahl liegt vollständig in [EasyAi] (friedfertig
+ * mit Fehlerquote).
  *
  * EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded Random
  * ([AiPlayer] Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch

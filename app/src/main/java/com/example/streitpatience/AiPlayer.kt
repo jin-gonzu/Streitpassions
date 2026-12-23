@@ -63,9 +63,10 @@ package com.example.streitpatience
  * Ziel). Die Greedy-Schleife in takeTurn() zieht die Restkette danach
  * automatisch. Stufen (Issue #36-Modell): HARD wichtet den Folgezug zur
  * Hälfte (ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85 – zwischen
- * Freistelle 80 und Streit 89), MEDIUM nur zu einem Viertel, EASY bewertet
- * gar keine Kette. Auf-0-abgewertete Züge aus #30/#32/#34 bleiben verboten:
- * Der Kettenwert greift ausschließlich bei der sonst unbewerteten
+ * Freistelle 80 und Streit 89). MEDIUM nutzt die Kette mit Viertel-Faktor
+ * ausschließlich als Notausgang, wenn sonst kein regulärer Kandidat existiert;
+ * EASY bewertet gar keine Kette. Auf-0-abgewertete Züge aus #30/#32/#34 bleiben
+ * verboten: Der Kettenwert greift ausschließlich bei der sonst unbewerteten
  * Tableau-Umsortierung, nicht bei den abgewerteten Zugklassen.
  */
 class AiPlayer(
@@ -658,8 +659,9 @@ class AiPlayer(
      * Schwierigkeitsgrad (Issue #17): HARD = bester Zug, diesmal mit
      * 1-Ply-Gegenzug-Bewertung (Issue #31), MEDIUM = zur Hälfte bester /
      * zur Hälfte Zufallszug, EASY = Zufallszug. Issue #36 befüllt die Stufen
-     * mit den Heuristiken: MEDIUM bewertet Gegenzüge abgeschwächt (#31-light)
-     * und nutzt weite Phasen-Schwellwerte (#35), EASY bleibt auf der Basis-
+     * mit den Heuristiken: MEDIUM bewertet Gegenzüge abgeschwächt (#31-light),
+     * nutzt weite Phasen-Schwellwerte (#35) und gräbt eingegrabene Karten nur
+     * als Notausgang ohne regulären Kandidaten frei. EASY bleibt auf der Basis-
      * Bewertung ohne Phasen-Modi. Bei Score-Gleichstand der 99er-Klasse
      * geht die Reserve vor der Hand (99er-Tiebreak, siehe bestCandidate).
      */
@@ -703,6 +705,27 @@ class AiPlayer(
                                 GameLog.add("KI bestMove: Sequenz ab Index $startIndex " +
                                     "${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
                             }
+                        }
+                    }
+                }
+            }
+        }
+        // MEDIUM-Notausgang gegen vermeidbare Blockaden: Nur wenn weder ein
+        // regulärer Einzel- noch ein Folgen-Zug bewertet ist, dürfen
+        // Vorbereitungszüge mit nachweisbarem Folgezug die eingegrabene Karte
+        // freilegen. Bei vorhandenen regulären Kandidaten bleibt die bisherige
+        // MEDIUM-Auswahl unverändert; EASY und HARD nutzen diesen Zweig nicht.
+        if (candidates.isEmpty() && difficulty == AiDifficulty.MEDIUM) {
+            for (from in game.allPiles) {
+                if (!game.isSource(from)) continue
+                for (to in game.allPiles) {
+                    if (from === to) continue
+                    val score = digChains.mediumEscapeScore(game, from, to)
+                    if (score > MIN_MOVE_SCORE) {
+                        candidates.add(AiAction.Play(from, to) to score)
+                        if (BuildConfig.DEBUG) {
+                            GameLog.add("KI bestMove: MEDIUM-Notausgang ${GameLog.pile(from)} -> " +
+                                "${GameLog.pile(to)} Score=$score")
                         }
                     }
                 }

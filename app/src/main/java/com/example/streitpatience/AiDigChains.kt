@@ -32,11 +32,12 @@ internal class AiDigChains(
      * KI selbst, Tiefe 1). Die Greedy-Schleife in takeTurn() zieht die
      * Restkette danach automatisch.
      *
-     * Stufen (Issue #36-Modell): Nur HARD bewertet Ausgrab-Ketten (voller
+     * Stufen (Issue #36-Modell): HARD bewertet Ausgrab-Ketten regulär (voller
      * Faktor – ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85, zwischen
-     * Freistelle 80 und Streit 89). EASY und MEDIUM sind rein greedy und
-     * bewerten keine Kette: Eine freigelegte Karte mit "irgendeinem" Ziel
-     * gibt keinen Kettenwert, sonst füttert MEDIUM Shuffle-Oszillationen.
+     * Freistelle 80 und Streit 89). MEDIUM nutzt dieselbe Prüfung nur als
+     * Notausgang, wenn kein regulärer Zug mehr bewertet ist; EASY gräbt nie.
+     * Die Beschränkung verhindert, dass MEDIUM durch beliebige Umsortierungen
+     * Shuffle-Oszillationen füttert.
      *
      * Auf-0-abgewertete Züge aus #30/#32/#34 können durch den Kettenwert
      * nicht wiederbelebt werden, mit einer HARD-Ausnahme für Reserve →
@@ -47,12 +48,28 @@ internal class AiDigChains(
      * @return Effektiver Score des Zugs oder 0 (kein Kettenwert)
      */
     fun digChainScore(game: Game, from: Pile, to: Pile): Int {
-        // Nur HARD plant Ketten (Ausgrab-Folgen). EASY und MEDIUM sind rein
-        // greedy: kein Kettenwert, damit MEDIUM eine freigelegte Karte nicht als
-        // "hat ja ein Ziel" belohnt und dadurch Shuffle-Oszillationen füttert.
+        // Nur HARD bewertet Ausgrab-Ketten regulär. MEDIUM bekommt unten einen
+        // separaten Notausgang, damit seine normale Zugauswahl unverändert bleibt.
         if (difficulty != AiDifficulty.HARD) return 0
+        return chainScore(game, from, to, DIG_CHAIN_FACTOR)
+    }
+
+    /**
+     * MEDIUM-Notausgang gegen vermeidbare Blockaden: Wie bei HARD wird ein
+     * Vorbereitungszug nur mit einem nachweisbaren bewerteten Folgezug belohnt.
+     * AiPlayer ruft diese Bewertung ausschließlich auf, wenn zuvor kein
+     * regulärer Kandidat gefunden wurde. So wird nicht bei jeder freien
+     * Umsortierung gegraben und das Risiko von Shuffle-Oszillationen bleibt klein.
+     */
+    fun mediumEscapeScore(game: Game, from: Pile, to: Pile): Int {
+        if (difficulty != AiDifficulty.MEDIUM) return 0
+        return chainScore(game, from, to, DIG_CHAIN_FACTOR_MEDIUM)
+    }
+
+    /** Gemeinsame Kettenbewertung; der Faktor steuert die Stufengewichtung. */
+    private fun chainScore(game: Game, from: Pile, to: Pile, factor: Double): Int {
         if (from.type == PileType.RESERVE && to.type == PileType.TABLEAU && to.top == null) {
-            return reserveSetupChainScore(game, from, to)
+            return reserveSetupChainScore(game, from, to, factor)
         }
         if (from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return 0
         if (from.cards.size <= 1 || !game.canMove(from, to)) return 0
@@ -83,8 +100,6 @@ internal class AiDigChains(
         if (!moved) return 0
         val followUp = opponentReply.bestReplyScore(sim, player)
         if (followUp <= 0) return 0
-        val factor =
-            if (difficulty == AiDifficulty.HARD) DIG_CHAIN_FACTOR else DIG_CHAIN_FACTOR_MEDIUM
         val score = (DIG_CHAIN_BASE + followUp * factor).roundToInt()
         if (BuildConfig.DEBUG) {
             GameLog.add("KI #40: Vorbereitung ${GameLog.pile(from)} -> ${GameLog.pile(to)} " +
@@ -94,14 +109,14 @@ internal class AiDigChains(
     }
 
     /**
-     * HARD-Look-ahead für Reserve → leere Freistelle. Die Issue-#30-Abwertung
+     * Look-ahead für Reserve → leere Freistelle. Die Issue-#30-Abwertung
      * verhindert sonst genau den Vorbereitungszug, der eine produktive
      * Freistellen-Folge ermöglicht. Belohnt wird nur die vollständige Folge:
      * Eine einzelne Tableau-Karte muss auf die bewegte Reserve-Karte passen
      * (dadurch entsteht eine neue Freistelle), und danach muss noch ein
      * bewerteter Zug möglich sein. Ohne diese Fortsetzung bleibt der Zug 0.
      */
-    private fun reserveSetupChainScore(game: Game, from: Pile, to: Pile): Int {
+    private fun reserveSetupChainScore(game: Game, from: Pile, to: Pile, factor: Double): Int {
         val card = from.top ?: return 0
         if (card.owner == player || !sitsOnFittingPredecessor(from, card)) return 0
         if (!game.canMove(from, to)) return 0
@@ -133,7 +148,7 @@ internal class AiDigChains(
                 bestFollowUp = maxOf(bestFollowUp, opponentReply.bestReplyScore(followSim, player))
             }
             if (bestFollowUp <= 0) return 0
-            return (DIG_CHAIN_BASE + bestFollowUp * DIG_CHAIN_FACTOR).roundToInt()
+            return (DIG_CHAIN_BASE + bestFollowUp * factor).roundToInt()
         } finally {
             GameLog.muted = previousMuted
         }
@@ -187,9 +202,8 @@ internal class AiDigChains(
         private const val DIG_CHAIN_FACTOR = 0.5
 
         /**
-         * Issue #40 (#36-Stufen): MEDIUM wichtet den Folgezug nur zu einem
-         * Viertel – die Ausgrab-Kette ist angedeutet, bleibt aber deutlich
-         * schwächer bewertet als bei HARD.
+         * Issue #40 (#36-Stufen): Der MEDIUM-Notausgang wichtet den Folgezug
+         * nur zu einem Viertel und bleibt damit deutlich schwächer als HARD.
          */
         private const val DIG_CHAIN_FACTOR_MEDIUM = 0.25
 

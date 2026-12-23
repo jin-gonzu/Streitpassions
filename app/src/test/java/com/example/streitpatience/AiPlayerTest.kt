@@ -1090,14 +1090,49 @@ class AiPlayerTest {
 
     @Test
     fun testTakeTurn_MediumDigsOutBuriedFoundationCard() {
-        // MEDIUM ist rein greedy: keine Ausgrab-Kette (digChain nur bei HARD),
-        // keine Tableau-Konsolidierung (from.size>1). Die vergrabene 7♦ bleibt
-        // liegen – nur HARD gräbt sie aus (siehe testTakeTurn_DigsOutBuriedFoundationCard).
+        // In dieser Stellung gibt es zunächst keinen regulären bewerteten Zug.
+        // Der MEDIUM-Notausgang darf deshalb 5♥→6♣ spielen, danach 6♠ als
+        // Streit auf 5♠ und schließlich die freigelegte 7♦ auf den Ass-Stapel.
         buriedFoundationCardScenario()
         game.reserves[1].cards.add(card(Suit.PIK, 7))
         AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
-        assertFalse("MEDIUM darf nicht graben (rein greedy, keine Kette)",
+        assertTrue("MEDIUM muss die vergrabene 7♦ als Notausgang freilegen",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+    }
+
+    @Test
+    fun testTakeTurn_MediumDoesNotDigWithoutFollowUpTarget() {
+        // Gegenprobe zum Notausgang: Ohne Streit-Ziel für die freigelegte 6♠
+        // ist kein bewerteter Folgezug nachweisbar. MEDIUM darf dann nicht
+        // sinnlos umsortieren, sondern gibt den Zug wie bisher ab.
+        buriedFoundationCardScenario()
+        game.reserves[0].cards.clear()
+        game.reserves[0].cards.add(card(Suit.HERZ, 9, 0))
+        game.reserves[1].cards.add(card(Suit.PIK, 7))
+        AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
+        assertFalse("Ohne Folgeziel muss die 7♦ vergraben bleiben",
+            game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertEquals("Ohne Folgeziel darf MEDIUM nicht graben", 3, game.tableau[0].cards.size)
+        assertEquals("Am Gegner-13er darf nichts geändert worden sein",
+            Suit.HERZ, game.reserves[0].top?.suit)
+        assertEquals(9, game.reserves[0].top?.rank)
+    }
+
+    @Test
+    fun testChooseAction_MediumPrefersRegularMoveOverEscape() {
+        // Der Notausgang darf die normale MEDIUM-Auswahl nicht verdrängen:
+        // Mit einem regulären Streit-Zug von der eigenen Reserve wird nicht
+        // zusätzlich die Tableau-Vorbereitung 5♥→6♣ in den Kandidatenpool
+        // aufgenommen.
+        buriedFoundationCardScenario()
+        game.reserves[1].cards.add(card(Suit.PIK, 6))
+        val action = AiPlayer(1, AiDifficulty.MEDIUM, 123L).chooseAction(game)
+        assertTrue("Erwartet den regulären Reserve-Zug, war aber $action", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.reserves[1], action.from)
+        assertSame(game.reserves[0], action.to)
+        assertEquals("Die Vorbereitung darf bei regulären Kandidaten nicht laufen",
+            3, game.tableau[0].cards.size)
     }
 
     @Test

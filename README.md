@@ -157,8 +157,8 @@ Die Stufen unterscheiden sich nur in der **Auswahl** unter den regelkonformen Z�
 
 | Stufe | Zugauswahl |
 |---|---|
-| **Leicht** | wählt gleichverteilt zufällig unter allen bewerteten Zügen – bewusst suboptimal, ideal zum Erlernen des Spiels; ohne Phasen-/Rennbewertung |
-| **Mittel** | wählt zur Hälfte den besten Zug, zur Hälfte einen Zufallszug – die Heuristiken laufen abgeschwächt (#31-light: Gegenzug-Bewertung mit Faktor 0.25 statt 0.5; Phasen-Modi erst ab klarem Vorsprung/Rückstand von 6 Restkarten) |
+| **Leicht** | eigene friedfertige Anfänger-KI (`EasyAi`): nur eigene Abbau-Züge, keine Streit-Züge gegen den Menschen, 35 % Fehlerquote, übersieht Pflichtzüge und ruft nie „Stopp!“ |
+| **Mittel** | wählt zur Hälfte den besten Zug, zur Hälfte einen Zufallszug – die Heuristiken laufen abgeschwächt (#31-light: Gegenzug-Bewertung mit Faktor 0.25 statt 0.5; Phasen-Modi erst ab klarem Vorsprung/Rückstand von 6 Restkarten). Gegen vermeidbare Blockaden legt sie eingegrabene Karten mit einem nachweisbaren Folgezug frei, aber nur wenn sonst kein regulärer bewerteter Zug bleibt |
 | **Schwer** | wählt immer den besten Zug (Score-Heuristik: Ass-Stapel > Streit > Freistelle > Tableau) mit voller Gegenzug-Bewertung (#31) und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35) |
 
 Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
