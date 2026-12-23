@@ -1006,10 +1006,10 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * menschlichen Spielers (Spieler 0) zurück. Liegt die Zugende-Ablage der
      * KI oder ein KI-Mittelzug oben auf der Historie
      * (previousCurrentPlayer == 1), wäre ein Undo ein regelwidriges
-     * Zurücksetzen des KI-Zugs – inklusive Re-Roll-Exploit, weil die KI den
-     * Zug danach einfach neu spielt (EASY/MEDIUM würfeln neu). Hot-Seat-
-     * Partien ohne KI bleiben unverändert: Dort darf weiterhin jeder
-     * Eintrag zurückgenommen werden.
+     * Zurücksetzen des KI-Zugs – bei EASY zusätzlich ein Re-Roll-Exploit,
+     * weil die KI den Zug danach neu auswürfelt. Hot-Seat-Partien ohne KI
+     * bleiben unverändert: Dort darf weiterhin jeder Eintrag zurückgenommen
+     * werden.
      */
     fun canUndo(): Boolean =
         moveHistory.isNotEmpty() &&

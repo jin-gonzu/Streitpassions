@@ -2,30 +2,22 @@ package com.example.streitpatience
 
 /**
  * Schwierigkeitsgrade des Computergegners (Issue #17) – steuern nur, wie
- * unter den regelkonformen Zügen ausgewählt wird ([AiPlayer.bestMove]):
+ * unter den regelkonformen Zügen ausgewählt wird:
  *
- * - [EASY]: leichte, friedfertige KI mit eigener Zugauswahl in [EasyAi]:
- *   nur eigene Abbau-Züge, niemals auf gegnerische Stapel; mit Fehlerquote
- *   zufälliger statt bester Zug; übersieht Pflichtzüge und ruft nie "Stopp!".
- * - [MEDIUM]: wählt zur Hälfte den besten Zug, zur Hälfte zufällig; legt
- *   eingegrabene Karten nur als Notausgang frei, wenn kein regulärer Zug bleibt.
- * - [HARD]: wählt immer den besten Zug (bisherige Logik).
+ * - [EASY]: friedfertige Zugauswahl in [EasyAi] mit bewerteten eigenen
+ *   Abbau-Zügen, niemals auf gegnerische Stapel. Nur 25 % wählen direkt den
+ *   besten Zug, sonst kommt ein zufälliger bewerteter Zug als Fehler. EASY
+ *   übersieht Pflichtzüge und ruft nie "Stopp!".
+ * - [MEDIUM]: wählt deterministisch den besten aktuellen Greedy-Score, ohne
+ *   Zufallsauswahl, Zug-Simulation oder Wissen über verdeckte Folgekarten.
+ *   Angriffe werden um 25 % reduziert; Phasen-Modi greifen erst ab 6 Karten
+ *   Unterschied.
+ * - [HARD]: bisherige Logik mit bester Zugauswahl, Gegenzug-Bewertung,
+ *   Ausgrab-Ketten und Zugplanung mit Simulation.
  *
- * Issue #36 füllt die Stufen mit den Heuristiken aus #31–#35 (Mapping siehe
- * [defaultLeadThreshold]/[defaultTrailThreshold] und die Stufen-Parameter in
- * [AiPlayer.bestMove]): HARD nutzt alles im vollen Umfang (Minimax-lite aus
- * #31 mit Faktor 0.5/Top-4, Phasen-Bewertung aus #35 ab den Standard-
- * Schwellwerten), MEDIUM bewertet Gegenzüge nur abgeschwächt (#31-light:
- * Faktor 0.25, Top-2) und schaltet die Phasen-Bewertung erst bei klarer
- * Führung bzw. klarem Rückstand um (weite Schwellwerte). Gegen vermeidbare
- * Blockaden darf MEDIUM eine Ausgrab-Kette mit Faktor 0.25 als Notausgang
- * spielen, aber nur ohne regulären bewerteten Kandidaten. EASY verzichtet ganz
- * auf Phasen-Modi; die Zugauswahl liegt vollständig in [EasyAi] (friedfertig
- * mit Fehlerquote).
- *
- * EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded Random
- * ([AiPlayer] Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch
- * sind. Reine Kotlin-Logik ohne Android-Abhängigkeiten.
+ * Nur EASY zieht seine Zufälligkeit aus einem seeded Random ([AiPlayer]
+ * Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch sind.
+ * Reine Kotlin-Logik ohne Android-Abhängigkeiten.
  */
 enum class AiDifficulty {
     EASY, MEDIUM, HARD;

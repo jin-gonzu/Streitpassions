@@ -9,8 +9,8 @@ import org.junit.Test
 
 /**
  * Tests für die leichte KI (EasyAi.kt, ersetzt das bisherige EASY-Verhalten):
- * friedfertig (nie auf gegnerische Stapel), Fehlerquote statt reiner
- * Zufallsauswahl, Pflichtzüge werden nicht erzwungen, nie "Stopp!" rufen.
+ * friedfertig (nie auf gegnerische Stapel), nur 25 % direkt beste Züge und
+ * sonst zufällige Fehlerzüge, Pflichtzüge werden nicht erzwungen, nie "Stopp!".
  */
 class EasyAiTest {
 
@@ -104,18 +104,20 @@ class EasyAiTest {
     }
 
     @Test
-    fun testEasyErrorRatePicksBestAndSuboptimal() {
+    fun testEasyBestMoveChanceIsLow() {
         alternativesScenario(game)
-        var best = false
-        var suboptimal = false
-        for (seed in 0L until 100L) {
+        var bestCount = 0
+        for (seed in 0L until 1000L) {
             val action = AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
             assertTrue("EASY muss einen Zug wählen (seed=$seed)", action is AiAction.Play)
             action as AiAction.Play
-            if (action.to === game.foundations[0]) best = true else suboptimal = true
+            if (action.to === game.foundations[0]) bestCount++
         }
-        assertTrue("EASY muss manchmal den besten Zug wählen", best)
-        assertTrue("EASY muss durch die Fehlerquote manchmal suboptimal ziehen", suboptimal)
+        // 25 % wählen direkt den besten Zug. Ein zufälliger Fehlerzug kann
+        // ihn zusätzlich treffen; der Messwert liegt deshalb etwas über 25 %.
+        assertTrue("EASY soll den besten Zug nur selten wählen ($bestCount/1000)",
+            bestCount in 200..350)
+        assertTrue("EASY muss meist suboptimal ziehen", bestCount < 500)
     }
 
     @Test

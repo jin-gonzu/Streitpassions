@@ -125,6 +125,16 @@ internal fun streitBuriesSoleHandCardTarget(game: Game, from: Pile, movingPlayer
     }
 }
 
+/** Nur bereits offene Hand- oder Reserve-Spitzen als Folgekarte bewerten. */
+internal fun hasVisibleFollowUpCardForEmptyTableau(game: Game, movingPlayer: Int): Boolean {
+    // Leeres Tableau-Feld, wie es der Kandidatenzug hinterlässt; Pile ist
+    // ein reiner Wert ohne Spielzustand, baseCanMove() wertet nur Quelle
+    // und Ziel-Karte aus.
+    val emptySpot = Pile(PileType.TABLEAU)
+    return game.baseCanMove(game.hands[movingPlayer], emptySpot) ||
+        game.baseCanMove(game.reserves[movingPlayer], emptySpot)
+}
+
 /**
  * Issue #34: True, wenn [movingPlayer] nach dem Kandidatenzug im selben
  * Zug eine eigene spielbare Karte auf das neu entstandene leere
@@ -140,16 +150,11 @@ internal fun streitBuriesSoleHandCardTarget(game: Game, from: Pile, movingPlayer
  * jede Karte an (MUST_PLAY erfüllt der Handzug gleich mit). Ohne diese
  * Wertung wurde der Freistellen-Zug (z. B. ♣7 allein → ♥8) auf 0
  * abgewertet, obwohl die KI direkt danach ihre aufgedeckte Handkarte
- * dorthin spielen kann.
+ * dorthin spielen kann. Diesen Look-ahead verwendet nur HARD; MEDIUM
+ * nutzt ausschließlich [hasVisibleFollowUpCardForEmptyTableau].
  */
 internal fun hasFollowUpCardForEmptyTableau(game: Game, movingPlayer: Int): Boolean {
-    // Leeres Tableau-Feld, wie es der Kandidatenzug hinterlässt; Pile ist
-    // ein reiner Wert ohne Spielzustand, baseCanMove() wertet nur Quelle
-    // und Ziel-Karte aus.
-    val emptySpot = Pile(PileType.TABLEAU)
-    if (game.baseCanMove(game.hands[movingPlayer], emptySpot) ||
-        game.baseCanMove(game.reserves[movingPlayer], emptySpot)
-    ) return true
+    if (hasVisibleFollowUpCardForEmptyTableau(game, movingPlayer)) return true
     // Verdeckte Spitzen: im selben Zug kostenlos aufdeckbar und damit
     // als Folgekarte nutzbar (Quelle gehört per Konstruktion movingPlayer,
     // das Aufdecken läuft über den Spieler am Zug – scoreMove bewertet

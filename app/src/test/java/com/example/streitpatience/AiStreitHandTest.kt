@@ -194,4 +194,20 @@ class AiStreitHandTest {
         assertFalse("Kein 104er-Streit im Rückstand: 7♥ muss auf Spalte 0 bleiben",
             streitAusgefuehrt())
     }
+
+    @Test
+    fun testMediumStreitOhneVerdeckteHandSimulation() {
+        streitSpalte()
+        restSpaltenBlocken()
+        gegnerAblageAchtHerz()
+        kiHandVerdeckt()
+        gegnerAlive()
+        val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+        val hard = AiScoring(1, AiDifficulty.HARD, 4, 4)
+
+        assertEquals("HARD simuliert die nächste Handkarte und sperrt den Streit", 0,
+            hard.scoreMove(game, game.tableau[0], game.wastes[0]))
+        assertEquals("MEDIUM kennt die verdeckte Handkarte nicht: 89 * 0.75", 67,
+            medium.scoreMove(game, game.tableau[0], game.wastes[0]))
+    }
 }

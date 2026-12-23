@@ -32,12 +32,9 @@ internal class AiDigChains(
      * KI selbst, Tiefe 1). Die Greedy-Schleife in takeTurn() zieht die
      * Restkette danach automatisch.
      *
-     * Stufen (Issue #36-Modell): HARD bewertet Ausgrab-Ketten regulär (voller
-     * Faktor – ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85, zwischen
-     * Freistelle 80 und Streit 89). MEDIUM nutzt dieselbe Prüfung nur als
-     * Notausgang, wenn kein regulärer Zug mehr bewertet ist; EASY gräbt nie.
-     * Die Beschränkung verhindert, dass MEDIUM durch beliebige Umsortierungen
-     * Shuffle-Oszillationen füttert.
+     * Stufen: Nur HARD bewertet Ausgrab-Ketten mit Simulation (voller Faktor –
+     * ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85, zwischen Freistelle
+     * 80 und Streit 89). EASY und MEDIUM graben nicht und simulieren keine Züge.
      *
      * Auf-0-abgewertete Züge aus #30/#32/#34 können durch den Kettenwert
      * nicht wiederbelebt werden, mit einer HARD-Ausnahme für Reserve →
@@ -48,25 +45,12 @@ internal class AiDigChains(
      * @return Effektiver Score des Zugs oder 0 (kein Kettenwert)
      */
     fun digChainScore(game: Game, from: Pile, to: Pile): Int {
-        // Nur HARD bewertet Ausgrab-Ketten regulär. MEDIUM bekommt unten einen
-        // separaten Notausgang, damit seine normale Zugauswahl unverändert bleibt.
+        // Nur HARD bewertet Ausgrab-Ketten mit Simulation.
         if (difficulty != AiDifficulty.HARD) return 0
         return chainScore(game, from, to, DIG_CHAIN_FACTOR)
     }
 
-    /**
-     * MEDIUM-Notausgang gegen vermeidbare Blockaden: Wie bei HARD wird ein
-     * Vorbereitungszug nur mit einem nachweisbaren bewerteten Folgezug belohnt.
-     * AiPlayer ruft diese Bewertung ausschließlich auf, wenn zuvor kein
-     * regulärer Kandidat gefunden wurde. So wird nicht bei jeder freien
-     * Umsortierung gegraben und das Risiko von Shuffle-Oszillationen bleibt klein.
-     */
-    fun mediumEscapeScore(game: Game, from: Pile, to: Pile): Int {
-        if (difficulty != AiDifficulty.MEDIUM) return 0
-        return chainScore(game, from, to, DIG_CHAIN_FACTOR_MEDIUM)
-    }
-
-    /** Gemeinsame Kettenbewertung; der Faktor steuert die Stufengewichtung. */
+    /** HARD-Kettenbewertung mit dem festen Folgezug-Faktor. */
     private fun chainScore(game: Game, from: Pile, to: Pile, factor: Double): Int {
         if (from.type == PileType.RESERVE && to.type == PileType.TABLEAU && to.top == null) {
             return reserveSetupChainScore(game, from, to, factor)
@@ -200,12 +184,6 @@ internal class AiDigChains(
          * Zug auf 85, über der Freistelle (80) und unter dem Streit (89).
          */
         private const val DIG_CHAIN_FACTOR = 0.5
-
-        /**
-         * Issue #40 (#36-Stufen): Der MEDIUM-Notausgang wichtet den Folgezug
-         * nur zu einem Viertel und bleibt damit deutlich schwächer als HARD.
-         */
-        private const val DIG_CHAIN_FACTOR_MEDIUM = 0.25
 
     }
 }

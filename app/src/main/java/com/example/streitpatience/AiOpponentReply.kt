@@ -3,7 +3,7 @@ package com.example.streitpatience
 import kotlin.math.roundToInt
 
 /**
- * Gegenzug-Bewertung der KI (Issue #31 Minimax-lite, Issue #36 #31-light) –
+ * Gegenzug-Bewertung der HARD-KI (Issue #31 Minimax-lite) –
  * aus AiPlayer.kt ausgelagert (Refactoring Schritt 3b).
  *
  * Bewertet die Top-N-Kandidaten zusaetzlich um den staerksten Gegenzug, den
@@ -23,8 +23,8 @@ internal class AiOpponentReply(
      * Jeder Kandidat wird auf einer Zustandskopie (serialize/deserialize)
      * ausgeführt; danach wird der beste 1-Ply-Zug des Gegners mit derselben
      * Heuristik (scoreMove aus Gegnerperspektive) ermittelt und sein Score
-     * mit [factor] vom Kandidaten-Score abgezogen. Issue #36: HARD nutzt
-     * die vollen Parameter, MEDIUM die abgeschwächte #31-light-Variante.
+     * mit [factor] vom Kandidaten-Score abgezogen. Nur HARD nutzt diese
+     * Simulation; MEDIUM bleibt rein greedy und ruft diese Klasse nicht auf.
      *
      * Ass-Stapel-Züge (Score 100/99) bleiben ausdrücklich unbestraft: Sie
      * sind immer stärker als jeder andere Zug und dürfen durch die
@@ -155,18 +155,12 @@ internal class AiOpponentReply(
         internal const val OPPONENT_REPLY_FACTOR = 0.5
 
         /**
-         * Issue #36 (#31-light): MEDIUM simuliert nur die zwei besten
-         * Kandidaten auf der Zustandskopie – die Stufe soll die Gegenzug-
-         * Logik andeutungsweise nutzen, aber deutlich schwächer bleiben.
+         * Früherer #31-light-Parameter. Bleibt für Quellkompatibilität
+         * erhalten; MEDIUM simuliert seit der Greedy-Umstellung nicht mehr.
          */
         internal const val OPPONENT_REPLY_TOP_N_MEDIUM = 2
 
-        /**
-         * Issue #36 (#31-light): MEDIUM zieht nur ein Viertel des geschenkten
-         * Gegenzugs ab – ein typischer 89-Punkte-Streit, der dem Gegner einen
-         * 100er schenkt, bleibt mit 89 - 25 = 64 unter einem ruhigen 70er-
-         * Zug, aber die Abstufung ist deutlich weicher als bei HARD.
-         */
+        /** Früherer #31-light-Faktor, ebenfalls nur noch aus Kompatibilitätsgründen. */
         internal const val OPPONENT_REPLY_FACTOR_MEDIUM = 0.25
     }
 }

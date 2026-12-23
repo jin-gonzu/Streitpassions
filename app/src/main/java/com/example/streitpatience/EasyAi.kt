@@ -11,10 +11,11 @@ package com.example.streitpatience
  *   gegnerische Stapel (Streit) und auf die eigene Ablage kommen nicht als
  *   Kandidaten in Frage – die eigene Ablage bleibt dem Zugende-Fallback
  *   in [AiPlayer.fallbackAction] vorbehalten.
- * - FEHLERQUOTE: Mit [errorRate] wird statt des besten ein zufälliger
- *   Kandidat aus dem friedlichen Pool gewählt (kann zufällig auch der
- *   beste sein). Dadurch spielt die KI suboptimal, aber deterministisch
- *   über den seeded Random von [AiPlayer].
+ * - FEHLERQUOTE: Mit [errorRate] = 0.75 wird statt des besten ein zufälliger
+ *   Kandidat aus dem friedlichen Pool gewählt. Nur in 25 % der Fälle geht es
+ *   direkt um den besten Zug; ein Fehlerzug kann ihn zufällig trotzdem treffen.
+ *   Dadurch spielt die KI meist suboptimal, aber deterministisch über den
+ *   seeded Random von [AiPlayer].
  * - PFLICHTZÜGE: Die KI prüft nicht auf Pflichtzüge und priorisiert
  *   Ass-Stapel-Züge nicht zwangsweise – offene Pflichtzüge werden so
  *   regelmäßig übersehen (der Gegner darf dann "Stopp!" rufen). Die
@@ -69,7 +70,8 @@ internal class EasyAi(
             val fresh = candidates.filter { boardKeyAfterMove(game, it.first) !in loopGuard }
             if (fresh.isNotEmpty()) fresh else candidates
         } else candidates
-        // Fehlerquote: zufälliger statt bester Zug.
+        // 75 % Fehlerquote: zufälliger statt bester Zug. Nur die übrigen
+        // 25 % wählen direkt den besten Kandidaten.
         if (random.nextDouble() < errorRate) return pool[random.nextInt(pool.size)].first
         // Bester Kandidat; bei Gleichstand gewinnt der zuerst gesammelte.
         var best = pool.first()
@@ -90,8 +92,8 @@ internal class EasyAi(
     }
 
     companion object {
-        /** Anteil zufälliger statt bester Züge (0.35 = etwa jeder dritte Zug). */
-        const val DEFAULT_ERROR_RATE = 0.35
+        /** Anteil zufälliger statt bester Züge (0.75 = nur 25 % direkt beste Züge). */
+        const val DEFAULT_ERROR_RATE = 0.75
         /** Tableau-Umsortierung ist erlaubt, aber niedrig priorisiert. */
         private const val TABLEAU_SHUFFLE_SCORE = 40
         /** Folgen-Zug (Hausregel), wie bisher zwischen Freistelle (80) und Aufbau (70). */

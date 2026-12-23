@@ -17,21 +17,18 @@ package com.example.streitpatience
  *    Ass-Stapel-/Tableau-Material zu wertvoll, um sie im gegnerischen
  *    Dreizehner zu begraben)
  * 5. Tableau-Karte auf einen gegnerischen Stapel – "Streit" (89 Punkte;
- *    Issue #53: auf 0 abgewertet, wenn die bewegte Karte der einzige
- *    Ass-Stapel-/Tableau-Landeplatz der bekannten nächsten Handkarte ist –
- *    die Handkarte stürbe sonst nach dem Streit auf der eigenen Ablage)
+ *    Issue #53: nur HARD wertet auf 0 ab, wenn die bewegte Karte der einzige
+ *    Ass-Stapel-/Tableau-Landeplatz der bekannten nächsten Handkarte ist)
  * 6. Freistelle auf dem Tableau erschaffen durch Umsortierung (80 Punkte;
- *    Issue #34: nur wenn die KI im selben Zug eine eigene Folgekarte
- *    (aufgedeckte Hand-Top oder Reserve-Top) laut baseCanMove auf das
- *    leere Feld legen kann; sonst wird der Zug auf 0 abgewertet)
+ *    Issue #34: nur mit eigener Folgekarte auf dem leeren Feld. HARD darf
+ *    verdeckte Spitzen einbeziehen, MEDIUM ausschließlich offene Karten)
  * 7. Kartenfolge im Tableau gemeinsam verschieben (75 Punkte, Issue #33:
  *    nur wenn die Hausregel aktiviert ist; +5 wenn die Folge ihre Spalte
  *    komplett leert, -5 wenn sie ein leeres Tableau-Feld belegt)
  * 8. Eigene Karte ins belegte Tableau (70 Punkte)
  * 9. Eigene Karte auf eine leere Tableau-Freistelle (69 Punkte; Issue #30:
- *    gegnerische Karten vom eigenen 13er-Stapel, die dort direkt auf ihrem
- *    Vorgänger aufsetzen, werden auf 0 abgewertet - der Gegner stapelt sie
- *    sonst sofort zurueck)
+ *    nur HARD wertet gegnerische Karten vom eigenen 13er-Stapel auf 0 ab,
+ *    wenn sie direkt auf ihrem verdeckten Vorgänger aufsetzen)
  *
  * Issue #35 (Phasen-/Rennbewertung): Wer zuerst seine Restkarten (Hand +
  * Ablage + Dreizehner) los ist, gewinnt. Je nach Verhältnis der Restkarten
@@ -51,29 +48,21 @@ package com.example.streitpatience
  * Reine Kotlin-Logik ohne Android-Abhängigkeiten, damit sie in
  * Unit-Tests vollständige Züge spielen kann.
  *
- * Issue #40 (Ausgrab-Kette): Ein Tableau→Tableau-Zug, der eine Karte
- * freilegt (Quellstapel hält danach noch Karten), bleibt in scoreMove()
- * mit 0 Punkten unter der Mindestpunktzahl – die KI könnte eingegrabene
- * Karten nie freilegen. bestMove() gibt solchen Vorbereitungs-Zügen
- * deshalb einen Kettenwert: Basis-Score plus Faktor × Score des besten
- * eigenen Folgezug im selben Zug (Tiefe 1), ermittelt auf einer Zustands-
- * kopie (serialize/deserialize wie in rankByOpponentReply(), Issue #31).
- * Ein Prefilter simuliert nur, wenn die neu aufgedeckte Karte schon jetzt
- * ein sofortiges Ziel hat (foundation-fertig, Streit-Passung, Tableau-
- * Ziel). Die Greedy-Schleife in takeTurn() zieht die Restkette danach
- * automatisch. Stufen (Issue #36-Modell): HARD wichtet den Folgezug zur
- * Hälfte (ein 100er-Folgezug hebt den Vorbereitungs-Zug auf 85 – zwischen
- * Freistelle 80 und Streit 89). MEDIUM nutzt die Kette mit Viertel-Faktor
- * ausschließlich als Notausgang, wenn sonst kein regulärer Kandidat existiert;
- * EASY bewertet gar keine Kette. Auf-0-abgewertete Züge aus #30/#32/#34 bleiben
- * verboten: Der Kettenwert greift ausschließlich bei der sonst unbewerteten
+ * Issue #40 (Ausgrab-Kette, nur HARD): Ein Tableau→Tableau-Zug, der eine
+ * Karte freilegt, bleibt in scoreMove() unter der Mindestpunktzahl. HARD
+ * gibt solchen Vorbereitungs-Zügen deshalb einen Kettenwert aus Basis-Score
+ * plus Faktor × Score des besten eigenen Folgezugs, ermittelt auf einer
+ * Zustandskopie. Die Greedy-Schleife in takeTurn() zieht die Restkette danach
+ * automatisch. EASY und MEDIUM verwenden keine Ausgrab-Ketten und keine
+ * Zug-Simulation. Auf-0-abgewertete Züge aus #30/#32/#34 bleiben verboten:
+ * Der Kettenwert greift ausschließlich bei der sonst unbewerteten
  * Tableau-Umsortierung, nicht bei den abgewerteten Zugklassen.
  */
 class AiPlayer(
     val player: Int = 1,
     /** Schwierigkeitsgrad der Zugauswahl (Issue #17); Default = bisherige Logik. */
     private val difficulty: AiDifficulty = AiDifficulty.HARD,
-    /** Seed des Zufallsgenerators: festes Seed = reproduzierbare Züge (Tests). */
+    /** Seed des EASY-Zufallsgenerators: festes Seed = reproduzierbare Züge (Tests). */
     seed: Long = DEFAULT_SEED,
     /**
      * Issue #35 (#36/#17): Restkarten-Vorsprung (eigene weniger als der
@@ -90,7 +79,7 @@ class AiPlayer(
 ) {
 
     /**
-     * Zufallsgenerator der Zugauswahl (EASY/MEDIUM); über das Seed steuerbar.
+     * Zufallsgenerator der EASY-Zugauswahl; über das Seed steuerbar.
      * Das Seed wird gestreut (SplitMix64-Finalizer), damit aufeinanderfolgende
      * Seeds (z. B. Millisekunden-Zeitstempel) keine korrelierten Züge liefern.
      */
@@ -137,7 +126,7 @@ class AiPlayer(
      * [planBaseKey] den Zustand bei der Planung, [planPos] die Abarbeitungs-
      * position. Ändert sich der echte Zustand (z. B. neu aufgedeckte Karte
      * am Dreizehner/der Hand oder eine externe Änderung), wird neu geplant.
-     * EASY/MEDIUM planen nicht – sie entscheiden pro Schritt (Zufall pro Schritt).
+     * EASY/MEDIUM planen nicht: EASY wählt zufällig, MEDIUM pro Schritt greedy.
      */
     private val turnPlan = mutableListOf<AiAction>()
     private val planAfterKeys = mutableListOf<String>()
@@ -655,15 +644,13 @@ class AiPlayer(
 
     /**
      * Bester vorhandener Zug über der Mindestpunktzahl, sonst null.
-     * Die Auswahl unter den bewerteten Kandidaten richtet sich nach dem
-     * Schwierigkeitsgrad (Issue #17): HARD = bester Zug, diesmal mit
-     * 1-Ply-Gegenzug-Bewertung (Issue #31), MEDIUM = zur Hälfte bester /
-     * zur Hälfte Zufallszug, EASY = Zufallszug. Issue #36 befüllt die Stufen
-     * mit den Heuristiken: MEDIUM bewertet Gegenzüge abgeschwächt (#31-light),
-     * nutzt weite Phasen-Schwellwerte (#35) und gräbt eingegrabene Karten nur
-     * als Notausgang ohne regulären Kandidaten frei. EASY bleibt auf der Basis-
-     * Bewertung ohne Phasen-Modi. Bei Score-Gleichstand der 99er-Klasse
-     * geht die Reserve vor der Hand (99er-Tiebreak, siehe bestCandidate).
+     * HARD bewertet zusätzlich Gegenzüge und plant später mit Simulation.
+     * MEDIUM wählt deterministisch den besten aktuellen Greedy-Score: keine
+     * Zufallsauswahl, keine Gegenzug- oder Ausgrab-Simulation und kein Wissen
+     * über verdeckte Folgekarten. Angriffe werden in [AiScoring] um 25 %
+     * reduziert. EASY verwendet ohnehin die eigene Auswahl in [EasyAi].
+     * Bei Score-Gleichstand der 99er-Klasse geht die Reserve vor der Hand
+     * (99er-Tiebreak, siehe bestCandidate).
      */
     private fun bestMove(game: Game): AiAction.CardMove? {
         if (BuildConfig.DEBUG) GameLog.add("KI bestMove: allPiles=${game.allPiles.size} scanne... (Schwierigkeit=$difficulty)")
@@ -673,12 +660,15 @@ class AiPlayer(
             for (to in game.allPiles) {
                 if (from === to) continue
                 val score = scoreMove(game, from, to)
-                // Issue #40 (Ausgrab-Kette): Bleibt die Basis-Bewertung unter
-                // der Mindestpunktzahl, bekommt ein Vorbereitungs-Zug im
-                // Tableau (Quellstapel hält danach noch Karten) stattdessen
-                // einen Kettenwert aus der Zug-Simulation (EASY: keine Kette).
+                // Issue #40 (Ausgrab-Kette): Nur HARD darf bei einer zu
+                // niedrigen Basis-Bewertung eine Zug-Simulation für einen
+                // Kettenwert starten. MEDIUM bleibt vollständig greedy.
                 val effectiveScore =
-                    if (score > MIN_MOVE_SCORE) score else digChainScore(game, from, to)
+                    if (score > MIN_MOVE_SCORE || difficulty != AiDifficulty.HARD) {
+                        score
+                    } else {
+                        digChainScore(game, from, to)
+                    }
                 if (effectiveScore > MIN_MOVE_SCORE) {
                     candidates.add(AiAction.Play(from, to) to effectiveScore)
                     if (BuildConfig.DEBUG) {
@@ -710,46 +700,17 @@ class AiPlayer(
                 }
             }
         }
-        // MEDIUM-Notausgang gegen vermeidbare Blockaden: Nur wenn weder ein
-        // regulärer Einzel- noch ein Folgen-Zug bewertet ist, dürfen
-        // Vorbereitungszüge mit nachweisbarem Folgezug die eingegrabene Karte
-        // freilegen. Bei vorhandenen regulären Kandidaten bleibt die bisherige
-        // MEDIUM-Auswahl unverändert; EASY und HARD nutzen diesen Zweig nicht.
-        if (candidates.isEmpty() && difficulty == AiDifficulty.MEDIUM) {
-            for (from in game.allPiles) {
-                if (!game.isSource(from)) continue
-                for (to in game.allPiles) {
-                    if (from === to) continue
-                    val score = digChains.mediumEscapeScore(game, from, to)
-                    if (score > MIN_MOVE_SCORE) {
-                        candidates.add(AiAction.Play(from, to) to score)
-                        if (BuildConfig.DEBUG) {
-                            GameLog.add("KI bestMove: MEDIUM-Notausgang ${GameLog.pile(from)} -> " +
-                                "${GameLog.pile(to)} Score=$score")
-                        }
-                    }
-                }
-            }
-        }
         if (candidates.isEmpty()) {
             if (BuildConfig.DEBUG) GameLog.add("KI bestMove: fertig, keine Kandidaten")
             return null
         }
-        // Issue #31 (Minimax-lite) + Issue #36 (Stufen-Mapping): HARD bewertet
-        // zusätzlich, welchen stärksten Zug der Kandidat dem Gegner schenkt
-        // (voll: Top-4, Faktor 0.5); MEDIUM bewertet dieselbe Gegenzug-Logik
-        // nur abgeschwächt (#31-light: Top-2, Faktor 0.25). EASY bleibt
-        // bewusst auf der Basis-Bewertung. Die Kandidatenliste selbst bleibt
-        // jeweils unverändert.
-        val ranked = when (difficulty) {
-            AiDifficulty.HARD ->
-                rankByOpponentReply(game, candidates, AiOpponentReply.OPPONENT_REPLY_TOP_N, AiOpponentReply.OPPONENT_REPLY_FACTOR)
-            AiDifficulty.MEDIUM ->
-                rankByOpponentReply(
-                    game, candidates,
-                    AiOpponentReply.OPPONENT_REPLY_TOP_N_MEDIUM, AiOpponentReply.OPPONENT_REPLY_FACTOR_MEDIUM
-                )
-            AiDifficulty.EASY -> candidates
+        // Issue #31 (Minimax-lite): Nur HARD bewertet per Simulation, welchen
+        // stärksten Zug der Kandidat dem Gegner schenkt (Top-4, Faktor 0.5).
+        // MEDIUM und EASY behalten die unmittelbare Greedy-Bewertung.
+        val ranked = if (difficulty == AiDifficulty.HARD) {
+            rankByOpponentReply(game, candidates, AiOpponentReply.OPPONENT_REPLY_TOP_N, AiOpponentReply.OPPONENT_REPLY_FACTOR)
+        } else {
+            candidates
         }
         // Loop-Schutz: Kandidaten, deren Folgezustand im laufenden KI-Zug schon
         // einmal besucht wurde (Rücksprung/Oszillation), werden gemieden –
@@ -769,9 +730,7 @@ class AiPlayer(
         val best = bestCandidate(game, pool)
         val move = when (difficulty) {
             AiDifficulty.HARD -> best
-            AiDifficulty.MEDIUM ->
-                if (random.nextBoolean()) best
-                else pool[random.nextInt(pool.size)].first
+            AiDifficulty.MEDIUM -> best
             AiDifficulty.EASY -> pool[random.nextInt(pool.size)].first
         }
         if (BuildConfig.DEBUG) {
@@ -915,7 +874,7 @@ class AiPlayer(
          */
         const val DEFAULT_TRAIL_THRESHOLD = 4
 
-        /** Standard-Seed der Zufallsauswahl (reproduzierbar; Tests nutzen eigene Seeds). */
+        /** Standard-Seed der EASY-Zufallsauswahl (Tests nutzen eigene Seeds). */
         const val DEFAULT_SEED = 20261217L
 
         /** Streut das Seed (SplitMix64), damit ähnliche Seeds unabhängige Züge ergeben. */

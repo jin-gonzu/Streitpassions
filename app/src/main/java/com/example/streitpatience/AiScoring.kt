@@ -1,5 +1,7 @@
 package com.example.streitpatience
 
+import kotlin.math.roundToInt
+
 /**
  * Bewertungsheuristik der KI – aus AiPlayer.kt ausgelagert (Refactoring Schritt 3a).
  * Bewertet Züge über scoreMove/scoreSequenceMove, bestimmt die Spiellage (phaseOf)
@@ -42,8 +44,10 @@ internal class AiScoring(
 
     /**
      * Heuristische Bewertung des Zugs from -> to für den Spieler [movingPlayer]
-     * (Issue #31: Standard die KI selbst; für die Gegenzug-Simulation wird
-     * dieselbe Heuristik aus der Perspektive des Gegners bewertet).
+     * (Issue #31: Standard die KI selbst; für die HARD-Gegenzug-Simulation wird
+     * dieselbe Heuristik aus der Perspektive des Gegners bewertet). MEDIUM
+     * überspringt alle Look-aheads auf verdeckte Folgekarten und reduziert
+     * Angriffe nach der Phasen-Bewertung um 25 %.
      */
     fun scoreMove(game: Game, from: Pile, to: Pile, movingPlayer: Int = player): Int {
         if (!game.canMove(from, to)) return 0
@@ -80,8 +84,8 @@ internal class AiScoring(
                     (isFoundationReady(game, from) || hasImmediateTableauTarget(game, from)) -> 0
                 else -> 90
             }
-            // Issue #53: Der Streit mit einer Tableau-Karte bleibt nur dann
-            // 89 Punkte wert, wenn er der bekannten nächsten Handkarte des
+            // Issue #53 (nicht für MEDIUM): Der Streit mit einer Tableau-Karte
+            // bleibt nur dann 89 Punkte wert, wenn er der bekannten nächsten Handkarte des
             // ziehenden Spielers nicht deren EINZIGEN Ass-Stapel-/Tableau-
             // Landeplatz wegnimmt. Sonst stirbt die Handkarte nach dem Streit
             // auf der eigenen Ablage (Zugende mit Tempo-Verlust) und der Zug
@@ -89,14 +93,22 @@ internal class AiScoring(
             // die Abschaltung greift damit auch im Rückstand (89+15=104
             // überholt sonst den Hand→Tableau-Zug mit 70 Punkten).
             fromTableau && toOpponent ->
-                if (streitBuriesSoleHandCardTarget(game, from, movingPlayer)) 0 else 89
-            // Zusätzliche Freistelle auf dem Tableau erschaffen: Ziel ist leer,
-            // Quelle hat nur die eine Karte und ist danach ebenfalls leer.
+                if (difficulty == AiDifficulty.MEDIUM) {
+                    // MEDIUM kennt die nächste verdeckte Handkarte nicht und
+                    // simuliert ihr Aufdecken nicht.
+                    89
+                } else if (streitBuriesSoleHandCardTarget(game, from, movingPlayer)) {
+                    0
+                } else {
+                    89
+                }
+            // Zusätzliche Freistelle auf dem Tableau erschaffen: Das Ziel ist
+            // belegt, die Quelle hat nur eine Karte und wird danach leer.
             // Issue #34: Die Freistelle ist nur etwas wert, wenn die KI im
-            // selben Zug eine eigene Folgekarte (aufgedeckte Hand-Top oder
-            // Reserve-Top) dorthin legen kann – sonst nützte sie nur dem
-            // Gegner, und der Zug wird auf 0 abgewertet (konsistent zu
-            // #30/#32).
+            // selben Zug eine eigene Folgekarte (Hand-Top oder Reserve-Top)
+            // dorthin legen kann – sonst nützte sie nur dem Gegner, und der
+            // Zug wird auf 0 abgewertet (konsistent zu #30/#32). MEDIUM
+            // berücksichtigt dabei keine verdeckten Folgekarten.
             // Tableau→Tableau: Konsolidierung auf einen belegten Stapel
             // (from.size > 1). Nur HARD bewertet das – EASY/MEDIUM sind rein
             // greedy und sollen keine Tableau-Umsortierung spielen (sonst
@@ -106,8 +118,16 @@ internal class AiScoring(
                 difficulty == AiDifficulty.HARD ->
                 if (exposedCardHasImmediateTarget(game, from, player)) TABLEAU_CONSOLIDATE_SCORE
                 else TABLEAU_CONSOLIDATE_LOW_SCORE
-            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 ->
-                if (hasFollowUpCardForEmptyTableau(game, movingPlayer)) 80 else 0
+            fromTableau && to.type == PileType.TABLEAU && to.top != null && from.cards.size == 1 -> {
+                // MEDIUM kennt nur bereits offene Folgekarten. Der Look-ahead
+                // auf verdeckte Hand-/Reserve-Spitzen bleibt HARD vorbehalten.
+                val hasFollowUp = if (difficulty == AiDifficulty.MEDIUM) {
+                    hasVisibleFollowUpCardForEmptyTableau(game, movingPlayer)
+                } else {
+                    hasFollowUpCardForEmptyTableau(game, movingPlayer)
+                }
+                if (hasFollowUp) 80 else 0
+            }
             ownSource && to.type == PileType.TABLEAU && to.top != null -> 70
             ownSource && to.type == PileType.TABLEAU && to.top == null -> {
                 // Issue #30: Eine gegnerische Karte (owner != player) vom eigenen
@@ -118,8 +138,10 @@ internal class AiScoring(
                 // die Karte nicht auf ihrem Vorgänger auf (z. B. liegt 9♠ nicht
                 // direkt unter der gezogenen Karte), bleibt die alte Bewertung –
                 // der Gegner kann die Karte dann nicht zurückstapeln.
+                // MEDIUM liest dafür keine verdeckte Vorgängerkarte aus.
                 val card = from.top
-                if (from.type == PileType.RESERVE && card != null && card.owner != player &&
+                if (difficulty != AiDifficulty.MEDIUM &&
+                    from.type == PileType.RESERVE && card != null && card.owner != player &&
                     sitsOnFittingPredecessor(from, card)
                 ) 0 else 69
             }
@@ -136,13 +158,18 @@ internal class AiScoring(
         val tempoMove = to.type == PileType.FOUNDATION ||
             (ownSource && to.type == PileType.TABLEAU)
         val blockingMove = toOpponent
-        return when (phaseOf(game, movingPlayer)) {
+        val phasedScore = when (phaseOf(game, movingPlayer)) {
             AiPhase.FUEHRUNG ->
                 base + (if (tempoMove) FUEHRUNG_TEMPO_BONUS else 0) -
                     (if (blockingMove) FUEHRUNG_BLOCK_ABZUG else 0)
             AiPhase.RUECKSTAND ->
                 base + (if (blockingMove) RUECKSTAND_BLOCK_BONUS else 0)
             AiPhase.STATUS_QUO -> base
+        }
+        return if (difficulty == AiDifficulty.MEDIUM && blockingMove) {
+            (phasedScore * MEDIUM_ATTACK_FACTOR).roundToInt()
+        } else {
+            phasedScore
         }
     }
 
@@ -202,6 +229,9 @@ internal class AiScoring(
          * (sie verbraucht damit eine Freistelle).
          */
         private const val SEQUENCE_EMPTY_TARGET_PENALTY = 5
+
+        /** MEDIUM bewertet Angriffe nach der Phasen-Bewertung nur zu 75 %. */
+        private const val MEDIUM_ATTACK_FACTOR = 0.75
 
         /**
          * Issue #35: In Führung werden Tempo-Züge um diesen Bonus aufgewertet
