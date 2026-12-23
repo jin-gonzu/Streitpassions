@@ -64,7 +64,9 @@ class AiPlayerTest {
 
     @Test
     fun testChooseAction_StoppActivePlaysFoundationBeforeReserveReveal() {
-        for (difficulty in AiDifficulty.values()) {
+        // MEDIUM und HARD erzwingen den offenen Foundation-Pflichtzug, bevor
+        // die verdeckte Reserve-Top umgedreht wird. EASY siehe Gegentest unten.
+        for (difficulty in listOf(AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
             val game = Game()
             game.rules = GameRules(
                 stoppRuleEnabled = true,
@@ -97,6 +99,38 @@ class AiPlayerTest {
             assertFalse("Der 13er-Stapel darf bei offenem Pflichtzug nicht umgedreht werden",
                 game.reserves[1].top!!.faceUp)
         }
+    }
+
+    @Test
+    fun testChooseAction_StoppActiveEasyOverlooksFoundationAndReveals() {
+        // Gegenstück für die leichte KI (EasyAi): EASY übersieht den offenen
+        // Pflichtzug bewusst und deckt die verdeckte Reserve-Top auf, statt den
+        // Pflichtzug zu spielen. Durch das Aufdecken bei offenem Pflichtzug
+        // entsteht ein Stopp-Anspruch gegen die KI – der menschliche Spieler
+        // kann jetzt "Stopp!" rufen.
+        val game = Game()
+        game.rules = GameRules(
+            stoppRuleEnabled = true,
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = true,
+            autoRevealReserveTop = false
+        )
+        game.allPiles.forEach { it.cards.clear() }
+        game.clearMoveHistory()
+        game.resetGameState()
+        game.currentPlayer = 1
+        game.foundations[0].cards.add(card(Suit.PIK, 12, 0))
+        game.hands[1].cards.add(card(Suit.PIK, 13))
+        game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+        assertTrue(game.hasFoundationMove(1))
+
+        val ai = AiPlayer(1, AiDifficulty.EASY)
+        val action = ai.chooseAction(game)
+        assertEquals("EASY übersieht den Pflichtzug und deckt auf", AiAction.TapReserve, action)
+        assertTrue(ai.executeNext(game))
+        assertTrue("Die Reserve-Top wird aufgedeckt", game.reserves[1].top!!.faceUp)
+        assertEquals("Aufdecken bei offenem Pflichtzug erzeugt einen Stopp-Anspruch gegen die KI",
+            1, game.stoppClaimableFor)
     }
 
     @Test
