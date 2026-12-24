@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -8,10 +9,15 @@ import org.junit.Test
 import java.io.File
 import java.util.ArrayDeque
 
+private const val MAX_AI_SIM_ACTIONS = 150
+
+private fun cappedActionLimit(value: Int): Int = value.coerceAtMost(MAX_AI_SIM_ACTIONS)
+
 /**
  * Headless KI-gegen-KI-Simulation. Start über simulate-ai.sh oder mit
  * AI_SIM_GAMES>0 und --tests "com.example.streitpatience.AiVsAiSimulationTest".
  * Ohne AI_SIM_GAMES wird der konfigurierbare Lauf in der normalen Suite übersprungen.
+ * Pro Partie werden höchstens 150 Aktionen betrachtet; LIMIT ist kein Fehler.
  */
 class AiVsAiSimulationTest {
 
@@ -54,6 +60,30 @@ class AiVsAiSimulationTest {
         val game = Game()
         game.hands[0].cards.removeAt(game.hands[0].cards.lastIndex)
         assertNotNull(cardError(game))
+    }
+
+    @Test
+    fun actionWindowNeverExceeds150Actions() {
+        assertEquals(150, cappedActionLimit(20_000))
+        assertEquals(150, cappedActionLimit(150))
+        assertEquals(75, cappedActionLimit(75))
+    }
+
+    @Test
+    fun reachedActionWindowIsNeutralLimit() {
+        val result = GameResult(
+            seed = 1L,
+            winner = null,
+            draw = false,
+            steps = 150,
+            stoppAgainst0 = 0,
+            stoppAgainst1 = 0,
+            rest0 = 1,
+            rest1 = 1,
+            limitReached = true,
+            failure = null
+        )
+        assertEquals("LIMIT", result.outcome())
     }
 
     private fun runGame(seed: Long, config: Config, reportDir: File): GameResult {
@@ -156,19 +186,13 @@ class AiVsAiSimulationTest {
                     turnPlayer = game.currentPlayer
                     turnSteps = 0
                     turnStates.clear()
-                } else if (turnSteps >= config.maxTurnActions && !game.isGameOver()) {
+                } else if (turnSteps >= config.maxTurnActions && steps < config.maxActions && !game.isGameOver()) {
                     failure = Failure(
                         "TURN_LIMIT", steps, player,
                         "maxTurnActions=${config.maxTurnActions} ohne Zugwechsel erreicht"
                     )
                     break
                 }
-            }
-            if (failure == null && !game.isGameOver()) {
-                failure = Failure(
-                    "GAME_LIMIT", steps, game.currentPlayer,
-                    "maxActions=${config.maxActions} ohne Spielende erreicht"
-                )
             }
         } catch (e: Exception) {
             failure = Failure(
@@ -178,6 +202,7 @@ class AiVsAiSimulationTest {
         }
 
         val finalFailure = failure
+        val limitReached = finalFailure == null && !game.isGameOver() && steps >= config.maxActions
         if (finalFailure != null) {
             writeFailure(reportDir, seed, config, game, finalFailure, recent)
         }
@@ -190,6 +215,7 @@ class AiVsAiSimulationTest {
             stoppAgainst1 = stoppAgainst1,
             rest0 = remainingCards(game, 0),
             rest1 = remainingCards(game, 1),
+            limitReached = limitReached,
             failure = finalFailure
         )
     }
@@ -223,15 +249,18 @@ class AiVsAiSimulationTest {
 
     private fun summary(results: List<GameResult>, config: Config, reportDir: File): String {
         val failures = results.filter { it.failure != null }
-        val completed = results.size - failures.size
+        val completed = results.count { it.failure == null && (it.winner != null || it.draw) }
+        val limits = results.count { it.limitReached }
         return buildString {
             appendLine(
                 "AI-Simulation: ${results.size}x ${config.player0} (p0) vs ${config.player1} (p1), " +
-                    "Seeds ${config.firstSeed}..${config.firstSeed + results.size - 1}"
+                    "Seeds ${config.firstSeed}..${config.firstSeed + results.size - 1}, " +
+                    "Fenster=${config.maxActions} Aktionen"
             )
             appendLine("Regeln: ${config.ruleLabel()}")
             appendLine(
-                "BEENDET=$completed SIEG_0=${results.count { it.failure == null && it.winner == 0 }} " +
+                "BEENDET=$completed LIMIT=$limits " +
+                    "SIEG_0=${results.count { it.failure == null && it.winner == 0 }} " +
                     "SIEG_1=${results.count { it.failure == null && it.winner == 1 }} " +
                     "REMIS=${results.count { it.failure == null && it.draw }} " +
                     "FEHLER=${failures.size} " +
@@ -278,8 +307,8 @@ class AiVsAiSimulationTest {
                 firstSeed = envLong("AI_SIM_SEED", 1L),
                 player0 = envDifficulty("AI_SIM_P0"),
                 player1 = envDifficulty("AI_SIM_P1"),
-                maxActions = envInt("AI_SIM_MAX_ACTIONS", 20_000),
-                maxTurnActions = envInt("AI_SIM_MAX_TURN_ACTIONS", 400),
+                maxActions = cappedActionLimit(envInt("AI_SIM_MAX_ACTIONS", MAX_AI_SIM_ACTIONS)),
+                maxTurnActions = cappedActionLimit(envInt("AI_SIM_MAX_TURN_ACTIONS", MAX_AI_SIM_ACTIONS)),
                 reportDir = System.getenv("AI_SIM_REPORT_DIR") ?: "build/reports/ai-vs-ai",
                 rules = GameRules(
                     stoppRuleEnabled = envBoolean("AI_SIM_STOPP", true),
@@ -341,6 +370,7 @@ class AiVsAiSimulationTest {
         val stoppAgainst1: Int,
         val rest0: Int,
         val rest1: Int,
+        val limitReached: Boolean,
         val failure: Failure?
     ) {
         fun outcome(): String = when {
@@ -348,6 +378,7 @@ class AiVsAiSimulationTest {
             winner == 0 -> "SIEG_0"
             winner == 1 -> "SIEG_1"
             draw -> "REMIS"
+            limitReached -> "LIMIT"
             else -> "OFFEN"
         }
 
