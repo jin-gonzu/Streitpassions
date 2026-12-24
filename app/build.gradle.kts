@@ -77,7 +77,7 @@ android {
 dependencies {
     // AndroidX Core
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
 
     // Coroutines (für UpdateManager)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
