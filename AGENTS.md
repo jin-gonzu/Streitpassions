@@ -74,7 +74,7 @@ Spielregeln, `Game.kt`, UI oder andere KI-Stufen nicht im Rahmen einer einzelnen
 - **Annehmen:** `acceptDrawOffer()` setzt `isDraw`. **Ablehnen:** `declineDrawOffer()` setzt die Wiederholungszählung auf 0, ohne die aktuelle Stellung als neue Wiederholung zu zählen.
 - Ohne UI-Callback und in KI-vs-KI wird das Angebot automatisch angenommen.
 - Zählung und Angebot sind in JSON, Parcel und `restoreFrom()` enthalten. Ein vorhandener Sieg hat Vorrang.
-- Aktueller Stand: Online-Multiplayer (TCP) mit `MultiplayerProtocol.VERSION = 5` und `GameRules.RULES_JSON_VERSION = 4`.
+- Aktueller Stand: Online-Multiplayer (TCP) mit `MultiplayerProtocol.VERSION = 7` und `GameRules.RULES_JSON_VERSION = 4`. Raum bleibt bei Verbindungsverlust offen (Lobby-Nachrichten `peer_left`/`peer_joined`, Rejoin mit freiem Spieler-Slot); Raum-Host-Rolle (Code sehen, Neustart-Recht) ist entkoppelt vom Spieler-Index.
 
 ---
 
