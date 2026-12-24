@@ -458,10 +458,9 @@ class GameView(context: Context) : BaseGameView(context) {
         // offen ist; sonst zeigt die Zeile die Statuszeile.
         renderer.drawActionsBar(canvas, isStoppClaimable() && stoppClaimAllowed())
 
-        // Debug-Builds: Badge, wann der Spieler gegen die KI einen Fehler gemacht
-        // hat und klopfen könnte (offener Stopp-Anspruch gegen Spieler 0) –
-        // im Release wird dieser Aufruf über BuildConfig.DEBUG nie erreicht.
-        if (BuildConfig.DEBUG) renderer.drawDebugStoppIndicator(canvas)
+        // Lernhinweis in Debug und Release: offener Stopp-Anspruch gegen den
+        // menschlichen Spieler – die KI könnte klopfen.
+        renderer.drawStoppIndicator(canvas)
         renderer.drawInspectOverlay(canvas)
         // 13er-Stapel-Inspektion (Issue #41): zentrale Ansicht der Basis,
         // über allem außer dem End-Screen.

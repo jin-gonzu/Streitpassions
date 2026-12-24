@@ -503,38 +503,39 @@ internal class GameViewRenderer(private val view: GameView) {
         }
     }
 
-    // ========== Debug-Indikator „Klopfen möglich“ (nur Debug-Builds) ==========
+    // ========== Lernhinweis „Klopfen möglich“ ==========
 
     /** Vorheriger stoppClaimableFor-Wert für die Flanken-Erkennung im GameLog. */
-    private var prevDebugStoppClaimable: Int? = null
+    private var prevStoppClaimable: Int? = null
 
     /**
-     * Nur Debug (Aufruf in GameView.onDraw hinter BuildConfig.DEBUG): Badge,
-     * sobald gegen den menschlichen Spieler („ich“, gegen die KI Spieler 0) ein
-     * offener Stopp-Anspruch besteht – die KI also „Stopp!“ rufen könnte
-     * (game.stoppClaimableFor == 0). Das Badge liegt zentriert direkt über der
-     * unteren Interaktionszeile (mit Klopfen-Pille) und nennt den übersehenen
-     * Pflichtzug (game.stoppClaimableMove). Im Release-Build wird die Funktion
-     * nie aufgerufen.
+     * Lernhinweis in Debug und Release: Badge, sobald gegen den menschlichen
+     * Spieler (Spieler 0) ein offener Stopp-Anspruch besteht – die KI also
+     * „Stopp!“ rufen könnte (game.stoppClaimableFor == 0). Das Badge liegt
+     * zentriert direkt über der unteren Interaktionszeile und nennt den
+     * übersehenen Pflichtzug (game.stoppClaimableMove). Nur die technische
+     * Flanken-Protokollierung bleibt auf Debug-Builds begrenzt.
      */
-    fun drawDebugStoppIndicator(canvas: Canvas) {
+    fun drawStoppIndicator(canvas: Canvas) {
         val g = view.game
         val claimable = g.stoppClaimableFor
-        if (g.vsAi && !g.isGameOver() && claimable == 0 && prevDebugStoppClaimable != 0) {
+        if (BuildConfig.DEBUG && g.vsAi && !g.isGameOver() &&
+            claimable == 0 && prevStoppClaimable != 0
+        ) {
             val m = g.stoppClaimableMove
             GameLog.add(
                 "DEBUG Stopp-Anspruch gegen Spieler 0 (ich) offen – KI könnte klopfen" +
                     (m?.let { " – Pflichtzug: ${GameLog.card(it.second)} ${it.first.type} -> ${it.third.type}" } ?: "")
             )
         }
-        prevDebugStoppClaimable = claimable
+        prevStoppClaimable = claimable
         if (!g.vsAi || g.isGameOver() || claimable != 0) return
 
         val u = (view.width / REF_W).coerceAtLeast(1f)
         val move = g.stoppClaimableMove
         val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
         val lines = listOf(
-            "DEBUG: Stopp! möglich",
+            "Stopp! möglich",
             "KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
         )
 
