@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.StateSnapshot
 import kotlin.math.roundToInt
 
 /**
@@ -83,8 +84,7 @@ internal class AiOpponentReply(
         val fromIndex = game.allPiles.indexOf(move.from)
         val toIndex = game.allPiles.indexOf(move.to)
         if (fromIndex < 0 || toIndex < 0) return 0
-        val sim = Game.emptyState()
-        sim.deserialize(snapshot)
+        val sim = StateSnapshot.ofJson(snapshot).game
         val executed = when (move) {
             is AiAction.Play -> sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
             is AiAction.PlaySequence ->

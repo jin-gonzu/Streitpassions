@@ -8,9 +8,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Tests für die leichte KI (EasyAi.kt, ersetzt das bisherige EASY-Verhalten):
- * friedfertig (nie auf gegnerische Stapel), nur 25 % direkt beste Züge und
- * sonst zufällige Fehlerzüge, Pflichtzüge werden nicht erzwungen, nie "Stopp!".
+ * Tests für die lernfreundliche EASY-KI: friedfertig, kontrollierte Zufallsauswahl,
+ * regelkonforme Pflichtzüge, strenger Loop-Fallback und nie "Stopp!".
  */
 class EasyAiTest {
 
@@ -50,6 +49,8 @@ class EasyAiTest {
 
     /** BestMoveAndAlternatives: ♠King (Hand) -> Ass-Stapel ist der beste Zug. */
     private fun alternativesScenario(g: Game) {
+        // Statistiktests prüfen die Policy-Auswahl ohne Pflichtzug-Erzwingung.
+        g.rules = g.rules.copy(stoppRuleEnabled = false)
         g.foundations[0].cards.add(card(Suit.PIK, 12, 0))
         g.hands[1].cards.add(card(Suit.PIK, 13, 1))
         g.reserves[1].cards.add(card(Suit.HERZ, 7, 1))
@@ -74,15 +75,18 @@ class EasyAiTest {
     }
 
     @Test
-    fun testEasyDoesNotEnforceMandatoryFoundationMove() {
+    fun testEasyEnforcesMandatoryFoundationMove() {
         // Verdeckte Reserve-Top + offener P1-Pflichtzug (♦2 auf ♦A) + Stopp-Regel:
-        // MEDIUM spielt den Pflichtzug, EASY deckt stattdessen auf (übersieht ihn).
+        // EASY bleibt strategisch einfach, übersieht aber keine Pflichtzüge.
         game.foundations[0].cards.add(card(Suit.KARO, 1, 0))
         game.tableau[0].cards.add(card(Suit.KARO, 2, 0))
         game.reserves[1].cards.add(card(Suit.HERZ, 9, 1, false))
         game.hands[0].cards.add(card(Suit.PIK, 5, 0))
         val easyAction = AiPlayer(1, AiDifficulty.EASY, 1L).chooseAction(game)
-        assertEquals("EASY übersieht den Pflichtzug und deckt auf", AiAction.TapReserve, easyAction)
+        assertTrue("EASY spielt den Pflichtzug", easyAction is AiAction.Play)
+        easyAction as AiAction.Play
+        assertSame(game.tableau[0], easyAction.from)
+        assertSame(game.foundations[0], easyAction.to)
         val mediumAction = AiPlayer(1, AiDifficulty.MEDIUM, 1L).chooseAction(game)
         assertTrue("Kontrolle: MEDIUM spielt den Pflichtzug", mediumAction is AiAction.Play)
     }
@@ -104,7 +108,7 @@ class EasyAiTest {
     }
 
     @Test
-    fun testEasyBestMoveChanceIsLow() {
+    fun testEasyBestMoveChanceRemainsLearningFriendly() {
         alternativesScenario(game)
         var bestCount = 0
         for (seed in 0L until 1000L) {
@@ -113,11 +117,10 @@ class EasyAiTest {
             action as AiAction.Play
             if (action.to === game.foundations[0]) bestCount++
         }
-        // 25 % wählen direkt den besten Zug. Ein zufälliger Fehlerzug kann
-        // ihn zusätzlich treffen; der Messwert liegt deshalb etwas über 25 %.
-        assertTrue("EASY soll den besten Zug nur selten wählen ($bestCount/1000)",
-            bestCount in 200..350)
-        assertTrue("EASY muss meist suboptimal ziehen", bestCount < 500)
+        // Default 65 % direkt bester Zug; die Zufallsauswahl kann ihn zusätzlich
+        // treffen, soll aber weiterhin regelmässig suboptimale Züge erlauben.
+        assertTrue("EASY soll meist, aber nicht immer den besten Zug wählen ($bestCount/1000)",
+            bestCount in 500..999)
     }
 
     @Test

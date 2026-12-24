@@ -12,7 +12,7 @@ import org.junit.Test
  *
  * EASY wählt per seeded Random und ist damit reproduzierbar testbar.
  * MEDIUM und HARD wählen deterministisch:
- * - EASY spielt meist absichtlich suboptimale Züge und bleibt friedfertig.
+ * - EASY wählt kontrollierte zufällige, meist suboptimale Züge und bleibt friedfertig.
  * - MEDIUM nimmt immer den besten aktuellen Greedy-Score ohne Simulation.
  * - HARD behält die bisherige bestMove-Logik und Planung mit Simulation.
  */
@@ -38,6 +38,8 @@ class AiDifficultyTest {
      *   auf die leeren Tableau-Felder
      */
     private fun bestMoveAndAlternatives() {
+        // Strategievergleiche ohne die separate Pflichtzug-Erzwingung.
+        game.rules = game.rules.copy(stoppRuleEnabled = false)
         game.foundations[0].cards.add(card(Suit.PIK, 12, 0))  // Dame ♠: König ♠ passt
         game.hands[1].cards.add(card(Suit.PIK, 13, 1))         // bester Zug: Ass-Stapel
         game.reserves[1].cards.add(card(Suit.HERZ, 7, 1))      // nur Tableau-Kandidaten

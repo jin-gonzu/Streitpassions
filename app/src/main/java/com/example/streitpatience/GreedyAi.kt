@@ -1,5 +1,8 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.GameLegalMoveGenerator
+import com.example.streitpatience.ai.core.LegalMoveGenerator
+
 /**
  * Greedy-Zugauswahl für MEDIUM und HARD als [KiStrategy].
  *
@@ -13,7 +16,8 @@ internal class GreedyAi(
     private val difficulty: AiDifficulty,
     private val scoring: AiScoring,
     private val opponentReply: AiOpponentReply,
-    private val digChains: AiDigChains
+    private val digChains: AiDigChains,
+    private val moveGenerator: LegalMoveGenerator = GameLegalMoveGenerator()
 ) : KiStrategy {
 
     /**
@@ -29,46 +33,35 @@ internal class GreedyAi(
     override fun chooseMove(game: Game, loopGuard: Set<String>): AiAction.CardMove? {
         if (BuildConfig.DEBUG) GameLog.add("KI bestMove: allPiles=${game.allPiles.size} scanne... (Schwierigkeit=$difficulty)")
         val candidates = mutableListOf<Pair<AiAction.CardMove, Int>>()
-        for (from in game.allPiles) {
-            if (!game.isSource(from)) continue
-            for (to in game.allPiles) {
-                if (from === to) continue
-                val score = scoring.scoreMove(game, from, to)
-                // Issue #40 (Ausgrab-Kette): Nur HARD darf bei einer zu
-                // niedrigen Basis-Bewertung eine Zug-Simulation für einen
-                // Kettenwert starten. MEDIUM bleibt vollständig greedy.
-                val effectiveScore =
-                    if (score > MIN_MOVE_SCORE || difficulty != AiDifficulty.HARD) {
-                        score
-                    } else {
-                        digChains.digChainScore(game, from, to)
-                    }
-                if (effectiveScore > MIN_MOVE_SCORE) {
-                    candidates.add(AiAction.Play(from, to) to effectiveScore)
-                    if (BuildConfig.DEBUG) {
-                        GameLog.add("KI bestMove: ${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$effectiveScore")
+        for (move in moveGenerator.cardMoves(game)) {
+            when (move) {
+                is AiAction.Play -> {
+                    val score = scoring.scoreMove(game, move.from, move.to)
+                    // Issue #40 (Ausgrab-Kette): Nur HARD darf bei einer zu
+                    // niedrigen Basis-Bewertung eine Zug-Simulation starten.
+                    val effectiveScore =
+                        if (score > MIN_MOVE_SCORE || difficulty != AiDifficulty.HARD) {
+                            score
+                        } else {
+                            digChains.digChainScore(game, move.from, move.to)
+                        }
+                    if (effectiveScore > MIN_MOVE_SCORE) {
+                        candidates.add(move to effectiveScore)
+                        if (BuildConfig.DEBUG) {
+                            GameLog.add("KI bestMove: ${GameLog.pile(move.from)} -> " +
+                                "${GameLog.pile(move.to)} Score=$effectiveScore")
+                        }
                     }
                 }
-            }
-        }
-        // Issue #33 (Kartenfolgen verschieben): Zusätzlich Folgen-Züge als
-        // Kandidaten aufnehmen, wenn die Hausregel aktiviert ist. Nur Folgen
-        // ab zwei Karten (startIndex < lastIndex) – eine einzelne oberste
-        // Karte läuft über den normalen Play-Kandidaten. canMoveSequence()
-        // prüft die Hausregel, isRun, isSource und das Ziel selbst.
-        if (game.rules.sequenceMovesEnabled) {
-            for (from in game.tableau) {
-                for (startIndex in 0 until from.cards.lastIndex) {
-                    for (to in game.tableau) {
-                        if (to === from) continue
-                        if (!game.canMoveSequence(from, startIndex, to)) continue
-                        val score = scoring.scoreSequenceMove(game, from, startIndex, to)
-                        if (score > MIN_MOVE_SCORE) {
-                            candidates.add(AiAction.PlaySequence(from, startIndex, to) to score)
-                            if (BuildConfig.DEBUG) {
-                                GameLog.add("KI bestMove: Sequenz ab Index $startIndex " +
-                                    "${GameLog.pile(from)} -> ${GameLog.pile(to)} Score=$score")
-                            }
+                is AiAction.PlaySequence -> {
+                    val score = scoring.scoreSequenceMove(
+                        game, move.from, move.startIndex, move.to
+                    )
+                    if (score > MIN_MOVE_SCORE) {
+                        candidates.add(move to score)
+                        if (BuildConfig.DEBUG) {
+                            GameLog.add("KI bestMove: Sequenz ab Index ${move.startIndex} " +
+                                "${GameLog.pile(move.from)} -> ${GameLog.pile(move.to)} Score=$score")
                         }
                     }
                 }

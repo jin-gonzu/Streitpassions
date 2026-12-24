@@ -1,13 +1,15 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.policy.EasyPolicy
+
 /**
  * Schwierigkeitsgrade des Computergegners (Issue #17) – steuern nur, wie
  * unter den regelkonformen Zügen ausgewählt wird:
  *
- * - [EASY]: friedfertige Zugauswahl in [EasyAi] mit bewerteten eigenen
- *   Abbau-Zügen, niemals auf gegnerische Stapel. Nur 25 % wählen direkt den
- *   besten Zug, sonst kommt ein zufälliger bewerteter Zug als Fehler. EASY
- *   übersieht Pflichtzüge und ruft nie "Stopp!".
+ * - [EASY]: lernfreundliche Zugauswahl in [EasyPolicy] mit einfachen eigenen
+ *   Abbau-Zügen, niemals auf gegnerische Stapel. Standardmässig wählen 65 %
+ *   direkt den besten Kandidaten, sonst kommt ein zufälliger Kandidat aus den
+ *   besten wenigen. Pflichtzüge werden regelkonform ausgeführt, "Stopp!" nie gerufen.
  * - [MEDIUM]: wählt deterministisch den besten aktuellen Greedy-Score, ohne
  *   Zufallsauswahl, Zug-Simulation oder Wissen über verdeckte Folgekarten.
  *   Angriffe werden um 25 % reduziert; Phasen-Modi greifen erst ab 6 Karten
@@ -16,7 +18,7 @@ package com.example.streitpatience
  *   Ausgrab-Ketten und Zugplanung mit Simulation.
  *
  * Die Karten-Zugauswahlimplementierungen liegen hinter [KiStrategy]:
- * [EasyAi] für EASY und [GreedyAi] für MEDIUM/HARD.
+ * [EasyPolicy] für EASY und [GreedyAi] für MEDIUM/HARD.
  *
  * Nur EASY zieht seine Zufälligkeit aus einem seeded Random ([AiPlayer]
  * Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch sind.

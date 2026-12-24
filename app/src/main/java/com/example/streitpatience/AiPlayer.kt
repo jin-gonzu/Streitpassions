@@ -1,5 +1,14 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.AiActionExecutor
+import com.example.streitpatience.ai.core.AiConfig
+import com.example.streitpatience.ai.core.AiPolicy
+import com.example.streitpatience.ai.core.AiTurnContext
+import com.example.streitpatience.ai.core.GameAiView
+import com.example.streitpatience.ai.core.PositionHistory
+import com.example.streitpatience.ai.core.StateSnapshot
+import com.example.streitpatience.ai.policy.EasyPolicy
+
 
 /**
  * Einfacher Computergegner für den Einzelspieler-Modus.
@@ -48,7 +57,7 @@ package com.example.streitpatience
  * Reine Kotlin-Logik ohne Android-Abhängigkeiten, damit sie in
  * Unit-Tests vollständige Züge spielen kann.
  *
- * Die Karten-Zugauswahl liegt hinter [KiStrategy]: [EasyAi] implementiert EASY,
+ * Die Karten-Zugauswahl liegt hinter [AiPolicy]: [EasyPolicy] implementiert EASY,
  * [GreedyAi] die Greedy-Auswahl für MEDIUM und HARD. Fallbacks, Stopp-Ruf und
  * die übergreifende HARD-Zugplanung bleiben hier zentral koordiniert.
  *
@@ -79,7 +88,9 @@ class AiPlayer(
      * Gegner), ab dem die KI auf Blockieren umschaltet.
      * null = Stufen-Default ([AiDifficulty.defaultTrailThreshold], Issue #36).
      */
-    trailThreshold: Int? = null
+    trailThreshold: Int? = null,
+    /** Gemeinsame Policy-Konfiguration; Defaults bleiben kompatibel. */
+    private val config: AiConfig = AiConfig()
 ) {
 
     /**
@@ -105,6 +116,7 @@ class AiPlayer(
      * den Kandidatenfilter nicht mit nie erreichten Zuständen füttert.
      */
     private val visitedTurnStates = HashSet<String>()
+    private val positionHistory = PositionHistory(visitedTurnStates)
 
     /**
      * Loop-Schutz der Zugplanung (Issue #49): Simulations-Zustände aus
@@ -113,6 +125,7 @@ class AiPlayer(
      * niemals den Loop-Schutz der echten Zugausführung.
      */
     private val planVisitedStates = HashSet<String>()
+    private val planPositionHistory = PositionHistory(planVisitedStates)
 
     /**
      * Satz, den der Kandidatenfilter in bestMove() gerade als Loop-Schutz
@@ -121,6 +134,7 @@ class AiPlayer(
      * ([visitedTurnStates]).
      */
     private var loopGuardStates: MutableSet<String> = visitedTurnStates
+    private val actionExecutor = AiActionExecutor()
 
     /**
      * Zugreihenfolge (nur HARD): Zu Zugbeginn plant die KI die komplette Folge
@@ -152,11 +166,11 @@ class AiPlayer(
     private val digChains = AiDigChains(player, difficulty, opponentReply)
     /** Greedy-Zugauswahl für MEDIUM und HARD. */
     private val greedyAi = GreedyAi(player, difficulty, scoring, opponentReply, digChains)
-    /** Leichte KI (eigene Zugauswahl in EasyAi.kt), nur für EASY. */
-    private val easyAi = EasyAi(player, random)
+    /** Lernfreundliche Policy mit kontrollierter Zufälligkeit, nur für EASY. */
+    private val easyPolicy = EasyPolicy(config)
     /** Austauschbare Karten-Zugauswahl der aktiven Schwierigkeitsstufe. */
-    private val moveStrategy: KiStrategy =
-        if (difficulty == AiDifficulty.EASY) easyAi else greedyAi
+    private val moveStrategy: AiPolicy =
+        if (difficulty == AiDifficulty.EASY) easyPolicy else greedyAi
 
     /**
      * Wählt die nächste Aktion der KI aus, ohne sie auszuführen.
@@ -170,10 +184,10 @@ class AiPlayer(
         // vom Gegner stammt (oder die Historie leer ist) – besuchte Zustände
         // und ggf. vorhandene Zugreihenfolge zurücksetzen.
         if (isNewTurn(game)) {
-            visitedTurnStates.clear()
+            positionHistory.clear()
             clearTurnPlan()
         }
-        visitedTurnStates.add(boardKey(game))
+        positionHistory.record(game)
 
         // HARD: feste Zugreihenfolge abarbeiten; bei Zustandsänderung neu planen.
         if (difficulty == AiDifficulty.HARD && turnPlan.isNotEmpty()) {
@@ -215,15 +229,26 @@ class AiPlayer(
             }
         }
 
+        // EASY darf strategisch schwach spielen, aber keine Pflichtzüge übersehen.
+        if (difficulty == AiDifficulty.EASY &&
+            game.rules.stoppRuleEnabled && game.hasFoundationMove(player)
+        ) {
+            mandatoryFoundationMove(game)?.let { return it }
+        }
+
         // Erst nach der HARD-Planung bzw. bei den nicht planenden Stufen
         // darf eine freie Aufdeckaktion auf dem echten Spiel ausgeführt werden.
         faceDownReserveAction(game)?.let { return it }
 
         if (difficulty == AiDifficulty.EASY) {
-            // Leichte KI: eigene, friedfertige Zugauswahl statt bestMove().
-            val easyMove = moveStrategy.chooseMove(game, loopGuardStates)
+            val easyMove = bestMove(game)
             if (easyMove != null) {
-                if (BuildConfig.DEBUG) GameLog.add("KI chooseAction: EasyAi ${GameLog.pile(easyMove.from)} -> ${GameLog.pile(easyMove.to)}")
+                if (BuildConfig.DEBUG) {
+                    GameLog.add(
+                        "KI chooseAction: EasyPolicy ${GameLog.pile(easyMove.from)} -> " +
+                            GameLog.pile(easyMove.to)
+                    )
+                }
                 return easyMove
             }
             return fallbackAction(game)
@@ -251,7 +276,7 @@ class AiPlayer(
      * ([Game.stoppClaimableFor] != null und != KI-Spieler), löst die KI ihn
      * sofort ein ([Game.claimStopp]). Übersieht der menschliche Spieler einen
      * Pflichtzug, ruft die KI damit sofort "Stopp!" – außer bei EASY: Die
-     * leichte KI ruft nie "Stopp!" (siehe EasyAi.kt).
+     * leichte KI ruft nie "Stopp!" (siehe EasyPolicy.kt).
      *
      * @return true, wenn die KI gerufen hat
      */
@@ -288,8 +313,7 @@ class AiPlayer(
     private fun faceDownReserveAction(game: Game): AiAction? {
         val top = game.reserves[player].top ?: return null
         if (top.faceUp) return null
-        // EASY übersieht Pflichtzüge: keine Erzwingung über mandatoryFoundationMove.
-        if (difficulty != AiDifficulty.EASY && game.rules.stoppRuleEnabled && game.hasFoundationMove(player)) {
+        if (game.rules.stoppRuleEnabled && game.hasFoundationMove(player)) {
             return mandatoryFoundationMove(game)
         }
         return AiAction.TapReserve
@@ -319,6 +343,15 @@ class AiPlayer(
         }
         if (BuildConfig.DEBUG) GameLog.add("KI gibt Zug ab")
         return AiAction.TapHand
+    }
+
+    /** Anzahl tatsächlich ausgeführter Tableau-Umsortierungen im aktuellen Zug. */
+    private fun tableauShufflesThisTurn(game: Game): Int {
+        val turnStart = game.moveHistory.indexOfLast { it.previousCurrentPlayer != player } + 1
+        return game.moveHistory.subList(turnStart, game.moveHistory.size).count {
+            it.kind == MoveKind.MOVE &&
+                it.from.type == PileType.TABLEAU && it.to.type == PileType.TABLEAU
+        }
     }
 
     /** True, wenn ein neuer KI-Zug beginnt (letzter Historie-Eintrag vom Gegner / Historie leer). */
@@ -352,10 +385,9 @@ class AiPlayer(
      */
     private fun planTurn(game: Game, maxActions: Int = 128) {
         clearTurnPlan()
-        planVisitedStates.clear()
+        planPositionHistory.clear()
         planBaseKey = planStateKey(game)
-        val sim = Game.emptyState()
-        sim.deserialize(game.serialize())
+        val sim = StateSnapshot.of(game).game
         // Issue #49: Während der Planung sieht der Kandidatenfilter in
         // bestMove() die Simulations-Zustände statt der echten Zugzustände.
         loopGuardStates = planVisitedStates
@@ -373,7 +405,7 @@ class AiPlayer(
         try {
             var n = 0
             while (n < maxActions && sim.currentPlayer == player && !sim.isGameOver()) {
-                if (!planVisitedStates.add(boardKey(sim))) {
+                if (!planPositionHistory.record(sim)) {
                     // Loop in der Planung: Die letzte Aktion hat zu einem bereits
                     // besuchten Zustand geführt. Letzte Aktion zurücknehmen und
                     // stattdessen den Fallback spielen (Karte ziehen/ablegen) –
@@ -385,28 +417,14 @@ class AiPlayer(
                         // Sim auf den Zustand vor der letzten Aktion zurücksetzen
                         sim.deserialize(game.serialize())
                         for (a in simPlan) {
-                            when (a) {
-                                is AiAction.Play -> sim.move(a.from, a.to)
-                                is AiAction.PlaySequence ->
-                                    sim.moveSequence(a.from, a.startIndex, a.to)
-                                is AiAction.TapHand -> sim.tapHand(sim.hands[player])
-                                is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
-                                AiAction.None -> {}
-                            }
+                            actionExecutor.execute(sim, a, player)
                         }
                     }
                     val fb = fallbackAction(sim)
                     if (fb is AiAction.None) break
                     if (debugPlan != null && fb is AiAction.CardMove)
                         debugPlan.add("Plan ${n + 1} (Loop-Fallback): ${describeCardMove(sim, fb)}")
-                    when (fb) {
-                        is AiAction.Play -> sim.move(fb.from, fb.to)
-                        is AiAction.PlaySequence ->
-                            sim.moveSequence(fb.from, fb.startIndex, fb.to)
-                        is AiAction.TapHand -> sim.tapHand(sim.hands[player])
-                        is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
-                        AiAction.None -> {}
-                    }
+                    actionExecutor.execute(sim, fb, player)
                     if (debugPlan != null && fb is AiAction.CardMove) {
                         val realFb = toRealAction(game, sim, fb) as? AiAction.CardMove
                         if (realFb != null)
@@ -422,14 +440,7 @@ class AiPlayer(
                 if (simAction is AiAction.None) break
                 if (debugPlan != null && simAction is AiAction.CardMove)
                     debugPlan.add("Plan ${n + 1}: ${describeCardMove(sim, simAction)}")
-                when (simAction) {
-                    is AiAction.Play -> sim.move(simAction.from, simAction.to)
-                    is AiAction.PlaySequence ->
-                        sim.moveSequence(simAction.from, simAction.startIndex, simAction.to)
-                    is AiAction.TapHand -> sim.tapHand(sim.hands[player])
-                    is AiAction.TapReserve -> sim.tapReserve(sim.reserves[player])
-                    AiAction.None -> {}
-                }
+                actionExecutor.execute(sim, simAction, player)
                 if (debugPlan != null && simAction is AiAction.CardMove) {
                     val realAction = toRealAction(game, sim, simAction) as? AiAction.CardMove
                     if (realAction != null)
@@ -499,66 +510,44 @@ class AiPlayer(
             is AiAction.PlaySequence -> action.from.cards.getOrNull(action.startIndex)
             else -> null
         } else null
-        return when (action) {
-            is AiAction.Play -> {
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.move starten")
-                val ok = game.move(action.from, action.to)
-                logExecutionResult(game, action, ok, movedCard)
-                if (ok) {
-                    onPlannedActionDone(action)
-                    visitedTurnStates.add(boardKey(game))
-                } else {
-                    // Geplante Aktion nicht mehr ausführbar -> Folge verwerfen
-                    clearTurnPlan()
-                }
-                if (!ok && BuildConfig.DEBUG) {
-                    GameLog.add("KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) abgelehnt – Grund: ${game.moveRejectionReason(action.from, action.to)}")
-                }
-                ok
-            }
-            is AiAction.PlaySequence -> {
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: game.moveSequence starten")
-                val ok = game.moveSequence(action.from, action.startIndex, action.to)
-                logExecutionResult(game, action, ok, movedCard)
-                if (ok) {
-                    onPlannedActionDone(action)
-                    visitedTurnStates.add(boardKey(game))
-                } else {
-                    // Geplante Aktion nicht mehr ausführbar -> Folge verwerfen
-                    clearTurnPlan()
-                }
-                if (!ok && BuildConfig.DEBUG) {
-                    GameLog.add("KI-Fehler: moveSequence(${GameLog.pile(action.from)} ab Index " +
-                        "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt – Grund: " +
-                        game.moveSequenceRejectionReason(action.from, action.startIndex, action.to))
-                }
-                ok
-            }
-            is AiAction.TapHand -> {
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapHand starten")
-                game.tapHand(game.hands[player])
-                onPlannedActionDone(action)
-                visitedTurnStates.add(boardKey(game))
-                logExecutionResult(game, action, true, movedCard)
-                true
-            }
-            is AiAction.TapReserve -> {
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: tapReserve starten")
-                val ok = game.tapReserve(game.reserves[player])
-                logExecutionResult(game, action, ok, movedCard)
-                if (ok) {
-                    onPlannedActionDone(action)
-                    visitedTurnStates.add(boardKey(game))
-                } else {
-                    clearTurnPlan()
-                }
-                ok
-            }
-            AiAction.None -> {
-                if (BuildConfig.DEBUG) GameLog.add("KI executeNext: None -> false")
-                false
+        if (BuildConfig.DEBUG) {
+            when (action) {
+                is AiAction.Play -> GameLog.add("KI executeNext: game.move starten")
+                is AiAction.PlaySequence -> GameLog.add("KI executeNext: game.moveSequence starten")
+                AiAction.TapHand -> GameLog.add("KI executeNext: tapHand starten")
+                AiAction.TapReserve -> GameLog.add("KI executeNext: tapReserve starten")
+                AiAction.None -> GameLog.add("KI executeNext: None -> false")
             }
         }
+        val result = actionExecutor.execute(game, action, player)
+        val ok = result.success
+        if (ok) {
+            onPlannedActionDone(action)
+            positionHistory.record(game)
+        } else {
+            when (action) {
+                is AiAction.Play, is AiAction.PlaySequence, AiAction.TapReserve -> clearTurnPlan()
+                else -> {}
+            }
+        }
+        if (action !== AiAction.None) {
+            logExecutionResult(game, action, ok, movedCard)
+        }
+        if (!ok && BuildConfig.DEBUG) {
+            when (action) {
+                is AiAction.Play -> GameLog.add(
+                    "KI-Fehler: move(${GameLog.pile(action.from)} -> ${GameLog.pile(action.to)}) " +
+                        "abgelehnt – Grund: ${game.moveRejectionReason(action.from, action.to)}"
+                )
+                is AiAction.PlaySequence -> GameLog.add(
+                    "KI-Fehler: moveSequence(${GameLog.pile(action.from)} ab Index " +
+                        "${action.startIndex} -> ${GameLog.pile(action.to)}) abgelehnt – Grund: " +
+                        game.moveSequenceRejectionReason(action.from, action.startIndex, action.to)
+                )
+                else -> {}
+            }
+        }
+        return ok
     }
 
     /**
@@ -618,8 +607,7 @@ class AiPlayer(
         val fromIndex = game.allPiles.indexOf(move.from)
         val toIndex = game.allPiles.indexOf(move.to)
         if (fromIndex < 0 || toIndex < 0) return 0
-        val sim = Game.emptyState()
-        sim.deserialize(snapshot)
+        val sim = StateSnapshot.ofJson(snapshot).game
         val executed = sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])
         if (!executed) return 0
         if (sim.isGameOver() || sim.currentPlayer != player) return 0
@@ -634,8 +622,7 @@ class AiPlayer(
 
         val reserve = state.reserves[player]
         if (reserve.top?.faceUp == false) {
-            val clone = Game.emptyState()
-            clone.deserialize(state.serialize())
+            val clone = StateSnapshot.of(state).game
             clone.tapReserve(clone.reserves[player])
             best = maxOf(best, followUpScoreAfterReveals(clone, revealsLeft - 1))
         }
@@ -643,8 +630,7 @@ class AiPlayer(
         val hand = state.hands[player]
         val canTurnWaste = hand.cards.isEmpty() && state.wastes[player].cards.isNotEmpty()
         if (hand.top?.faceUp == false || canTurnWaste) {
-            val clone = Game.emptyState()
-            clone.deserialize(state.serialize())
+            val clone = StateSnapshot.of(state).game
             clone.tapHand(clone.hands[player])
             best = maxOf(best, followUpScoreAfterReveals(clone, revealsLeft - 1))
         }
@@ -652,11 +638,16 @@ class AiPlayer(
     }
 
     /**
-     * Delegiert die Karten-Zugauswahl an die für die Stufe gewählte [KiStrategy].
+     * Delegiert die Karten-Zugauswahl an die für die Stufe gewählte [AiPolicy].
      * HARD-Planung und Look-aheads verwenden denselben Weg wie chooseAction().
      */
     private fun bestMove(game: Game): AiAction.CardMove? =
-        moveStrategy.chooseMove(game, loopGuardStates)
+        moveStrategy.chooseMove(
+            GameAiView(game),
+            AiTurnContext(
+                player, loopGuardStates, random, config, tableauShufflesThisTurn(game)
+            )
+        )
 
     /** Dünner Delegate an die Bewertungsheuristik in [AiScoring]. */
     private fun candidateScore(game: Game, move: AiAction.CardMove): Int =

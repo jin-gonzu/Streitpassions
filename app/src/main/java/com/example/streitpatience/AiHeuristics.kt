@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.StateSnapshot
 import kotlin.math.abs
 
 /**
@@ -104,8 +105,7 @@ internal fun streitBuriesSoleHandCardTarget(game: Game, from: Pile, movingPlayer
     val previousMuted = GameLog.muted
     GameLog.muted = true
     try {
-        val sim = Game.emptyState()
-        sim.deserialize(game.serialize())
+        val sim = StateSnapshot.of(game).game
         val simHand = sim.hands[movingPlayer]
         sim.tapHand(simHand)
         var targets = 0

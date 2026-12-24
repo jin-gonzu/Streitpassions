@@ -102,12 +102,10 @@ class AiPlayerTest {
     }
 
     @Test
-    fun testChooseAction_StoppActiveEasyOverlooksFoundationAndReveals() {
-        // Gegenstück für die leichte KI (EasyAi): EASY übersieht den offenen
-        // Pflichtzug bewusst und deckt die verdeckte Reserve-Top auf, statt den
-        // Pflichtzug zu spielen. Durch das Aufdecken bei offenem Pflichtzug
-        // entsteht ein Stopp-Anspruch gegen die KI – der menschliche Spieler
-        // kann jetzt "Stopp!" rufen.
+    fun testChooseAction_StoppActiveEasyPlaysFoundationInsteadOfRevealing() {
+        // EASY bleibt strategisch einfach, übersieht aber keine Pflichtzüge.
+        // Die verdeckte Reserve-Top bleibt deshalb unangetastet und es entsteht
+        // kein Stopp-Anspruch gegen die KI.
         val game = Game()
         game.rules = GameRules(
             stoppRuleEnabled = true,
@@ -126,11 +124,14 @@ class AiPlayerTest {
 
         val ai = AiPlayer(1, AiDifficulty.EASY)
         val action = ai.chooseAction(game)
-        assertEquals("EASY übersieht den Pflichtzug und deckt auf", AiAction.TapReserve, action)
+        assertTrue("EASY spielt den Pflichtzug", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame(game.foundations[0], action.to)
         assertTrue(ai.executeNext(game))
-        assertTrue("Die Reserve-Top wird aufgedeckt", game.reserves[1].top!!.faceUp)
-        assertEquals("Aufdecken bei offenem Pflichtzug erzeugt einen Stopp-Anspruch gegen die KI",
-            1, game.stoppClaimableFor)
+        assertFalse("Die Reserve-Top bleibt verdeckt", game.reserves[1].top!!.faceUp)
+        assertEquals(13, game.foundations[0].top?.rank)
+        assertNull("Pflichtzug erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
     }
 
     @Test

@@ -42,10 +42,12 @@ class Card(val suit: Suit, val rank: Int, val owner: Int, var faceUp: Boolean = 
 
 enum class PileType { HAND, WASTE, RESERVE, TABLEAU, FOUNDATION }
 
-class Pile(val type: PileType, val owner: Int = -1) : Parcelable {
+class Pile(val type: PileType, val owner: Int = -1, val slot: Int = -1) : Parcelable {
     val cards = mutableListOf<Card>()
     val top get() = cards.lastOrNull()
 
+    // Der Slot wird von Game vergeben und bewusst nicht parcelled. Game stellt
+    // den Zustand in die vorhandenen, bereits korrekt indizierten Stapel wieder her.
     private constructor(src: Parcel) : this(
         type = PileType.values()[src.readInt()],
         owner = src.readInt()
@@ -71,11 +73,11 @@ class Pile(val type: PileType, val owner: Int = -1) : Parcelable {
 }
 
 class Game private constructor(skipNewGame: Boolean) : Parcelable {
-    val hands = List(2) { Pile(PileType.HAND, it) }
-    val wastes = List(2) { Pile(PileType.WASTE, it) }
-    val reserves = List(2) { Pile(PileType.RESERVE, it) }   // Dreizehner-Stapel
-    val tableau = List(8) { Pile(PileType.TABLEAU) }        // 0-3 links, 4-7 rechts
-    val foundations = List(8) { Pile(PileType.FOUNDATION) } // Ass-Stapel
+    val hands = List(2) { Pile(PileType.HAND, it, it) }
+    val wastes = List(2) { Pile(PileType.WASTE, it, 2 + it) }
+    val reserves = List(2) { Pile(PileType.RESERVE, it, 4 + it) }   // Dreizehner-Stapel
+    val tableau = List(8) { Pile(PileType.TABLEAU, -1, 6 + it) }        // 0-3 links, 4-7 rechts
+    val foundations = List(8) { Pile(PileType.FOUNDATION, -1, 14 + it) } // Ass-Stapel
     val allPiles = hands + wastes + reserves + tableau + foundations
 
     var currentPlayer = 0

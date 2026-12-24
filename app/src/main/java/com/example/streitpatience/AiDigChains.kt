@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.StateSnapshot
 import kotlin.math.roundToInt
 
 /**
@@ -72,8 +73,7 @@ internal class AiDigChains(
         val fromIndex = game.allPiles.indexOf(from)
         val toIndex = game.allPiles.indexOf(to)
         if (fromIndex < 0 || toIndex < 0) return 0
-        val sim = Game.emptyState()
-        sim.deserialize(game.serialize())
+        val sim = StateSnapshot.of(game).game
         val previousMuted = GameLog.muted
         GameLog.muted = true
         val moved = try {
@@ -111,8 +111,7 @@ internal class AiDigChains(
         val previousMuted = GameLog.muted
         GameLog.muted = true
         try {
-            val sim = Game.emptyState()
-            sim.deserialize(game.serialize())
+            val sim = StateSnapshot.of(game).game
             if (!sim.move(sim.allPiles[fromIndex], sim.allPiles[toIndex])) return 0
             if (sim.isGameOver() || sim.currentPlayer != player) return 0
 
@@ -121,8 +120,7 @@ internal class AiDigChains(
                 val followFromIndex = sim.allPiles.indexOf(followUp.from)
                 val followToIndex = sim.allPiles.indexOf(followUp.to)
                 if (followFromIndex < 0 || followToIndex < 0) continue
-                val followSim = Game.emptyState()
-                followSim.deserialize(sim.serialize())
+                val followSim = StateSnapshot.of(sim).game
                 if (!followSim.move(
                         followSim.allPiles[followFromIndex],
                         followSim.allPiles[followToIndex]
