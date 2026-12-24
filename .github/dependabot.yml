@@ -11,3 +11,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Gradle-9-Major-Updates vorerst ignorieren: Der Build hat bekannte
+    # Gradle-9-Inkompatibilitaeten (Deprecations, AGP 8.13 nicht fuer
+    # Gradle 9 ausgelegt) – Migration ist ein eigenes spaeteres Projekt
+    # (vgl. geschlossener PR #59).
+    ignore:
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major"]
