@@ -2,6 +2,7 @@ package com.example.streitpatience.ai.policy
 
 import com.example.streitpatience.AiAction
 import com.example.streitpatience.Game
+import com.example.streitpatience.Pile
 import com.example.streitpatience.PileType
 import com.example.streitpatience.ai.core.AiConfig
 import com.example.streitpatience.ai.core.AiPolicy
@@ -9,7 +10,9 @@ import com.example.streitpatience.ai.core.AiStateView
 import com.example.streitpatience.ai.core.AiTurnContext
 import com.example.streitpatience.ai.core.GameLegalMoveGenerator
 import com.example.streitpatience.ai.core.LegalMoveGenerator
+import com.example.streitpatience.baseCanMove
 import com.example.streitpatience.boardKeyAfterMove
+import com.example.streitpatience.hasVisibleFollowUpCardForEmptyTableau
 
 /**
  * Lernfreundliche Strategie: einfache Prioritäten, kontrollierte Zufälligkeit
@@ -67,22 +70,51 @@ internal class EasyPolicy(
 /** Kleine, verständliche Bewertung nur für die lernfreundliche Policy. */
 internal object EasyRanker {
     fun score(game: Game, player: Int, move: AiAction.CardMove): Int = when (move) {
-        is AiAction.Play -> scorePlay(player, move)
-        is AiAction.PlaySequence -> if (game.rules.sequenceMovesEnabled) 75 else 0
+        is AiAction.Play -> scorePlay(game, player, move)
+        is AiAction.PlaySequence -> if (game.rules.sequenceMovesEnabled) {
+            scoreTableauShuffle(game, player, move, 75)
+        } else 0
     }
 
-    private fun scorePlay(player: Int, move: AiAction.Play): Int {
+    private fun scorePlay(game: Game, player: Int, move: AiAction.Play): Int {
         val from = move.from
         val to = move.to
         if (to.owner >= 0 && to.owner != player) return 0
         if (to.type == PileType.WASTE || to.type == PileType.HAND) return 0
         return when {
             to.type == PileType.FOUNDATION -> if (from.type == PileType.TABLEAU) 100 else 99
-            to.type == PileType.TABLEAU && to.top != null ->
-                if (from.type == PileType.TABLEAU) 40 else 70
-            to.type == PileType.TABLEAU ->
-                if (from.type == PileType.TABLEAU && from.cards.size > 1) 40 else 69
+            to.type == PileType.TABLEAU && from.type == PileType.TABLEAU ->
+                scoreTableauShuffle(game, player, move, 40)
+            to.type == PileType.TABLEAU && to.top != null -> 70
+            to.type == PileType.TABLEAU -> 69
             else -> 0
         }
+    }
+
+    /** Tableau-Züge nur bei sofort erkennbarem Nutzen, nicht als reine Slotschieberei. */
+    private fun scoreTableauShuffle(
+        game: Game,
+        player: Int,
+        move: AiAction.CardMove,
+        score: Int
+    ): Int {
+        val from = move.from
+        val remainingCount = when (move) {
+            is AiAction.Play -> from.cards.size - 1
+            is AiAction.PlaySequence -> move.startIndex
+        }
+        if (remainingCount == 0) {
+            return if (hasVisibleFollowUpCardForEmptyTableau(game, player)) score else 0
+        }
+
+        val exposed = from.cards[remainingCount - 1]
+        if (!exposed.faceUp) return 0
+        val source = Pile(PileType.TABLEAU).apply { cards.add(exposed) }
+        val hasFoundationTarget = exposed.rank == 1 ||
+            game.foundations.any { game.baseCanMove(source, it) }
+        val hasTableauTarget = game.tableau.any {
+            it !== from && it !== move.to && it.top != null && game.baseCanMove(source, it)
+        }
+        return if (hasFoundationTarget || hasTableauTarget) score else 0
     }
 }

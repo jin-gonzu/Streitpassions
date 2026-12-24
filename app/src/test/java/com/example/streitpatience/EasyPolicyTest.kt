@@ -36,6 +36,18 @@ class EasyPolicyTest {
         return game
     }
 
+    /** Schwarze 2 auf rote 3 legt ein Ass frei und ist deshalb eine nutzbare Umsortierung. */
+    private fun usefulShuffleGame(): Game {
+        val game = emptyGame()
+        game.tableau[0].cards.add(Card(Suit.HERZ, 1, 0, true))
+        game.tableau[0].cards.add(Card(Suit.KREUZ, 2, 1, true))
+        game.tableau[1].cards.add(Card(Suit.KARO, 3, 0, true))
+        for (index in 2 until game.tableau.size) {
+            game.tableau[index].cards.add(Card(Suit.PIK, 13, 0, true))
+        }
+        return game
+    }
+
     private fun choose(
         game: Game,
         config: AiConfig,
@@ -105,14 +117,39 @@ class EasyPolicyTest {
     }
 
     @Test
-    fun tableauShuffleLimitForcesFallback() {
+    fun pointlessSingleCardBetweenOccupiedTableauPilesIsFiltered() {
         val game = emptyGame()
-        game.tableau[0].cards.add(Card(Suit.HERZ, 6, 0, true))
-        game.tableau[0].cards.add(Card(Suit.KREUZ, 5, 0, true))
-        game.tableau[1].cards.add(Card(Suit.HERZ, 6, 0, true))
-        for (index in 2 until game.tableau.size) {
+        game.tableau[0].cards.add(Card(Suit.KREUZ, 2, 1, true))
+        game.tableau[1].cards.add(Card(Suit.HERZ, 3, 0, true))
+        game.tableau[2].cards.add(Card(Suit.KARO, 3, 0, true))
+        game.tableau[3].cards.add(Card(Suit.HERZ, 3, 1, true))
+        for (index in 4 until game.tableau.size) {
             game.tableau[index].cards.add(Card(Suit.PIK, 13, 0, true))
         }
+
+        val action = choose(game, AiConfig(easyBestMoveProbability = 1.0), 1L)
+
+        assertNull(
+            "Schwarze 2 nur zwischen roten Dreien hin- und herzulegen ist kein nutzbarer Zug",
+            action
+        )
+    }
+
+    @Test
+    fun usefulShuffleExposingFoundationCardIsAllowed() {
+        val game = usefulShuffleGame()
+
+        val action = choose(game, AiConfig(easyBestMoveProbability = 1.0), 1L)
+
+        assertTrue(action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.tableau[0], action.from)
+        assertSame(game.tableau[1], action.to)
+    }
+
+    @Test
+    fun tableauShuffleLimitForcesFallback() {
+        val game = usefulShuffleGame()
 
         val action = choose(
             game,
@@ -125,13 +162,7 @@ class EasyPolicyTest {
 
     @Test
     fun shuffleCapUsesContextAndResetsWithoutPolicyMutation() {
-        val game = emptyGame()
-        game.tableau[0].cards.add(Card(Suit.HERZ, 6, 0, true))
-        game.tableau[0].cards.add(Card(Suit.KREUZ, 5, 0, true))
-        game.tableau[1].cards.add(Card(Suit.HERZ, 6, 0, true))
-        for (index in 2 until game.tableau.size) {
-            game.tableau[index].cards.add(Card(Suit.PIK, 13, 0, true))
-        }
+        val game = usefulShuffleGame()
         val config = AiConfig(easyBestMoveProbability = 1.0, easyMaxTableauShuffles = 1)
         val policy = EasyPolicy(config)
         fun context(shuffles: Int) = AiTurnContext(1, emptySet(), Random(1L), config, shuffles)
