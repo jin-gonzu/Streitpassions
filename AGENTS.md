@@ -1,1018 +1,259 @@
-# Streitpatience - AGENTS.md
+# Streitpatience – AGENTS.md
 
-> **Projekt:** Android-Kartenspiel Streitpatience (2-Spieler)
+> **Projekt:** Android-Kartenspiel Streitpatience für zwei Spieler
 > **Ziel:** Voll funktionsfähige Android-App mit Selbst-Update, korrekter Spiel-Logik und guter UX
 > **Standort:** `G:\Software Development\Streitpassions`
-> **Git-Repo:** Lokales Repository mit initialem Commit
+> **Repository:** `https://github.com/jin-gonzu/Streitpassions`
+> **Hauptbranch:** `master`
+
+Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projekt-Erkenntnisse. Sie dupliziert keine vollständigen Quelldateien mehr: Bei Abweichungen sind der aktuelle Code und die tatsächlichen Konfigurationsdateien maßgeblich.
 
 ---
 
-## 📋 Projekt-Übersicht
+## Projektübersicht
 
-### 🎯 Zielgruppe & Plattform
-- **Plattform:** Android
-- **Ziel-SDK:** API 35 (Android 15)
-- **Min-SDK:** **API 26 (Android 8.0 Oreo)** ✅
-- **Sprache:** Kotlin (100%)
-- **Architektur:** Single-Activity mit Custom View (kein Jetpack Compose)
+- **Plattform:** Native Android-App, vollständig in Kotlin
+- **Min-SDK:** API 26 (Android 8.0 Oreo)
+- **Target-/Compile-SDK:** API 35 (Android 15)
+- **Java:** 17
+- **Gradle Wrapper:** 8.7
+- **Android Gradle Plugin:** 8.5.0
+- **Kotlin:** 1.9.22
+- **Paket:** `com.example.streitpatience`
+- **Ausrichtung:** Hochformat
 
-### 🖼️ UI-Konvention
-- **Spielbrett:** Custom View mit Canvas-Zeichnung (`GameView` und Layout-Varianten) – immer programmatisch, kein XML-Layout für das Spielfeld selbst.
-- **Neben-Screens (Startmenü, Einstellungen, Splash, Dialoge):** XML-Layouts in `res/layout/` verwenden, Zugriff per `findViewById`. ViewBinding bleibt projektweit deaktiviert (`viewBinding = false`).
-- **Kein Jetpack Compose.**
+### Verbindliche UI-Konvention
 
-### 🏗️ Projektstruktur (geplant)
-```
-Streitpassions/
-├── .git/
-├── .github/
-│   └── workflows/
-│       └── release.yml          # CI/CD für Releases
-├── app/
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/example/streitpatience/
-│   │   │   │   ├── Game.kt             # Spiel-Logik
-│   │   │   │   ├── GameView.kt         # Custom View für Darstellung
-│   │   │   │   ├── MainActivity.kt     # Entry Point
-│   │   │   │   ├── update/
-│   │   │   │   │   ├── ReleaseInfo.kt   # Release-Metadaten
-│   │   │   │   │   └── UpdateManager.kt # Selbst-Update-Logik
-│   │   │   │   └── MoveHistory.kt      # (geplant) Rückgängig-Funktion
-│   │   │   ├── res/
-│   │   │   │   ├── layout/
-│   │   │   │   │   └── activity_main.xml
-│   │   │   │   ├── values/
-│   │   │   │   │   ├── strings.xml      # App-Strings + Update-Strings
-│   │   │   │   │   ├── colors.xml       # Farbdefinitionen
-│   │   │   │   │   └── styles.xml       # Stile
-│   │   │   │   ├── drawable/
-│   │   │   │   │   └── (Kartengrafiken) # (geplant)
-│   │   │   │   ├── xml/
-│   │   │   │   │   └── file_paths.xml   # FileProvider-Konfiguration
-│   │   │   │   └── raw/
-│   │   │   │       └── (Sound-Dateien)  # (geplant)
-│   │   │   └── AndroidManifest.xml
-│   │   └── test/
-│   │       └── java/com/example/streitpatience/
-│   │           └── GameTest.kt          # (geplant) Unit-Tests
-│   ├── build.gradle.kts                # Module Build
-│   └── proguard-rules.pro
-├── build.gradle.kts                    # Project Build
-├── gradle.properties
-├── settings.gradle.kts
-├── TODO.md                              # Aufgabenliste
-├── AGENTS.md                            # Diese Datei
-└── README.md                            # (geplant) Projekt-Dokumentation
-```
+- **Spielbrett:** Custom View mit Canvas-Zeichnung (`GameView` und Layout-Varianten), programmatisch ohne XML-Layout für das Spielfeld.
+- **Neben-Screens:** Startmenü, Einstellungen, Splash und Dialoge verwenden XML-Layouts aus `res/layout/` und `findViewById`.
+- **ViewBinding:** Projektweit deaktiviert (`viewBinding = false`).
+- **Jetpack Compose:** Nicht verwenden.
+
+### Wichtige Module
+
+- `Game.kt`, `GameRules.kt`: Spielzustand, Zugvalidierung, Hausregeln, Stopp, Sieg und Remis.
+- `AiPlayer.kt`: KI-Aktionsauswahl über `chooseAction()` und Ausführung über `executeNext()`.
+- `AiAction.kt`, `AiDifficulty.kt`: KI-Aktionen und die drei Stufen EASY, MEDIUM, HARD.
+- `AiScoring.kt`, `AiOpponentReply.kt`, `AiDigChains.kt`, `AiHeuristics.kt`, `AiBoardKey.kt`: ausgelagerte Bewertung und Zustandsschlüssel.
+- `GreedyAi.kt`: Greedy-Auswahl für MEDIUM und HARD; `EasyAi.kt` und `KiStrategy.kt` halten Kompatibilität zur früheren Strategie-API.
+- `ai/core/`: `AiPolicy`, Legal-Move-Generierung, Loop-Schutz, Ausführungs- und Diagnosebausteine.
+- `ai/policy/EasyPolicy.kt`: lernfreundliche EASY-Strategie.
+- `BaseGameView.kt`, `GameView.kt`, `ZonesGameView.kt`, `ExtraGameView.kt`, `ExtraVerticalGameView.kt`: vier Spielfeld-Layouts.
+- `MoveHistory.kt`: Undo-Historie und Parcelable-Wiederherstellung.
+- `multiplayer/`: Bluetooth-Multiplayer auf `master`.
+- `update/`: `ReleaseInfo.kt` und `UpdateManager.kt` für GitHub-Releases.
+- `app/src/test/`: JUnit-Tests einschließlich Headless-KI-Simulation.
+- `simulate-ai.sh`, `simulations/`: reproduzierbare KI-Simulationen und Presets.
+- `.github/workflows/`: `unit-tests.yml`, `branch-apk.yml`, `release.yml`.
+
+Die weiterführenden Stände auf `expert-ki` und `feature/online-multiplayer` sind nicht im aktuellen `master` enthalten. Dokumentation immer gegen den tatsächlich ausgecheckten Branch prüfen.
 
 ---
 
-## 🛠️ Build-Konfiguration
+## KI-Architektur und Verhalten
 
-### Gradle-Einstellungen
+- `AiPlayer.chooseAction(game)` wählt eine Aktion, ohne sie auszuführen; `executeNext(game)` führt sie aus.
+- Die Karten-Zugauswahl liegt hinter `AiPolicy`: EASY verwendet `EasyPolicy`, MEDIUM und HARD `GreedyAi`.
+- HARD-Zugplanung, Fallbacks und Stopp-Ruf bleiben zentral in `AiPlayer` koordiniert. Bewertung, Gegenzüge und Ausgrab-Ketten sind in eigenen Klassen ausgelagert.
+- EASY verwendet standardmäßig `easyBestMoveProbability = 0.65`, `easyRandomCandidateCount = 3` und `easyMaxTableauShuffles = 4` aus `AiConfig.kt`.
+- EASY spielt keine Streit-Züge auf gegnerische Stapel, führt offene Foundation-Pflichtzüge regelkonform aus und ruft niemals „Stopp!“.
+- Nur EASY verwendet einen seeded `Random`; MEDIUM und HARD wählen deterministisch.
+- Ass-Stapel werden in fester Reihenfolge **Herz → Karo → Kreuz → Pik** belegt (`FOUNDATION_SUIT_ORDER` in `AiHeuristics.kt`).
+- `AiPlayer.onActionChosen` ist ein optionaler Diagnose-Hook. Er feuert in `executeNext()` nach der Wahl und vor der Ausführung; Default ist `null`.
+- `ProgressClassifier` in `ai/core/ProgressClassification.kt` wird aktuell von der **Simulations-Diagnose** verwendet, nicht von `EasyPolicy`.
 
-#### `settings.gradle.kts`
-```kotlin
-pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-
-rootProject.name = "Streitpassions"
-include(":app")
-```
-
-#### `build.gradle.kts` (Project-Level)
-```kotlin
-plugins {
-    id("com.android.application") version "8.5.0" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.22" apply false
-}
-```
-
-#### `gradle.properties`
-```properties
-# Kotlin
-kotlin.code.style=official
-kotlin.version=1.9.22
-
-# Android
-android.useAndroidX=true
-
-# Build
-org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-org.gradle.parallel=true
-org.gradle.caching=true
-org.gradle.daemon=true
-
-# Version (wird per CI überschrieben)
-VERSION_NAME=1.0.0
-VERSION_CODE=10000
-```
-
-#### `app/build.gradle.kts`
-```kotlin
-import java.util.Properties
-
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
-
-val keystorePropertiesFile = rootProject.file("keystore.properties")
-
-android {
-    namespace = "com.example.streitpatience"
-    compileSdk = 35
-
-    defaultConfig {
-        applicationId = "com.example.streitpatience"
-        minSdk = 26
-        targetSdk = 35
-        // Version wird per CI oder lokal überschrieben
-        versionCode = (findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 10000
-        versionName = (findProperty("VERSION_NAME") as String?) ?: "1.0.0"
-    }
-
-    buildFeatures {
-        viewBinding = false  // Keine ViewBinding; Zugriff per findViewById (siehe UI-Konvention)
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    signingConfigs {
-        create("release") {
-            if (keystorePropertiesFile.exists()) {
-                val props = Properties().apply { load(keystorePropertiesFile.inputStream()) }
-                storeFile = rootProject.file(props.getProperty("storeFile"))
-                storePassword = props.getProperty("storePassword")
-                keyAlias = props.getProperty("keyAlias")
-                keyPassword = props.getProperty("keyPassword")
-            }
-        }
-    }
-
-    buildTypes {
-        debug {
-            isMinifyEnabled = false
-            isShrinkResources = false
-        }
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
-        }
-    }
-
-    // Self-Update: FileProvider für APK-Installation
-    buildFeatures {
-        buildConfig = true
-    }
-}
-
-dependencies {
-    // AndroidX Core
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    
-    // Coroutines (für UpdateManager)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    
-    // Lifecycle (optional, für zukünftige ViewModel-Nutzung)
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    
-    // Unit Tests
-    testImplementation("junit:junit:4.13.2")
-    // org.json: Android liefert es im Framework mit; nur für lokale Unit-Tests nötig
-    testImplementation("org.json:json:20240303")
-}
-```
-
-### `proguard-rules.pro` (Standard)
-```pro
-# AndroidX
--dontwarn androidx.**
--keep class androidx.** { *; }
-
-# Kotlin
--keep class kotlin.Metadata { *; }
--keep class kotlin.** { *; }
--keep interface kotlin.** { *; }
-
-# R-Klassen
--keep class **.R$* { *; }
-
-# View-Klassen (für GameView)
--keep class com.example.streitpatience.** { *; }
-```
+Spielregeln, `Game.kt`, UI oder andere KI-Stufen nicht im Rahmen einer einzelnen Policy-Änderung mit umbauen.
 
 ---
 
-## 🔧 AndroidManifest.xml
+## Remis und Multiplayer
 
-**Wichtig:** Alle Berechtigungen und Konfigurationen für Self-Update und Hochformat.
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <!-- App-Name -->
-    <application
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.Streitpassions"
-        tools:targetApi="31">
-
-        <!-- Main Activity - HOCHFORMAT ✅ -->
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <!-- FileProvider für Self-Update -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-
-    </application>
-
-    <!-- ========== BERECHTIGUNGEN ========== -->
-    
-    <!-- Self-Update: Internet & Netzwerk -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    
-    <!-- Self-Update: APK-Installation -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <!-- ========== KONFIGURATION ========== -->
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
-
-</manifest>
-```
+- Maßgeblich ist die **Dreifachwiederholung** in `Game.kt`, nicht die frühere automatische Blockade-zu-Remis-Regel. `isBlocked()` dient nur noch der Diagnose.
+- Gezählt werden vollständige Stellungen einschließlich Karten-Offenheit, Regeln, Stopp-Status und Spieler am Zug über einen SHA-256-Schlüssel.
+- Beim dritten Vorkommen setzt `drawOfferPending` eine menschliche Partie pausierend aus; `MainActivity` öffnet den Remis-Dialog.
+- **Annehmen:** `acceptDrawOffer()` setzt `isDraw`. **Ablehnen:** `declineDrawOffer()` setzt die Wiederholungszählung auf 0, ohne die aktuelle Stellung als neue Wiederholung zu zählen.
+- Ohne UI-Callback und in KI-vs-KI wird das Angebot automatisch angenommen.
+- Zählung und Angebot sind in JSON, Parcel und `restoreFrom()` enthalten. Ein vorhandener Sieg hat Vorrang.
+- Aktueller `master`: Bluetooth-Multiplayer mit `MultiplayerProtocol.VERSION = 5` und `GameRules.RULES_JSON_VERSION = 4`.
 
 ---
 
-## 📁 Ressourcen-Dateien
+## Build-, Manifest- und Release-Konfiguration
 
-### `res/values/strings.xml`
-```xml
-<resources>
-    <!-- App -->
-    <string name="app_name">Streitpatience</string>
-    
-    <!-- Game -->
-    <string name="game_rot_turn">Rot ist am Zug</string>
-    <string name="game_schwarz_turn">Schwarz ist am Zug</string>
-    <string name="game_rot_wins">Rot gewinnt! Tippen für neues Spiel</string>
-    <string name="game_schwarz_wins">Schwarz gewinnt! Tippen für neues Spiel</string>
-    <string name="game_draw">Unentschieden! Tippen für neues Spiel</string>
-    
-    <!-- Update -->
-    <string name="update_checking">Prüfe auf Updates...</string>
-    <string name="update_available">Update verfügbar: %s</string>
-    <string name="update_download">Lade Update herunter: %d%%</string>
-    <string name="update_ready">Update bereit zur Installation</string>
-    <string name="update_install">Installieren</string>
-    <string name="update_later">Später</string>
-    <string name="update_close">Schließen</string>
-    
-    <!-- Errors -->
-    <string name="update_error_offline">Keine Internetverbindung</string>
-    <string name="update_error_host">Server nicht erreichbar</string>
-    <string name="update_error_timeout">Zeitüberschreitung beim Laden</string>
-    <string name="update_error_generic">Update-Prüfung fehlgeschlagen</string>
-    <string name="update_error_sha256">Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)</string>
-    <string name="update_error_download">Download fehlgeschlagen</string>
-</resources>
-```
+Verbindliche Dateien:
 
-### `res/values/colors.xml`
-```xml
-<resources>
-    <!-- Spiel-Farben -->
-    <color name="table_color">#185C3C</color>  <!-- Dunkles Grün -->
-    <color name="card_background_red">#A52028</color>    <!-- Rot (für Spieler 0) -->
-    <color name="card_background_black">#1C1C22</color>  <!-- Schwarz (für Spieler 1) -->
-    <color name="card_face_up">#FFFFFF</color>  <!-- Weiß (für aufgedeckte Karten) -->
-    <color name="card_text_red">#C8141E</color>   <!-- Herz/Karo -->
-    <color name="card_text_black">#000000</color> <!-- Kreuz/Pik -->
-    
-    <!-- UI -->
-    <color name="slot_border">#FFFFFF99</color>  <!-- Slot-Umrandung -->
-    <color name="highlight_valid">#00FF0080</color>  <!-- Gültiges Ziel -->
-    <color name="text_white">#FFFFFF</color>
-    <color name="text_gray">#808080</color>
-</resources>
-```
+- `build.gradle.kts`, `app/build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`
+- `gradle/wrapper/gradle-wrapper.properties`
+- `app/src/main/AndroidManifest.xml`
+- `app/proguard-rules.pro`
+- `.github/workflows/release.yml`
 
-### `res/xml/file_paths.xml` (für FileProvider)
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <!-- Download-Ordner für APKs -->
-    <external-files-path name="downloads" path="Download/" />
-</paths>
-```
+Wichtige aktuelle Einstellungen:
+
+- Versionsproperties heißen **`VERSION_CODE` und `VERSION_NAME`** (Großschreibung).
+- `SplashActivity` ist Launcher; `MainActivity` ist nicht exportiert. Beide erzwingen Hochformat und behandeln `orientation|screenSize|keyboardHidden`.
+- `FileProvider` verwendet `${applicationId}.fileprovider` und `res/xml/file_paths.xml`.
+- Berechtigungen umfassen Internet/Netzwerkstatus, APK-Installation sowie die klassischen und aktuellen Bluetooth-Berechtigungen.
+- Release-Builds aktivieren Minify und ShrinkResources. Eigene Proguard-Regeln sind bewusst minimal; keine Blanket-Keeps wieder einführen.
+- Release-Signierung erfolgt über eine nicht eingecheckte `keystore.properties` mit `storeFile`, `storePassword`, `keyAlias` und `keyPassword`.
+
+### Versionierung
+
+- Tag-Format: `vX.Y` oder `vX.Y.Z`, optional mit Suffix wie `-rc1`; fehlender Patch zählt als 0.
+- Version-Code: `Major * 10000 + Minor * 100 + Patch`.
+- Minor und Patch müssen kleiner als 100 sein; die CI weist andere Tags wegen möglicher Code-Kollisionen ab.
+- Beispiele: `v1.2.3` → `10203`, `v0.1` → `100`.
+
+### Release-Ablauf
+
+`.github/workflows/release.yml` validiert Tag und Keystore, führt `testDebugUnitTest lintDebug` aus, baut mit `-PVERSION_CODE` und `-PVERSION_NAME`, erzeugt `version.json` mit SHA256 und veröffentlicht APK plus Metadaten als GitHub Release.
+
+`ReleaseInfo.kt` verwendet `jin-gonzu/Streitpassions`. `UpdateManager.kt` prüft `version.json`, lädt per `DownloadManager`, verifiziert SHA256 und installiert über `FileProvider`.
+
+Benötigte GitHub Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ---
 
-## 🔄 Self-Update-System (inspiriert von jin-gonzu/Sodoku-App)
-
-### Versionierungsschema
-- **Tag-Format:** `v<Major>.<Minor>.<Patch>` oder `v<Major>.<Minor>` (z. B. `v1.0.0`, `v0.1`); Suffix erlaubt (`v0.1-rc1`). Fehlt der Patch, zählt er als 0.
-- **Version-Code:** `Major * 10000 + Minor * 100 + Patch` (z. B. `v1.2.3` → `10203`, `v0.1` → `100`); nur für Minor < 100 und Patch < 100 eindeutig – die CI weist solche Tags ab (Issue #27)
-- **Version-Name:** `Major.Minor[.Patch]` (z. B. `1.0.0`, `0.1`)
-
-### GitHub Actions Workflow (`.github/workflows/release.yml`)
-```yaml
-name: Release APK
-
-on:
-  push:
-    tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Tag/Ref des Releases (z. B. v1.0.0 oder v0.1)'
-        required: false
-        type: string
-        default: ''
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Release-Tag bestimmen
-        id: tag
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-        run: |
-          if [ -n "$INPUT_TAG" ]; then
-            echo "name=$INPUT_TAG" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Code auschecken
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ steps.tag.outputs.name }}
-
-      - name: Java installieren
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Gradlew ausführbar machen
-        run: chmod +x gradlew
-
-      - name: Signierung vorbereiten
-        run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > boulder-release.keystore
-          cat > keystore.properties <<EOF
-          storeFile=boulder-release.keystore
-          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
-          keyAlias=${{ secrets.KEY_ALIAS }}
-          keyPassword=${{ secrets.KEY_PASSWORD }}
-          EOF
-
-      - name: Version aus Tag parsen
-        id: version
-        env:
-          TAG: ${{ steps.tag.outputs.name }}
-        run: |
-          VERSION=$(echo "$TAG" | sed 's/^v//; s/-.*//')
-          VERSION_CODE=$(echo "$VERSION" | awk -F. '{ printf "%d%02d%02d", $1, $2, ($3 == "" ? 0 : $3) }')
-          VERSION_CODE=$((10#$VERSION_CODE))
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-
-      - name: Release-APK bauen
-        run: ./gradlew assembleRelease -PversionCode=${{ steps.version.outputs.version_code }} -PversionName=${{ steps.version.outputs.version }}
-
-      - name: version.json erzeugen
-        env:
-          TAG_NAME: ${{ steps.version.outputs.tag }}
-          VERSION_NAME: ${{ steps.version.outputs.version }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk)
-          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
-          APK_NAME=$(basename "$APK")
-          printf '{"tag":"%s","versionName":"%s","versionCode":%d,"sha256":"%s","apk":"%s"}\n' \
-            "$TAG_NAME" "$VERSION_NAME" "$VERSION_CODE" "$SHA" "$APK_NAME" > version.json
-
-      - name: Release erstellen
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: ${{ steps.version.outputs.tag }}
-          body: |
-            **Streitpatience ${{ steps.version.outputs.version }}**
-            
-            - Release Datum: $(date +%Y-%m-%d)
-            - APK: [Download](${{ steps.version.outputs.tag }}/$APK_NAME)
-            - SHA256: $SHA
-          files: |
-            app/build/outputs/apk/release/*.apk
-            version.json
-```
-
-### ReleaseInfo.kt
-```kotlin
-package com.example.streitpatience.update
-
-import org.json.JSONObject
-import java.security.MessageDigest
-
-/**
- * Metadaten eines GitHub-Releases, wie sie die CI in `version.json` ablegt.
- * Reine Datenklasse – ohne Android-Abhängigkeiten, damit sie in Unit-Tests läuft.
- */
-data class ReleaseInfo(
-    val tag: String,
-    val versionName: String,
-    val versionCode: Long,
-    val sha256: String,
-    val apkName: String
-) {
-    companion object {
-        const val REPO = "[DEIN_GITHUB_USERNAME]/Streitpassions"
-        const val VERSION_JSON_URL = "https://github.com/$REPO/releases/latest/download/version.json"
-
-        fun apkUrl(apkName: String) = "https://github.com/$REPO/releases/latest/download/$apkName"
-
-        /** Parst den Inhalt von `version.json` (org.json). */
-        fun parse(json: String): ReleaseInfo {
-            val o = JSONObject(json)
-            return ReleaseInfo(
-                tag = o.getString("tag"),
-                versionName = o.getString("versionName"),
-                versionCode = o.getLong("versionCode"),
-                sha256 = o.getString("sha256").lowercase(),
-                apkName = o.getString("apk")
-            )
-        }
-
-        /** true, wenn das Remote-Release einen höheren versionCode hat. */
-        fun isNewer(remoteVersionCode: Long, currentVersionCode: Long): Boolean =
-            remoteVersionCode > currentVersionCode
-
-        /** SHA256 als lowercase-Hex. */
-        fun sha256Hex(bytes: ByteArray): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            return digest.joinToString("") { "%02x".format(it) }
-        }
-    }
-}
-```
-
-### UpdateManager.kt
-```kotlin
-package com.example.streitpatience.update
-
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.Settings
-import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URL
-import java.net.UnknownHostException
-
-/**
- * Self-Update gegen GitHub Releases:
- * - Prüft beim Start, ob ein neuerer Release existiert
- * - Lädt die APK per DownloadManager
- * - Verifiziert SHA256 gegen version.json
- * - Installiert über FileProvider (REQUEST_INSTALL_PACKAGES vorausgesetzt)
- */
-class UpdateManager(
-    private val context: Context,
-    private val scope: CoroutineScope
-) {
-    sealed interface UiState {
-        data object Idle : UiState
-        data object Checking : UiState
-        data class Available(val info: ReleaseInfo) : UiState
-        data class Downloading(val info: ReleaseInfo, val progress: Int) : UiState
-        data class ReadyToInstall(val info: ReleaseInfo, val file: File) : UiState
-        data class Error(val message: String) : UiState
-    }
-
-    private val _state = kotlinx.coroutines.flow.MutableStateFlow<UiState>(UiState.Idle)
-    val state: kotlinx.coroutines.flow.StateFlow<UiState> = _state
-
-    private var downloadId: Long = -1L
-    private var downloadFile: File? = null
-    private var downloadInfo: ReleaseInfo? = null
-    private var progressJob: Job? = null
-    private var receiver: BroadcastReceiver? = null
-    private var pendingInstall: File? = null
-
-    companion object {
-        private const val TAG = "UpdateManager"
-        private const val APK_FILE_NAME = "update.apk"
-        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
-    }
-
-    /** Startet die Update-Prüfung (manuell oder beim App-Start). */
-    fun checkForUpdate() {
-        when (_state.value) {
-            is UiState.Checking, is UiState.Downloading -> return
-            else -> {}
-        }
-        scope.launch {
-            _state.value = UiState.Checking
-            try {
-                if (!isOnline()) {
-                    _state.value = UiState.Error(context.getString(R.string.update_error_offline))
-                    return@launch
-                }
-                val json = fetchVersionJson()
-                val info = ReleaseInfo.parse(json)
-                _state.value = if (ReleaseInfo.isNewer(info.versionCode, currentVersionCode())) {
-                    UiState.Available(info)
-                } else {
-                    UiState.Idle
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Update-Prüfung fehlgeschlagen", e)
-                _state.value = UiState.Error(userMessage(e))
-            }
-        }
-    }
-
-    /** Lädt die APK des übergebenen Releases. */
-    fun startDownload(info: ReleaseInfo) {
-        // Guard gegen Doppel-Download (Fix für Issue #39 der Sodoku-App)
-        when (_state.value) {
-            is UiState.Checking, is UiState.Downloading -> return
-            else -> {}
-        }
-        scope.launch {
-            try {
-                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val file = File(
-                    context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
-                    APK_FILE_NAME
-                )
-                if (file.exists()) file.delete()
-
-                val request = DownloadManager.Request(Uri.parse(ReleaseInfo.apkUrl(info.apkName)))
-                    .setMimeType(APK_MIME_TYPE)
-                    .setTitle("Streitpatience-Update ${info.versionName}")
-                    .setDescription("Version ${info.versionName} (${info.tag})")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalFilesDir(
-                        context, Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME
-                    )
-                downloadId = dm.enqueue(request)
-                downloadFile = file
-                downloadInfo = info
-                registerCompletionReceiver()
-                _state.value = UiState.Downloading(info, 0)
-                startProgressPolling(dm)
-            } catch (e: Exception) {
-                Log.e(TAG, "Download konnte nicht gestartet werden", e)
-                _state.value = UiState.Error(userMessage(e))
-            }
-        }
-    }
-
-    /** Startet die Installation. */
-    fun install(file: File) {
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            pendingInstall = file
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            return
-        }
-        launchInstallIntent(file)
-    }
-
-    /** Wird aus Activity.onResume gerufen. */
-    fun tryInstallPending() {
-        val file = pendingInstall ?: return
-        if (context.packageManager.canRequestPackageInstalls()) {
-            pendingInstall = null
-            launchInstallIntent(file)
-        }
-    }
-
-    /** Schließt Dialog. */
-    fun dismiss() {
-        when (_state.value) {
-            is UiState.Checking, is UiState.Downloading -> {}
-            else -> _state.value = UiState.Idle
-        }
-    }
-
-    private fun launchInstallIntent(file: File) {
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
-
-    private fun downloadManager(): DownloadManager =
-        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-
-    private fun isOnline(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
-
-    private fun userMessage(e: Throwable): String = when (e) {
-        is UnknownHostException -> context.getString(R.string.update_error_host)
-        is SocketTimeoutException -> context.getString(R.string.update_error_timeout)
-        else -> e.message ?: context.getString(R.string.update_error_generic)
-    }
-
-    private suspend fun fetchVersionJson(): String = withContext(Dispatchers.IO) {
-        val conn = URL(ReleaseInfo.VERSION_JSON_URL).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 15_000
-        conn.instanceFollowRedirects = true
-        conn.requestMethod = "GET"
-        conn.setRequestProperty("Accept", "application/json")
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code für ${ReleaseInfo.VERSION_JSON_URL}")
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    private fun registerCompletionReceiver() {
-        unregisterReceiver()
-        val r = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-                if (id == downloadId) scope.launch { handleDownloadFinished() }
-            }
-        }
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            context.registerReceiver(r, filter)
-        }
-        receiver = r
-    }
-
-    private fun unregisterReceiver() {
-        receiver?.let { runCatching { context.unregisterReceiver(it) } }
-        receiver = null
-    }
-
-    private fun startProgressPolling(dm: DownloadManager) {
-        progressJob?.cancel()
-        progressJob = scope.launch {
-            while (isActive) {
-                val current = _state.value
-                if (current !is UiState.Downloading) break
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                dm.query(query).use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val status = cursor.getInt(
-                            cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                        )
-                        if (status == DownloadManager.STATUS_PENDING ||
-                            status == DownloadManager.STATUS_RUNNING ||
-                            status == DownloadManager.STATUS_PAUSED
-                        ) {
-                            val total = cursor.getLong(
-                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                            )
-                            val done = cursor.getLong(
-                                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                            )
-                            val progress = if (total > 0) {
-                                (done * 100 / total).toInt().coerceIn(0, 100)
-                            } else 0
-                            _state.value = UiState.Downloading(current.info, progress)
-                        }
-                    }
-                }
-                delay(500)
-            }
-        }
-    }
-
-    private suspend fun handleDownloadFinished() {
-        if (_state.value !is UiState.Downloading) return
-        progressJob?.cancel()
-        val info = downloadInfo ?: return
-        try {
-            val dm = downloadManager()
-            val query = DownloadManager.Query().setFilterById(downloadId)
-            dm.query(query).use { cursor ->
-                if (!cursor.moveToFirst()) throw IOException("Download $downloadId nicht gefunden")
-                val status = cursor.getInt(
-                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                )
-                if (status != DownloadManager.STATUS_SUCCESSFUL) {
-                    throw IOException("Download fehlgeschlagen (Status $status)")
-                }
-            }
-            val file = downloadFile ?: throw IOException("Zieldatei unbekannt")
-            if (!file.exists()) throw IOException("APK-Datei fehlt nach dem Download")
-            verifySha256(info, file)
-        } catch (e: Exception) {
-            Log.e(TAG, "Download/Verifikation fehlgeschlagen", e)
-            downloadFile?.delete()
-            _state.value = UiState.Error(userMessage(e))
-        } finally {
-            unregisterReceiver()
-        }
-    }
-
-    private suspend fun verifySha256(info: ReleaseInfo, file: File) {
-        val actual = withContext(Dispatchers.IO) {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    digest.update(buf, 0, n)
-                }
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
-        }
-        if (actual.equals(info.sha256, ignoreCase = true)) {
-            _state.value = UiState.ReadyToInstall(info, file)
-        } else {
-            Log.e(TAG, "SHA256 stimmt nicht: erwartet ${info.sha256}, erhalten $actual")
-            file.delete()
-            _state.value = UiState.Error("Integritätsprüfung fehlgeschlagen (SHA256 stimmt nicht)")
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun currentVersionCode(): Long {
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.longVersionCode
-        } else {
-            info.versionCode.toLong()
-        }
-    }
-}
-```
-
----
-
-## 📋 Checks für Worker
+## Checks für Worker
 
 | Art der Änderung | Befehl |
-|------------------|--------|
+|---|---|
 | Kotlin-Logik | `./gradlew compileDebugKotlin` |
 | UI | `./gradlew compileDebugKotlin` |
 | Änderung mit Test | `./gradlew testDebugUnitTest --tests "<Klasse>"` |
-| große Umbauten | `./gradlew assembleDebug` |
+| Große Umbauten | `./gradlew assembleDebug` |
+| Release-relevante Änderung | `./gradlew testDebugUnitTest lintDebug assembleRelease` |
+| Dokumentation | Diff und Verweise prüfen; bei gemischten Code-Änderungen zusätzlich die passenden Tests |
 
-> **Regel:** kleinster Check, der die Änderung abdeckt, nie blind der Vollbuild für eine Zeilenänderung.
+**Regel:** kleinster Check, der die Änderung abdeckt; nicht blind den Vollbuild für eine einzelne Zeile verwenden.
 
 ---
 
-## 🔨 Nützliche Befehle & Workflows
+## Nützliche Befehle
 
-### Gradle-Befehle
+### Gradle und ADB
+
 ```bash
-# Projekt synchronisieren
-./gradlew --refresh-dependencies
-
-# Debug-APK bauen
 ./gradlew assembleDebug
-
-# Release-APK bauen (ohne Signierung)
 ./gradlew assembleRelease
-
-# Release-APK mit Signierung bauen
-./gradlew assembleRelease -PversionCode=10000 -PversionName=1.0.0
-
-# Tests ausführen
+./gradlew assembleRelease -PVERSION_CODE=10000 -PVERSION_NAME=1.0.0
 ./gradlew testDebugUnitTest
-
-# Lint-Checks ausführen
 ./gradlew lintDebug
 
-# APK installieren (ADB)
-adb install app/build/outputs/apk/debug/app-debug.apk
-
-# Geräteliste anzeigen
 adb devices
-
-# Logcat anzeigen
+adb install app/build/outputs/apk/debug/app-debug.apk
 adb logcat | grep -i "Streitpatience\|UpdateManager"
 ```
 
-### Git-Befehle
+### Aktueller Git-Workflow
+
+Direkte Merges nach `master` sind im Projekt vorgesehen; ein Pull Request ist nicht zwingend.
+
 ```bash
-# Neuer Branch erstellen
-git checkout -b feature/update-manager
+git checkout master
+git pull --ff-only origin master
+git merge --no-edit <branch>
+git push origin master
+```
 
-# Änderungen committen
-git add .
-git commit -m "Feat: UpdateManager implementiert"
+### Release-Tag
 
-# Branch pushen
-git push origin feature/update-manager
-
-# Pull Request erstellen (nach push)
-# -> Auf GitHub: PR von feature/update-manager nach main
-
-# Release-Tag erstellen
+```bash
 git tag -a v1.0.0 -m "Release 1.0.0"
 git push origin v1.0.0
-
-# Version anpassen (manuell)
-./gradlew assembleRelease -PversionCode=10001 -PversionName=1.0.1
 ```
 
-### Keystore erstellen (für Release-Signierung)
+---
+
+## KI-Simulationen
+
+Die Skripte sind für **Git Bash** ausgelegt und wiederverwendbar committed:
+
 ```bash
-# Keystore generieren (1x pro Projekt)
-keytool -genkeypair -v -keystore boulder-release.keystore \
-    -alias Streitpassions \
-    -keyalg RSA \
-    -keysize 2048 \
-    -validity 10000 \
-    -storepass [PASSWORD] \
-    -keypass [PASSWORD] \
-    -dname "CN=Max Do, OU=Streitpassions, O=Example, L=Berlin, ST=Berlin, C=DE"
+# Standard: 10 Partien HARD vs HARD, Seeds ab 1, höchstens 150 Aktionen
+./simulate-ai.sh
 
-# In GitHub Secrets speichern:
-# KEYSTORE_BASE64: base64 boulder-release.keystore
-# KEYSTORE_PASSWORD: [PASSWORD]
-# KEY_ALIAS: Streitpassions
-# KEY_PASSWORD: [PASSWORD]
+# Beispiel: zwei EASY-Partien
+AI_SIM_GAMES=2 AI_SIM_SEED=1 AI_SIM_P0=EASY AI_SIM_P1=EASY ./simulate-ai.sh
+
+# Preset: 20 Partien EASY vs EASY, höchstens 300 Aktionen
+./simulations/easy-long.sh
 ```
 
----
+Weitere Presets: `easy-medium-sequences.sh`, `hard-seed-1.sh`, `hard-turn-limit.sh`.
 
-## 🎯 Build-Hinweise
+Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM_P1`, `AI_SIM_MAX_ACTIONS`, `AI_SIM_MAX_TURN_ACTIONS`, `AI_SIM_ALLOW_LONG` sowie die Regel-Schalter `AI_SIM_STOPP`, `AI_SIM_MUST_PLAY`, `AI_SIM_SEQUENCES`, `AI_SIM_WASTE_PLAYABLE` und `AI_SIM_AUTO_REVEAL`.
 
-### 1. **Self-Update funktionsfähig machen**
-- ✅ `INTERNET` und `ACCESS_NETWORK_STATE` Berechtigungen in Manifest
-- ✅ `REQUEST_INSTALL_PACKAGES` Berechtigung in Manifest
-- ✅ FileProvider in Manifest und `file_paths.xml` konfigurieren
-- ✅ GitHub Secrets für Keystore hinterlegen
-- ✅ GitHub Actions Workflow anpassen (REPO-Name ändern)
-
-### 2. **Hochformat erzwingen**
-- ✅ `android:screenOrientation="portrait"` in `MainActivity`
-- ✅ `configChanges` für rotation in Manifest
-
-### 3. **Versionierung**
-- Version-Code: `Major * 10000 + Minor * 100 + Patch` (fehlender Patch zählt als 0); Minor und Patch müssen < 100 sein – die CI weist Tags mit Minor/Patch >= 100 ab, da die Codes sonst kollidieren würden (Issue #27)
-- Beispiele: `v1.2.3` → `10203`, `v0.1` → `100`
-- Git-Tags: `v0.1`, `v1.0.0`, `v1.0.1`, etc. (Format `vX.Y` oder `vX.Y.Z`)
-
-### 4. **Proguard/R8**
-- Für Release-Builds aktiviert
-- Standard-Regeln für AndroidX und Kotlin
-- Eigene Regeln bewusst minimal (Issue #27): keine blanket-keeps mehr – die Standard-Regeln decken Manifest-Komponenten, Parcelable-CREATOR und Enums ab; die App nutzt keine Reflection (vgl. `app/proguard-rules.pro`)
-
-### 5. **Abhängigkeiten**
-- **Kotlin:** 1.9.22
-- **AndroidX:** Aktuelle stabile Versionen
-- **Coroutines:** Für asynchrone Update-Prüfung
-- **JSON:** org.json für version.json Parsing
+- Standardfenster: **150 Aktionen**. Größere Fenster benötigen ausdrücklich `AI_SIM_ALLOW_LONG=true`; `easy-long.sh` verwendet derzeit 300.
+- Diagnostische Vergleiche mit 1000 Aktionen sind davon getrennte ausdrückliche Läufe, kein neuer Standard.
+- `LIMIT` bedeutet nur „Simulationsfenster erreicht“ und ist kein Remis.
+- Berichte: `app/build/reports/ai-vs-ai/` mit `summary.txt`, `results.txt`, `draw-*.txt`, `limit-*.txt` und `failure-*.txt`.
+- Diagnose: spielergetrennte Zähler F/V/VF/S = Fortschritt / vermeidbar / vermeidbar friedlich / Sackgasse; Ausgaben als `diag0`/`diag1`, `diagnose=...` und `DIAGNOSE`.
+- Simulationsberichte unter `app/build/` sind Build-Artefakte und werden nicht committed.
 
 ---
 
-## 📚 Referenzen & Links
+## Referenzen
 
-### Inspiration
-- **Sodoku-App:** [jin-gonzu/Sodoku-App](https://github.com/jin-gonzu/Sodoku-App)
-  - Selbst-Update-Mechanismus
-  - GitHub Actions für Releases
-  - SHA256-Verifizierung
-
-### Android-Dokumentation
+- [README.md](README.md): Features, Build-Anleitung und Release-Prozess
+- [TODO.md](TODO.md): offene Aufgaben und manuelle Validierung
+- [Android Manifest](app/src/main/AndroidManifest.xml)
+- [App Build](app/build.gradle.kts)
+- [Release Workflow](.github/workflows/release.yml)
+- [Proguard-Regeln](app/proguard-rules.pro)
 - [DownloadManager](https://developer.android.com/reference/android/app/DownloadManager)
 - [FileProvider](https://developer.android.com/reference/androidx/core/content/FileProvider)
-- [Request Install Packages](https://developer.android.com/reference/android/Manifest.permission#REQUEST_INSTALL_PACKAGES)
-- [Versionierung](https://developer.android.com/studio/publish/versioning)
-- [Signieren von Apps](https://developer.android.com/studio/publish/app-signing)
-
-### GitHub Actions
-- [Softprops Action GH-Release](https://github.com/softprops/action-gh-release)
-- [Setup Java](https://github.com/actions/setup-java)
+- [App-Versionierung](https://developer.android.com/studio/publish/versioning)
+- Inspiration für Self-Update: [jin-gonzu/Sodoku-App](https://github.com/jin-gonzu/Sodoku-App)
 
 ---
 
-## 🔄 Aktualisierungen
+## Aktualisierungen
 
 | Datum | Änderung | Verantwortlich |
-|-------|----------|----------------|
-| [Datum] | AGENTS.md erstellt | Mistral Vibe |
-| [Datum] | Self-Update-System integriert | Mistral Vibe |
-| [Datum] | Hochformat festlegen | Mistral Vibe |
-| [Datum] | minSdk = 26 festlegen | Mistral Vibe |
-| 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
-| 2026-12-13 | UI-Konvention präzisiert: Spielbrett = Custom View/Canvas (programmatisch), Neben-Screens (Startmenü, Settings, Splash, Dialoge) = XML-Layouts mit `findViewById`; ViewBinding bleibt deaktiviert | Mistral Vibe |
-| 2026-12-24 | Remis- und KI-Simulations-Erkenntnisse als Projekt-Notiz dokumentiert | Mistral Vibe |
-| 2026-12-24 | EASY-Feinschliff-Messkampagne: Fortschrittsdiagnose (ProgressClassifier, onActionChosen-Hook, AiDiagnosisRecorder) gebaut; Hebel (Streit, Slot-Filter, 6 AiConfig-Varianten, Klassenpool) gemessen und dokumentiert; Policy unverändert (byte-identisch mit 8f809ca) | Mistral Vibe |
+|---|---|---|
+| undatiert | AGENTS.md erstellt | Mistral Vibe |
+| undatiert | Self-Update-System integriert | Mistral Vibe |
+| undatiert | Hochformat und minSdk 26 festgelegt | Mistral Vibe |
+| 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt; fehlender Patch zählt als 0 | Mistral Vibe |
+| 2026-12-13 | UI-Konvention für Custom Views und XML-Neben-Screens präzisiert | Mistral Vibe |
+| 2026-12-24 | Remis- und KI-Simulations-Erkenntnisse dokumentiert | Mistral Vibe |
+| 2026-12-24 | EASY-Messkampagne und Fortschrittsdiagnose dokumentiert | Mistral Vibe |
+| 2026-12-24 | `refactoring/ki-aufteilung` per Fast-forward in `master` integriert | Mistral Vibe |
+| 2026-12-24 | README und AGENTS.md an `master` angeglichen; veraltete Codevorlagen durch Datei-Referenzen ersetzt | Mistral Vibe |
 
 ---
 
-## 📝 Notizen
+## Projekt-Notizen
 
-- **Regeln:** Werden später konkretisiert (Hausregeln des Nutzers)
-- **Querformat:** Erstmal nur Hochformat, später optional
-- **Self-Update:** ✅ Soll implementiert werden
-- **minSdk:** ✅ API 26 (Android 8.0)
+### Aktueller Stand
+
+- **Hausregeln:** In `GameRules.kt` implementiert und in der README beschrieben; Änderungen nur auf ausdrücklichen Wunsch.
+- **Querformat:** Vorerst nur Hochformat.
+- **Self-Update:** Implementiert.
+- **Min-SDK:** API 26.
+- **Manuelle EASY-Lernbarkeits-Validierung:** Weiter offen; Checkliste in `TODO.md`, bisher nicht menschlich validiert.
 
 ### Remis- und KI-Simulations-Erkenntnisse (2026-12-24)
 
-- **Remis-Regel nicht zur Ergebnis-Kosmetik abschalten:** Die dritte vollständige Stellung öffnet bei Menschen einen Dialog; Ablehnen setzt den Wiederholungszähler auf 0, KI-vs-KI nimmt automatisch an. Echte Sackgassen und vermeidbare KI-Schleifen können gemischt vorkommen.
-- **Simulationsfenster:** Standard bleibt 150 Aktionen, `easy-long.sh` derzeit 300. Bei 1000 Aktionen und 100 Seeds ergab EASY/EASY 42 Siege, 51 `REMIS`, 7 `LIMIT`. HARD/EASY in beiden Seitenversionen (200 Partien) ergab 169 HARD-Siege, 9 EASY-Siege, 20 `REMIS`, 2 `LIMIT`, 0 Fehler.
-- **Ein-Karten-Analyse:** In den zehn untersuchten Remis-Endständen von EASY (p0) gegen HARD (p1) zählt `rest` Hand + Waste + Reserve zusammen. Nur fünf HARD-Seiten hatten insgesamt eine Karte; vier lagen auf dem Waste, eine lag verdeckt auf der Hand. Bei allen fünf hatte die letzte eigene Karte auch nach dem Aufdecken kein Fortschrittsziel, nur die eigene Ablage als Parkaktion.
-- **Grenzen der Suche:** Eine begrenzte kooperative Suche bei deaktivierter Remis-Unterbrechung fand für HARD bei Seeds 12/57/60 eigene Fortschritte nach 5/7/20 Aktionen (Seed 60 sogar einen Siegpfad), bei Seeds 59/88 keinen bis Tiefe 20. Das beweist nicht, dass die aktuelle KI diese Pfade findet. Für eine belastbare Klassifikation legale Fortschrittsalternativen direkt vor `recordPositionRepetition()` protokollieren, nicht nur den Endzustand auswerten.
+- Die Remis-Regel nicht zur Ergebnis-Kosmetik abschalten. Echte Sackgassen und vermeidbare KI-Schleifen können gemischt vorkommen.
+- Bei 1000 Aktionen und 100 Seeds ergab EASY/EASY 42 Siege, 51 `REMIS`, 7 `LIMIT`. HARD/EASY in beiden Seitenversionen über 200 Partien ergab 169 HARD-Siege, 9 EASY-Siege, 20 `REMIS`, 2 `LIMIT`, 0 Fehler.
+- In den zehn untersuchten Remis-Endständen von EASY (p0) gegen HARD (p1) hatten nur fünf HARD-Seiten insgesamt eine Restkarte; bei allen fünf war nach dem Aufdecken nur die eigene Ablage als Parkaktion verfügbar.
+- Eine begrenzte kooperative Suche fand für HARD bei Seeds 12/57/60 Fortschritte nach 5/7/20 Aktionen, bei Seeds 59/88 keinen bis Tiefe 20. Das beweist nicht, dass die aktuelle KI diese Pfade findet.
+- Die später gebaute Fortschrittsdiagnose protokolliert legale Alternativen über `onActionChosen` vor jeder Aktion; eine Auswertung nur des Endzustands reicht für diese Klassifikation nicht.
 
-### EASY-Feinschliff-Messkampagne (2026-12-24, Branch vibe/arbeite-den-besta-tigten-easy, Commits 9dd930e–5482e60)
+### EASY-Feinschliff-Messkampagne (2026-12-24)
 
-- **Diagnose-Infrastruktur (behalten):** `ProgressClassifier` (`ai/core/ProgressClassification.kt`) mit Klassen FOUNDATION / REST_REDUCTION / REVEAL / FOLLOW_UP / NONE; Hook `AiPlayer.onActionChosen` (nach der Wahl, vor der Ausführung, Default null); `AiDiagnosisRecorder` im Test mit spielergetrennten Zählern F/V/VF/S (Fortschritt / vermeidbar / vermeidbarFriedlich / Sackgasse). `AiVsAiSimulationTest` protokolliert vor jeder Aktion Wahl + legale Alternativen + Fortschrittsalternativen; Berichte enthalten `diagnose=p0[..] p1[..] gesamt[..]` und „letzte Diagnosen", results.txt `diag0/diag1`, summary.txt DIAGNOSE-Aggregate. 25 neue Unit-Tests; Suite 589 grün; compileDebug/ReleaseKotlin grün.
-- **Nebenwirkungsfreiheit nachgewiesen:** Final-Läufe mit aktivierter Diagnose reproduzieren die Baseline bit-identisch (EASY/EASY 18/24 Siege, 51 REMIS, 7 LIMIT, SCHRITTE=46860; HARD/EASY 84/5/10/1, SCHRITTE=34575; EASY/HARD 4/85/10/1, SCHRITTE=33858; je 0 Fehler; identische Diagnose-Zähler).
-- **Befund 1 – 1-Ply-Metrik täuscht:** EASYs „vermeidbar"-Fälle (EASY/EASY ≈ 2000/100 Partien) sind zu ≈ 98 % Situationen mit NUR Streit-Alternative (VF ≈ 47). Streit-Quellen in den Endspiel-Berichten: ≈ 55 % Hand, ≈ 27 % Waste/Reserve, ≈ 31 % Tableau (Tableau-Streit von EASY bewusst verboten).
-- **Befund 2 – Streit-Hebel gemessen und verworfen (Commit fd60c47, Revert 0f3314a):** Streit-Abbau vor dem Fallback senkt VERMEIDBAR um 83 % (1997→346), kippt aber 55/100 Seeds (überwiegend SIEG→REMIS): EASY/EASY REMIS 51→66, Siege 42→30; gegen HARD REMIS 20→50, HARD-Siege 169→139. Ursache: Streit transferiert Restkarten in die Stapel des Gegners, die dort zu dessen Rest zählen und dessen Siegbedingung verzögern; in EASY/EASY blockieren sich beide Seiten gegenseitig.
-- **Befund 3 – Kalibrierung im Rauschbereich (EASY/EASY, 100 Seeds, 1000 Aktionen):** Referenz (Policy-Original) REMIS 51; prob085 REMIS 61; prob045 REMIS 55; rand1 REMIS 63; rand5 REMIS 58; shuf2 REMIS 66; shuf6 REMIS 51 (Siege 43, V 1905). Mehr Determinismus erhöht REMIS deutlich; kein Parameter erreicht die angepeilten ≥ 50 % weniger vermeidbare Schleifen.
-- **Befund 4 – REMIS-Endspiele sind regelgeforcede Sackgassen:** In den Berichts-Endstücken haben die letzten Park-/Wenden-Aktionen `legale=1, fortschrittAlts=0` (Restkarten nirgends spielbar, auch nicht als Streit). Die Schleife läuft über den regelkonformen Fallback (Aufdecken/Parken/Wenden/PASS), den keine Policy erreichen kann; die Dreifachwiederholung beendet sie regelkorrekt.
-- **Variante G verworfen:** Klassenbeschränkter Zufallspool verletzt die getestete Invariante `zeroProbabilityUsesSeededRandomAndAllowsSuboptimalMoves` (EASY-Zufälligkeit muss suboptimale Züge erlauben).
-- **Konsequenz:** `EasyPolicy.kt`/`EasyPolicyTest.kt` byte-identisch mit 8f809ca (Commit 5482e60). Der Nutzer hat Dead-End-Remis als regelkorrekt akzeptiert; die Policy bleibt unverändert. Die manuelle Checkliste (noch nicht menschlich validiert) steht in TODO.md unter „Offen".
+integriert in `master` mit `9e9b628`; Experiment- und Revert-Commits der Mess-Session wurden nicht in die Haupt-History übernommen.
+
+- **Diagnose-Infrastruktur:** `ProgressClassifier` mit FOUNDATION / REST_REDUCTION / REVEAL / FOLLOW_UP / NONE, `onActionChosen`-Hook und `AiDiagnosisRecorder`. Damaliger Stand: 25 neue Tests, Suite 589 grün, Debug und Release kompiliert.
+- **Nebenwirkungsfreiheit:** Finale Läufe mit Diagnose reproduzierten die Baseline bit-identisch: EASY/EASY 18/24 Siege, 51 `REMIS`, 7 `LIMIT`, `SCHRITTE=46860`; HARD(p0)/EASY 84/5, 10 `REMIS`, 1 `LIMIT`; EASY(p0)/HARD 4/85, 10 `REMIS`, 1 `LIMIT`; jeweils 0 Fehler.
+- **1-Ply-Metrik:** Etwa 98 % der EASY-„vermeidbar“-Fälle hatten nur eine Streit-Alternative. Streit-Quellen in den Endspiel-Berichten: etwa 55 % Hand, 27 % Waste/Reserve, 31 % Tableau.
+- **Streit-Abbau vor Fallback verworfen:** VERMEIDBAR sank um 83 % (1997 → 346), aber EASY/EASY-`REMIS` stieg 51 → 66 und gegen HARD 20 → 50; 55/100 Seeds kippten überwiegend von Sieg zu Remis.
+- **Weitere Hebel verworfen:** Slot-Swap-Vorfilter entfernen blieb im Rauschbereich und erzeugte mehr sichtbare Shuffles. Sechs `AiConfig`-Varianten bewegten `REMIS` nur zwischen 51 und 66; mehr Determinismus verschlechterte auf 61–63. Ein klassenbeschränkter Zufallspool verletzte die getestete EASY-Zufalls-Invariante.
+- **Strukturbefund:** Untersuchte Remis-Endspiele waren überwiegend regelgeforcede Sackgassen mit `legale=1, fortschrittAlts=0`. Der Fallback aus Aufdecken/Parken/Wenden/PASS ist regelkonform; die Dreifachwiederholung beendet die Schleife.
+- **Entscheidung:** Dead-End-Remis als regelkorrekt akzeptieren. `EasyPolicy.kt` und `EasyPolicyTest.kt` blieben bei der Integration unverändert gegenüber `8f809ca`; kein begrenzter 2-Ply-Vorausschau und keine Regeländerung.
 
 ---
 
-*Erstellt von: Mistral Vibe*
 *Letzte Aktualisierung: 2026-12-24*

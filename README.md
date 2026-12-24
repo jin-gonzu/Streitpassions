@@ -1,6 +1,6 @@
 # Streitpatience
 
-**Streitpatience** ist ein Kartenspiel für zwei Spieler als native Android-App – vollständig in Kotlin, gebaut mit einer Custom View (`GameView`) statt Jetpack Compose. Beide Spieler spielen gegeneinander an einem gemeinsamen Spieltisch (Hochformat), mit Ansage-Logik ("Stopp!" bei übersehenen Pflichtzügen), Blockade-Erkennung und Unentschieden-Wertung.
+**Streitpatience** ist ein Kartenspiel für zwei Spieler als native Android-App – vollständig in Kotlin, gebaut mit einer Custom View (`GameView`) statt Jetpack Compose. Beide Spieler spielen gegeneinander an einem gemeinsamen Spieltisch (Hochformat), mit Ansage-Logik („Stopp!" bei übersehenen Pflichtzügen), Lernhinweisen und Remis-Erkennung über Dreifachwiederholung.
 
 | | |
 |---|---|
@@ -9,7 +9,7 @@
 | **Min-SDK** | API 26 (Android 8.0 Oreo) |
 | **Target-/Compile-SDK** | API 35 (Android 15) |
 | **Java** | 17 |
-| **UI** | Single-Activity, Custom View (kein Compose) |
+| **UI** | Custom Views + XML-Neben-Screens (kein Compose) |
 | **Ausrichtung** | Hochformat |
 
 ## Features
@@ -23,7 +23,9 @@
 - **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder BT-Remote) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
 - **Rückgängig (Undo)** über die Zug-Historie (`MoveHistory.kt`), auch nach Rotation/Prozess-Tod (Parcelable, Issue #20)
 - **Kartenstil** wählbar (Modern / Klassisch); im Release-Build nur Modern, klassisch nur in Debug (Issue #28, #18)
-- Blockade-Erkennung: Spiel endet als Unentschieden
+- **Remis durch Dreifachwiederholung:** Beim dritten Vorkommen derselben vollständigen Stellung pausiert eine menschliche Partie und öffnet einen Dialog. **Annehmen** beendet die Partie als Remis, **Ablehnen** setzt den Wiederholungszähler auf 0 und lässt sie weiterspielen; KI-vs-KI nimmt automatisch an. Die frühere automatische Blockade-zu-Remis-Regel ist entfernt.
+- **Lern- und Sichtbarkeitshilfen:** zweizeiliger „Stopp! möglich"-Hinweis auch im Release sowie feste KI-Ass-Stapel-Reihenfolge **Herz → Karo → Kreuz → Pik**.
+- **Headless-KI-Simulationen:** KI-gegen-KI-Läufe mit reproduzierbaren Seeds, `REMIS`-/`LIMIT`-Zustandsberichten und Fortschrittsdiagnose über `simulate-ai.sh` und die Presets in `simulations/`.
 - **Selbst-Update-System:** Prüft beim Start auf neue GitHub-Releases, lädt die APK per `DownloadManager` herunter, verifiziert die SHA256-Prüfsumme gegen `version.json` und installiert über den `FileProvider`
 
 ## Screenshots
@@ -53,29 +55,38 @@
 
 ```
 Streitpassions/
-├── .github/workflows/release.yml   # CI/CD: Tests + Lint + Release-Build bei Tag-Push
+├── .github/workflows/
+│   ├── release.yml                 # Tests, Lint, signierter Release-Build bei Tag-Push
+│   ├── unit-tests.yml              # Unit-Tests bei jedem Push und Pull Request
+│   └── branch-apk.yml              # Tests + Debug-APK für den Refactoring-Branch
 ├── app/src/main/java/com/example/streitpatience/
-│   ├── Game.kt                     # Spiel-Logik (Züge, Stopp, Sieg/Unentschieden)
-│   ├── GameRules.kt                # Regel-Validierung + Hausregeln (GameRules)
-│   ├── AiPlayer.kt                 # KI-Zugauswahl (Schwierigkeitsgrade #17)
+│   ├── Game.kt                     # Spiel-Logik, Stopp, Sieg und Dreifachwiederholung
+│   ├── GameRules.kt                # Regel-Validierung + Hausregeln
+│   ├── AiPlayer.kt                 # KI-Aktionsauswahl und -ausführung
+│   ├── AiAction.kt / AiDifficulty.kt
+│   ├── AiScoring.kt / AiOpponentReply.kt / AiDigChains.kt
+│   ├── AiBoardKey.kt / AiHeuristics.kt / MovePrioritizer.kt
+│   ├── GreedyAi.kt / EasyAi.kt / KiStrategy.kt
+│   ├── ai/core/                    # Policy-API, Legal Moves, Loop-Schutz, Diagnose
+│   ├── ai/policy/EasyPolicy.kt     # Lernfreundliche EASY-Strategie
+│   ├── BaseGameView.kt             # Gemeinsame Basis aller vier Layout-Views
+│   ├── GameView.kt / ZonesGameView.kt / ExtraGameView.kt
+│   ├── GameViewRenderer.kt / GameDragController.kt
+│   ├── CardArt.kt / CardStyle.kt   # Kartengrafiken + Bitmap-Cache
+│   ├── MainActivity.kt / SplashActivity.kt
+│   ├── StartMenuController.kt / SettingsController.kt
 │   ├── MoveHistory.kt              # Zug-Historie für Undo + Parcel
-│   ├── BaseGameView.kt             # Gemeinsame Basis aller 4 Layout-Views
-│   ├── GameView.kt                 # Klassisches Layout (Custom View)
-│   ├── ZonesGameView.kt            # Zonen-Layout
-│   ├── ExtraBaseGameView.kt        # Basis der Extra-Layouts (horizontal/senkrecht)
-│   ├── GameViewRenderer.kt         # Canvas-Rendering klassisches Layout
-│   ├── GameDragController.kt       # Drag & Drop klassisches Layout
-│   ├── CardArt.kt / CardStyle.kt   # Kartengrafiken (Modern/Klassisch) + Bitmap-Cache
-│   ├── MainActivity.kt             # Entry Point
-│   ├── StartMenuController.kt      # Startmenü (XML-Layout)
-│   ├── MultiplayerController.kt    # Bluetooth-Multiplayer
 │   ├── GameStateStore.kt           # Persistenz (Prefs, Spielstand, Score)
-│   ├── update/                     # Self-Update (ReleaseInfo, UpdateManager)
-│   └── multiplayer/                # BT-Protokoll (MultiplayerProtocol)
+│   ├── multiplayer/                # Bluetooth-Protokoll und Verbindung
+│   └── update/                     # ReleaseInfo und UpdateManager
 ├── app/src/test/                   # Unit-Tests (JUnit)
-├── build.gradle.kts                # Project Build
+├── docs/screenshots/               # Vektor-Rekonstruktionen der Spielfelder
+├── simulations/                    # Wiederverwendbare KI-Simulations-Presets
+├── simulate-ai.sh                  # Headless-KI-Simulation (Git Bash)
+├── build.gradle.kts
 ├── gradle.properties               # VERSION_NAME / VERSION_CODE
-└── TODO.md                         # Offene Aufgaben
+├── TODO.md                         # Offene Aufgaben
+└── AGENTS.md                       # Architektur, Konventionen und Projekt-Notizen
 ```
 
 ## Bauen
@@ -91,14 +102,14 @@ Streitpassions/
 2. Gradle-Sync abwarten (Android Studio kümmert sich um SDK & Wrapper)
 3. `Run ▶` drücken oder `app → assembleDebug` über die Gradle-Toolbox bauen
 
-### Kommandozeile (Gradle Wrapper, Gradle 8.5)
+### Kommandozeile (Gradle Wrapper, Gradle 8.7)
 
 ```bash
 # Debug-APK bauen
 ./gradlew assembleDebug
 
 # Release-APK bauen (signiert, wenn keystore.properties vorhanden)
-./gradlew assembleRelease -PversionCode=10000 -PversionName=1.0.0
+./gradlew assembleRelease -PVERSION_CODE=10000 -PVERSION_NAME=1.0.0
 
 # Unit-Tests ausführen
 ./gradlew testDebugUnitTest
@@ -135,7 +146,7 @@ Ohne `keystore.properties` wird die Release-APK unsigniert gebaut.
 
 ## Hausregeln
 
-Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ ein Dialog mit allen fünf Regeln öffnen (Übernehmen speichert sofort via `GameSettings`, Abbrechen verwirft). Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
+Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ ein Dialog mit allen fünf Regeln öffnen (Übernehmen speichert sofort via `GameSettings`, Abbrechen verwirft). Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 4`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 5`).
 
 **Karten vom eigenen Ablagestapel spielen** (`wasteCardsPlayable`, Standard: an)
 
@@ -153,17 +164,17 @@ Ein Tap auf einen der beiden 13er-Stapel (Reserve, beide Spieler-Slots) öffnet 
 
 Im Einzelspieler-Modus („Gegen Computer spielen“) ist der Computergegner in drei Stufen spielbar. Die Auswahl steht im Startmenü unter der Computergegner-Checkbox (Leicht / Mittel / Schwer), wird pro Partie übernommen und dauerhaft in den Preferences gespeichert (`GameStateStore`, Schlüssel `aiDifficulty`, Standard: **Mittel**). Während der Partie zeigt die HUD-Leiste die aktive Stufe an (z. B. „Computer (Mittel) ist am Zug“).
 
-Die Stufen unterscheiden sich nur in der **Auswahl** unter den regelkonformen Zügen (`AiPlayer.bestMove()`), nicht in der Zug-Validierung:
+Die Stufen unterscheiden sich in der **Auswahl** unter den regelkonformen Zügen (`AiPlayer.chooseAction()`), nicht in der Zug-Validierung. Die Karten-Zugauswahl liegt hinter `AiPolicy`; `KiStrategy` hält die bisherige Strategie-API kompatibel:
 
 | Stufe | Zugauswahl |
 |---|---|
-| **Leicht** | eigene friedfertige Anfänger-KI (`EasyAi`): bewertete eigene Abbau-Züge, keine Streit-Züge gegen den Menschen; nur 25 % wählen direkt den besten Zug, sonst kommt ein zufälliger bewerteter Zug als Fehler. Übersieht Pflichtzüge und ruft nie „Stopp!“ |
-| **Mittel** | wählt deterministisch den besten aktuellen Greedy-Score, ohne Zufallsauswahl, Zug-Simulation oder Wissen über verdeckte Folgekarten. Angriffe werden um 25 % reduziert; Phasen-Modi greifen erst ab 6 Restkarten Unterschied |
-| **Schwer** | unverändert: beste Zugauswahl mit Zugplanung und Simulation, voller Gegenzug-Bewertung (#31), Ausgrab-Ketten und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35) |
+| **Leicht** | `EasyPolicy`: friedfertige eigene Abbau-Züge, keine Streit-Züge auf gegnerische Stapel. Standardmäßig 65 % direkt den besten Kandidaten, sonst zufällig einer der besten drei; Loop-Schutz und regelkonformer Fallback, Tableau-Shuffles auf vier begrenzt. Offene Foundation-Pflichtzüge werden ausgeführt, „Stopp!“ wird nie gerufen. |
+| **Mittel** | `GreedyAi`: deterministisch den besten aktuellen Greedy-Score, ohne Zufallsauswahl, Zug-Simulation oder Wissen über verdeckte Folgekarten. Angriffe werden um 25 % reduziert; Phasen-Modi greifen erst ab 6 Restkarten Unterschied. |
+| **Schwer** | `GreedyAi` plus HARD-Zugplanung in `AiPlayer`: Simulation, volle Gegenzug-Bewertung (#31), Ausgrab-Ketten und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35). |
 
-Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
+Die KI belegt ihre Ass-Stapel in fester Reihenfolge **Herz → Karo → Kreuz → Pik**. Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
 
-Nur EASY zieht seine Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. MEDIUM und HARD wählen deterministisch. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Bluetooth-Multiplayer und alte Spielstände unverändert.
+Nur EASY zieht seine Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie einen frischen Seed. MEDIUM und HARD wählen deterministisch. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Bluetooth-Multiplayer und alte Spielstände unverändert.
 
 ## Layouts und Aktions-Buttons (Konsistenz, Issue #29)
 
@@ -172,7 +183,7 @@ Es gibt vier Spielfeld-Layouts (klassisch, Zonen, Extra, Extra senkrecht). **Ref
 - **HUD-Leiste oben** (in allen vier Layouts identisch, `BaseGameView.drawHud` bzw. `GameViewRenderer.drawHud`): Zurück-Pfeil (←) ganz links, Settings-Zahnrad (⚙) direkt daneben (je mind. 48 dp Touchfläche), Timer mittig (m:ss, startet bei jeder neuen Partie neu), Zugstatus rechts, Trennlinie unten.
 - **Aktionsleiste unten** (in allen vier Layouts identisch): einziger Button „Klopfen“ („Stopp!“-Ruf) als flache Pille über die volle Breite, desaturiert solange kein Stopp-Anspruch offen ist.
 - **End-Screen** (in allen vier Layouts dieselbe `EndScreen`-Instanz): Buttons „Neues Spiel“ (hervorgehoben) und „Zum Menü“.
-- **Einstellungen / Zurück** öffnen in allen Layouts dieselben Ziele (SettingsActivity bzw. Startmenü), verdrahtet in `MainActivity`.
+- **Einstellungen / Zurück** öffnen in allen Layouts dieselben Ziele (Einstellungs-Dialog über `SettingsController` bzw. Startmenü), verdrahtet in `MainActivity`.
 
 **Dokumentierte Ausnahmen (bewusste Alleinstellungsmerkmale):**
 
@@ -189,19 +200,20 @@ Releases laufen automatisch über GitHub Actions (`.github/workflows/release.yml
 
 - **Tag:** `v<Major>.<Minor>[.<Patch>]` (z. B. `v1.2.3` oder `v0.1`; fehlender Patch zählt als 0, Suffix wie `-rc1` erlaubt)
 - **versionCode:** `Major * 10000 + Minor * 100 + Patch` → `v1.2.3` = `10203`, `v0.1` = `100` (Minor und Patch müssen < 100 sein, sonst kollidieren die Codes – die CI weist solche Tags ab, Issue #27)
-- Die Version wird aus dem Tag geparst und als `-PversionCode` / `-PversionName` an den Build übergeben
+- Die Version wird aus dem Tag geparst und als `-PVERSION_CODE` / `-PVERSION_NAME` an den Build übergeben
 
 ### Ablauf (CI)
 
-1. Keystore wird aus dem GitHub Secret `KEYSTORE_BASE64` wiederhergestellt, Passwörter aus Secrets in `keystore.properties` geschrieben
-2. `./gradlew testDebugUnitTest lintDebug` – **keine Release-APK ohne grüne Unit-Tests und Lint**
-3. `./gradlew assembleRelease` baut und signiert die APK
-4. Aus der APK wird `version.json` erzeugt (Tag, versionName, versionCode, **SHA256**, APK-Dateiname)
-5. Ein GitHub Release wird erstellt mit **APK + `version.json`** als Assets
+1. Release-Tag wird validiert und der entsprechende Stand ausgecheckt
+2. Keystore wird aus dem GitHub Secret `KEYSTORE_BASE64` wiederhergestellt und mit `keytool` geprüft; Passwörter aus Secrets kommen in `keystore.properties`
+3. `./gradlew testDebugUnitTest lintDebug` – **keine Release-APK ohne grüne Unit-Tests und Lint**
+4. `./gradlew assembleRelease -PVERSION_CODE=... -PVERSION_NAME=...` baut und signiert die APK
+5. Aus der APK wird `version.json` erzeugt (Tag, versionName, versionCode, **SHA256**, APK-Dateiname)
+6. Ein GitHub Release wird erstellt mit **APK + `version.json`** als Assets
 
 ### Selbst-Update in der App
 
-Die App prüft beim Start `https://github.com/<REPO>/releases/latest/download/version.json` ab. Ist der `versionCode` dort höher als der der installierten App, bietet sie das Update an:
+Die App prüft beim Start `https://github.com/jin-gonzu/Streitpassions/releases/latest/download/version.json` ab. Ist der `versionCode` dort höher als der der installierten App, bietet sie das Update an:
 
 1. **Checking → Available** – Version wird per `version.json` verglichen
 2. **Downloading** – APK läuft über den Android `DownloadManager`, mit Fortschrittsanzeige
@@ -224,8 +236,24 @@ Die CI baut, signiert und veröffentlicht das Release automatisch.
 ## Entwicklung
 
 - Offene Aufgaben und Modell-Empfehlungen stehen in [TODO.md](TODO.md)
-- Build-Konfiguration, Code-Vorlagen (UpdateManager, release.yml) und Workflows sind in [AGENTS.md](AGENTS.md) dokumentiert
-- Tests: `./gradlew testDebugUnitTest` (JUnit, Spiel-Logik)
+- Architektur, Konventionen, Checks und Projekt-Notizen sind in [AGENTS.md](AGENTS.md) dokumentiert
+- Tests: `./gradlew testDebugUnitTest` (JUnit)
+- CI: `unit-tests.yml` bei jedem Push/Pull Request, `branch-apk.yml` zusätzlich mit Debug-APK für den Refactoring-Branch
+
+### KI-Simulationen (Git Bash)
+
+```bash
+# Standard: 10 Partien HARD vs HARD, höchstens 150 Aktionen
+./simulate-ai.sh
+
+# Kleiner EASY-Lauf mit anderen Matchup-/Seed-Parametern
+AI_SIM_GAMES=2 AI_SIM_SEED=1 AI_SIM_P0=EASY AI_SIM_P1=EASY ./simulate-ai.sh
+
+# Preset: 20 Partien EASY vs EASY, höchstens 300 Aktionen
+./simulations/easy-long.sh
+```
+
+Ohne `AI_SIM_ALLOW_LONG=true` sind Simulationsfenster auf 150 Aktionen begrenzt; `easy-long.sh` setzt es für sein 300-Aktionen-Fenster selbst. Berichte liegen unter `app/build/reports/ai-vs-ai/` (`summary.txt`, `results.txt` sowie `draw-*.txt`, `limit-*.txt` und `failure-*.txt`). `LIMIT` bezeichnet nur das erreichte Simulationsfenster, nicht ein spielregelkonformes Remis. Die Berichte enthalten spielergetrennte Diagnosen (`diag0`/`diag1`, `diagnose=...`, `DIAGNOSE`) und sind Build-Artefakte, keine Commit-Dateien.
 
 ## Lizenz
 
