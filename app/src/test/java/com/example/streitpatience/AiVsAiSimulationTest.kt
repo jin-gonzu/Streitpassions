@@ -1,0 +1,405 @@
+package com.example.streitpatience
+
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.util.ArrayDeque
+
+/**
+ * Headless KI-gegen-KI-Simulation. Start über simulate-ai.sh oder mit
+ * AI_SIM_GAMES>0 und --tests "com.example.streitpatience.AiVsAiSimulationTest".
+ * Ohne AI_SIM_GAMES wird der konfigurierbare Lauf in der normalen Suite übersprungen.
+ */
+class AiVsAiSimulationTest {
+
+    @Test
+    fun configuredAiVsAiSimulation() {
+        val config = Config.fromEnvironment()
+        assumeTrue("AI_SIM_GAMES ist 0; Simulation nur auf ausdrücklichen Aufruf", config.games > 0)
+        val reportDir = File(config.reportDir)
+        check(reportDir.isDirectory || reportDir.mkdirs()) {
+            "Berichtverzeichnis konnte nicht erstellt werden: ${config.reportDir}"
+        }
+
+        val previousMuted = GameLog.muted
+        val results = mutableListOf<GameResult>()
+        try {
+            GameLog.muted = true
+            for (index in 0 until config.games) {
+                results.add(runGame(config.firstSeed + index, config, reportDir))
+            }
+        } finally {
+            GameLog.muted = previousMuted
+        }
+
+        val summary = summary(results, config, reportDir)
+        File(reportDir, "summary.txt").writeText(summary)
+        File(reportDir, "results.txt").writeText(
+            results.joinToString("\n", postfix = "\n") { it.line() }
+        )
+        println(summary)
+        assertTrue(summary, results.all { it.failure == null })
+    }
+
+    @Test
+    fun cardInvariantAcceptsCompleteGame() {
+        assertNull(cardError(Game()))
+    }
+
+    @Test
+    fun cardInvariantDetectsMissingCard() {
+        val game = Game()
+        game.hands[0].cards.removeAt(game.hands[0].cards.lastIndex)
+        assertNotNull(cardError(game))
+    }
+
+    private fun runGame(seed: Long, config: Config, reportDir: File): GameResult {
+        val game = Game()
+        game.newGame(seed)
+        game.rules = config.rules
+        game.aiVsAi = true
+        game.vsAi = false
+        val ais = arrayOf(
+            AiPlayer(0, config.player0, seed = seed + 1009L),
+            AiPlayer(1, config.player1, seed = seed + 2017L)
+        )
+
+        var steps = 0
+        var turnSteps = 0
+        var turnPlayer = game.currentPlayer
+        var stoppAgainst0 = 0
+        var stoppAgainst1 = 0
+        var failure: Failure? = null
+        val recent = ArrayDeque<String>()
+        val turnStates = mutableMapOf<String, Int>()
+        val loopVisitLimit = 3
+
+        try {
+            cardError(game)?.let {
+                failure = Failure("KARTEN", 0, game.currentPlayer, it)
+            }
+            while (failure == null && !game.isGameOver() && steps < config.maxActions) {
+                val current = game.currentPlayer
+                if (current != turnPlayer) {
+                    turnPlayer = current
+                    turnSteps = 0
+                    turnStates.clear()
+                }
+
+                val offender = game.stoppClaimableFor
+                if (offender != null) {
+                    if (offender !in 0..1) {
+                        failure = Failure("STOPP_STATUS", steps, current, "Ungültiger Säumiger: $offender")
+                        break
+                    }
+                    val claimer = 1 - offender
+                    if (ais[claimer].claimStoppIfClaimable(game)) {
+                        steps++
+                        if (offender == 0) stoppAgainst0++ else stoppAgainst1++
+                        addRecent(recent, "#$steps p$claimer STOPP gegen p$offender")
+                        cardError(game)?.let {
+                            failure = Failure("KARTEN", steps, claimer, it)
+                        }
+                        turnPlayer = game.currentPlayer
+                        turnSteps = 0
+                        turnStates.clear()
+                        continue
+                    }
+                }
+
+                val player = game.currentPlayer
+                val beforeBoard = boardKey(game)
+                val stateKey = "$player|${game.stoppClaimableFor}|${game.stoppHint}|$beforeBoard"
+                val visits = (turnStates[stateKey] ?: 0) + 1
+                turnStates[stateKey] = visits
+                if (visits >= loopVisitLimit) {
+                    failure = Failure(
+                        "LOOP", steps, player,
+                        "Brettzustand vor Schritt ${steps + 1} zum $visits. Mal im selben Zug"
+                    )
+                    break
+                }
+                val beforeHistory = game.moveHistory.size
+                steps++
+                turnSteps++
+                val executed = ais[player].executeNext(game)
+                if (!executed) {
+                    failure = Failure("EXECUTE_FALSE", steps, player, "executeNext lieferte false")
+                    break
+                }
+
+                if (game.moveHistory.size > beforeHistory) {
+                    val entry = game.moveHistory.last()
+                    addRecent(
+                        recent,
+                        "#$steps p$player ${entry.kind} ${pileLabel(game, entry.from)}" +
+                            " -> ${pileLabel(game, entry.to)} ${cardLabel(entry.card)}"
+                    )
+                } else {
+                    addRecent(recent, "#$steps p$player ohne Historie-Eintrag")
+                }
+
+                if (game.currentPlayer == player && boardKey(game) == beforeBoard) {
+                    failure = Failure("NO_PROGRESS", steps, player, "Aktion ohne Zustandsänderung")
+                    break
+                }
+                val cardFailure = cardError(game)
+                if (cardFailure != null) {
+                    failure = Failure("KARTEN", steps, player, cardFailure)
+                    break
+                }
+
+                if (game.currentPlayer != player) {
+                    turnPlayer = game.currentPlayer
+                    turnSteps = 0
+                    turnStates.clear()
+                } else if (turnSteps >= config.maxTurnActions && !game.isGameOver()) {
+                    failure = Failure(
+                        "TURN_LIMIT", steps, player,
+                        "maxTurnActions=${config.maxTurnActions} ohne Zugwechsel erreicht"
+                    )
+                    break
+                }
+            }
+            if (failure == null && !game.isGameOver()) {
+                failure = Failure(
+                    "GAME_LIMIT", steps, game.currentPlayer,
+                    "maxActions=${config.maxActions} ohne Spielende erreicht"
+                )
+            }
+        } catch (e: Exception) {
+            failure = Failure(
+                "EXCEPTION", steps, game.currentPlayer,
+                "${e.javaClass.simpleName}: ${e.message}", e.stackTraceToString()
+            )
+        }
+
+        val finalFailure = failure
+        if (finalFailure != null) {
+            writeFailure(reportDir, seed, config, game, finalFailure, recent)
+        }
+        return GameResult(
+            seed = seed,
+            winner = game.winner,
+            draw = game.isDraw,
+            steps = steps,
+            stoppAgainst0 = stoppAgainst0,
+            stoppAgainst1 = stoppAgainst1,
+            rest0 = remainingCards(game, 0),
+            rest1 = remainingCards(game, 1),
+            failure = finalFailure
+        )
+    }
+
+    private fun writeFailure(
+        reportDir: File,
+        seed: Long,
+        config: Config,
+        game: Game,
+        failure: Failure,
+        recent: ArrayDeque<String>
+    ) {
+        val state = runCatching { game.serialize() }
+            .getOrElse { "Serialisierung fehlgeschlagen: $it" }
+        val text = buildString {
+            appendLine("seed=$seed")
+            appendLine("matchup=${config.player0} vs ${config.player1}")
+            appendLine("rules=${config.ruleLabel()}")
+            appendLine("failure=${failure.kind} step=${failure.step} player=${failure.player}")
+            appendLine("detail=${failure.detail}")
+            failure.stacktrace?.let {
+                appendLine("stacktrace:")
+                appendLine(it)
+            }
+            appendLine("letzte Ereignisse:")
+            recent.forEach(::appendLine)
+            appendLine("zustand=$state")
+        }
+        File(reportDir, "failure-$seed.txt").writeText(text)
+    }
+
+    private fun summary(results: List<GameResult>, config: Config, reportDir: File): String {
+        val failures = results.filter { it.failure != null }
+        val completed = results.size - failures.size
+        return buildString {
+            appendLine(
+                "AI-Simulation: ${results.size}x ${config.player0} (p0) vs ${config.player1} (p1), " +
+                    "Seeds ${config.firstSeed}..${config.firstSeed + results.size - 1}"
+            )
+            appendLine("Regeln: ${config.ruleLabel()}")
+            appendLine(
+                "BEENDET=$completed SIEG_0=${results.count { it.failure == null && it.winner == 0 }} " +
+                    "SIEG_1=${results.count { it.failure == null && it.winner == 1 }} " +
+                    "REMIS=${results.count { it.failure == null && it.draw }} " +
+                    "FEHLER=${failures.size} " +
+                    "STOPP=${results.sumOf { it.stoppAgainst0 + it.stoppAgainst1 }} " +
+                    "SCHRITTE=${results.sumOf { it.steps.toLong() }}"
+            )
+            failures.take(10).forEach { result ->
+                val failure = result.failure!!
+                appendLine(
+                    "FEHLER seed=${result.seed} ${failure.kind} schritt=${failure.step} " +
+                        "p=${failure.player} ${failure.detail.oneLine()} datei=failure-${result.seed}.txt"
+                )
+            }
+            if (failures.size > 10) appendLine("... ${failures.size - 10} weitere Fehler in results.txt")
+            appendLine("Berichte: ${reportDir.absolutePath}")
+        }
+    }
+
+    private data class Config(
+        val games: Int,
+        val firstSeed: Long,
+        val player0: AiDifficulty,
+        val player1: AiDifficulty,
+        val maxActions: Int,
+        val maxTurnActions: Int,
+        val reportDir: String,
+        val rules: GameRules
+    ) {
+        init {
+            require(games >= 0) { "AI_SIM_GAMES muss >= 0 sein" }
+            require(maxActions > 0) { "AI_SIM_MAX_ACTIONS muss > 0 sein" }
+            require(maxTurnActions > 0) { "AI_SIM_MAX_TURN_ACTIONS muss > 0 sein" }
+            require(reportDir.isNotBlank()) { "AI_SIM_REPORT_DIR darf nicht leer sein" }
+        }
+
+        fun ruleLabel(): String =
+            "stopp=${rules.stoppRuleEnabled},hand=${rules.handCardRule}," +
+                "folgen=${rules.sequenceMovesEnabled},waste=${rules.wasteCardsPlayable}," +
+                "autoReserve=${rules.autoRevealReserveTop}"
+
+        companion object {
+            fun fromEnvironment() = Config(
+                games = envInt("AI_SIM_GAMES", 0),
+                firstSeed = envLong("AI_SIM_SEED", 1L),
+                player0 = envDifficulty("AI_SIM_P0"),
+                player1 = envDifficulty("AI_SIM_P1"),
+                maxActions = envInt("AI_SIM_MAX_ACTIONS", 20_000),
+                maxTurnActions = envInt("AI_SIM_MAX_TURN_ACTIONS", 400),
+                reportDir = System.getenv("AI_SIM_REPORT_DIR") ?: "build/reports/ai-vs-ai",
+                rules = GameRules(
+                    stoppRuleEnabled = envBoolean("AI_SIM_STOPP", true),
+                    handCardRule = if (envBoolean("AI_SIM_MUST_PLAY", true)) {
+                        HandCardRuleOption.MUST_PLAY
+                    } else {
+                        HandCardRuleOption.FREE
+                    },
+                    sequenceMovesEnabled = envBoolean("AI_SIM_SEQUENCES", false),
+                    wasteCardsPlayable = envBoolean("AI_SIM_WASTE_PLAYABLE", true),
+                    autoRevealReserveTop = envBoolean("AI_SIM_AUTO_REVEAL", false)
+                )
+            )
+
+            private fun envInt(name: String, default: Int): Int =
+                System.getenv(name)?.toIntOrNull()
+                    ?: throwIfPresent(name) ?: default
+
+            private fun envLong(name: String, default: Long): Long =
+                System.getenv(name)?.toLongOrNull()
+                    ?: throwIfPresent(name) ?: default
+
+            private fun throwIfPresent(name: String): Nothing? {
+                val raw = System.getenv(name) ?: return null
+                throw IllegalArgumentException("$name ist keine gültige Zahl: $raw")
+            }
+
+            private fun envBoolean(name: String, default: Boolean): Boolean {
+                val raw = System.getenv(name) ?: return default
+                return when {
+                    raw.equals("true", true) || raw == "1" -> true
+                    raw.equals("false", true) || raw == "0" -> false
+                    else -> throw IllegalArgumentException("$name erwartet true/false oder 1/0: $raw")
+                }
+            }
+
+            private fun envDifficulty(name: String): AiDifficulty {
+                val raw = System.getenv(name) ?: return AiDifficulty.HARD
+                return AiDifficulty.values().firstOrNull { it.name.equals(raw.trim(), true) }
+                    ?: throw IllegalArgumentException("$name ist unbekannt: $raw")
+            }
+        }
+    }
+
+    private data class Failure(
+        val kind: String,
+        val step: Int,
+        val player: Int,
+        val detail: String,
+        val stacktrace: String? = null
+    )
+
+    private data class GameResult(
+        val seed: Long,
+        val winner: Int?,
+        val draw: Boolean,
+        val steps: Int,
+        val stoppAgainst0: Int,
+        val stoppAgainst1: Int,
+        val rest0: Int,
+        val rest1: Int,
+        val failure: Failure?
+    ) {
+        fun outcome(): String = when {
+            failure != null -> "FEHLER"
+            winner == 0 -> "SIEG_0"
+            winner == 1 -> "SIEG_1"
+            draw -> "REMIS"
+            else -> "OFFEN"
+        }
+
+        fun line(): String =
+            "seed=$seed ergebnis=${outcome()} schritte=$steps " +
+                "stopp0=$stoppAgainst0 stopp1=$stoppAgainst1 rest=$rest0/$rest1" +
+                (failure?.let { " fehler=${it.kind}: ${it.detail.oneLine()}" } ?: "")
+    }
+
+    companion object {
+        private const val MAX_RECENT_EVENTS = 32
+
+        private fun addRecent(recent: ArrayDeque<String>, line: String) {
+            recent.addLast(line)
+            while (recent.size > MAX_RECENT_EVENTS) recent.removeFirst()
+        }
+
+        private fun pileLabel(game: Game, pile: Pile): String =
+            "${pile.type}[${game.allPiles.indexOf(pile)}]/o${pile.owner}"
+
+        private fun cardLabel(card: Card?): String =
+            card?.let { "${it.suit.symbol}${it.rankText}" } ?: "--"
+
+        private fun remainingCards(game: Game, player: Int): Int =
+            game.hands[player].cards.size + game.wastes[player].cards.size +
+                game.reserves[player].cards.size
+
+        /** Prüft Verlust, Duplikate und ungültige Karten über alle Stapel hinweg. */
+        private fun cardError(game: Game): String? {
+            val seen = Array(2) { BooleanArray(52) }
+            val counts = IntArray(2)
+            var total = 0
+            for (pile in game.allPiles) {
+                for (card in pile.cards) {
+                    total++
+                    if (card.owner !in 0..1) return "Ungültiger Kartenbesitzer ${card.owner}"
+                    if (card.rank !in 1..13) return "Ungültiger Rang ${card.rank}"
+                    val index = card.suit.ordinal * 13 + card.rank - 1
+                    if (seen[card.owner][index]) {
+                        return "Duplikat ${card.suit}${card.rank} owner=${card.owner}"
+                    }
+                    seen[card.owner][index] = true
+                    counts[card.owner]++
+                }
+            }
+            if (total != 104 || counts[0] != 52 || counts[1] != 52) {
+                return "Kartenanzahl=$total statt 104 (p0=${counts[0]}, p1=${counts[1]}; je 52)"
+            }
+            return null
+        }
+
+        private fun String.oneLine(): String =
+            replace('\n', ' ').replace('\r', ' ').take(160)
+    }
+}
