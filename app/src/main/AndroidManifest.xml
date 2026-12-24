@@ -54,17 +54,6 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Bluetooth-Multiplayer: klassisches Bluetooth (RFCOMM) -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <!-- neverForLocation (Issue #27): Die Bluetooth-Verbindung dient ausschließlich
-         dem Multiplayer-Spiel und leitet niemals den Standort ab – ohne das Flag
-         würde die Plattform die Ortsberechtigung für BT-Scans verlangen. -->
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_CONNECT"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
-
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
 </manifest>

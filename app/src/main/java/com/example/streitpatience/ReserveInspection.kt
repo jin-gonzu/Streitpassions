@@ -6,7 +6,7 @@ package com.example.streitpatience
  * **Regelfrage-Entscheidung (konservativ):** Verdeckte Gegner-Karten auf dem
  * 13er-Stapel werden ausschließlich gezählt ([faceDownOpponentCount]), nie mit
  * ihrer Identität (Farbe/Rang) angezeigt – weder im Hotseat noch im
- * Bluetooth-Multiplayer. Begründung: Die Identität einer verdeckten Karte ist
+ * Multiplayer. Begründung: Die Identität einer verdeckten Karte ist
  * nach den Streitpatience-Regeln keine zulässige Information; würde die
  * Ansicht sie zeigen, könnte ein Spieler beim Bluffen erwischt bzw. im
  * Multiplayer Information von der Anzeige des Gegners mitnehmen, die dort

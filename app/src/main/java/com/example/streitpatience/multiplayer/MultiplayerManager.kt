@@ -1,42 +1,32 @@
 package com.example.streitpatience.multiplayer
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.example.streitpatience.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Orchestriert ein Bluetooth-Spiel zwischen zwei Geräten:
+ * Orchestriert ein Online-Spiel zwischen zwei Geräten über den Relay-Server
+ * (server/-Modul):
  *
- * - Host (Spieler 0 / Rot) öffnet einen Server-Socket, erzeugt das Spiel
+ * - Host (Spieler 0 / Rot) erstellt einen Raum, erzeugt das Spiel
  *   und sendet nach jedem eigenen Zug den vollständigen Zustand.
- * - Gast (Spieler 1 / Schwarz) verbindet sich mit einem gekoppelten Gerät
+ * - Gast (Spieler 1 / Schwarz) tritt dem Raum mit dem Raumcode bei
  *   und empfängt den Zustand des Hosts; eigene Züge werden genauso gesendet.
  *
  * Der Spielzustand wird nach jeder Aktion vollständig synchronisiert
  * (`Game.serialize()` / `Game.deserialize()`); der Zugwechsel steckt als
  * `currentPlayer` im Zustand.
  *
- * Zwei Transports über das gleiche Protokoll: Bluetooth ([BluetoothGameConnection],
- * host/gast direkt) und TCP zum Online-Relay-Server ([TcpGameConnection],
+ * Transport: TCP zum Online-Relay-Server ([TcpGameConnection],
  * [connectOnline] mit Raumcode – LAN und später TLS übers Internet).
  */
-@SuppressLint("MissingPermission") // Berechtigung wird über hasConnectPermission() geprüft
 class MultiplayerManager(
     private val context: Context
 ) {
     sealed interface UiState {
         data object Idle : UiState
-        /** Host wartet auf einen Gast (Bluetooth). */
-        data object Hosting : UiState
         /** Online-Host hat den Raum betreten und wartet auf den zweiten Spieler. */
         data class OnlineWaiting(val room: String) : UiState
         /** Gast baut die Verbindung auf. */
@@ -65,57 +55,12 @@ class MultiplayerManager(
     /** Feuert bei unerwartetem Verbindungsabbruch. */
     var onConnectionLost: (() -> Unit)? = null
 
-    private val adapter: BluetoothAdapter? = BluetoothAdapter.getDefaultAdapter()
     private var connection: GameConnection? = null
     private var peerName: String? = null
     /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
     private var onlineName: String? = null
 
-    val hasBluetooth: Boolean get() = adapter != null
-    val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
-
-    /** BLUETOOTH_CONNECT ist erst ab Android 12 (API 31) eine Runtime-Berechtigung. */
-    fun hasConnectPermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED
-
-    fun connectPermission(): String = Manifest.permission.BLUETOOTH_CONNECT
-
-    /** Gekoppelte Geräte für die Auswahl im Gast-Dialog (benötigt BLUETOOTH_CONNECT). */
-    @Suppress("MissingPermission")
-    fun bondedDevices(): List<BluetoothDevice> =
-        if (!hasConnectPermission()) emptyList()
-        else adapter?.bondedDevices?.sortedBy { it.name?.lowercase() } ?: emptyList()
-
     // ========== Sitzung starten ==========
-
-    /** Als Host auf einen Gast warten. */
-    fun startHosting() {
-        if (!preconditionsOk()) return
-        stop(notify = false)
-        val conn = newConnection()
-        if (!conn.startServer()) {
-            _state.value = UiState.Error(context.getString(R.string.mp_error_server))
-            return
-        }
-        connection = conn
-        localPlayer = 0
-        _state.value = UiState.Hosting
-    }
-
-    /** Als Gast mit einem gekoppelten Gerät verbinden. */
-    @Suppress("MissingPermission")
-    fun join(device: BluetoothDevice) {
-        if (!preconditionsOk()) return
-        stop(notify = false)
-        val conn = newConnection()
-        connection = conn
-        localPlayer = 1
-        _state.value = UiState.Connecting(device.name ?: device.address)
-        conn.connect(device)
-    }
 
     /**
      * Online-Partie über den Relay-Server (server/-Modul): Raum [room] betreten.
@@ -161,22 +106,6 @@ class MultiplayerManager(
         connection = conn
         _state.value = UiState.Connecting("$host:$port")
         conn.connect()
-    }
-
-    private fun preconditionsOk(): Boolean {
-        if (adapter == null) {
-            _state.value = UiState.Error(context.getString(R.string.mp_error_no_bluetooth))
-            return false
-        }
-        if (!isBluetoothEnabled) {
-            _state.value = UiState.Error(context.getString(R.string.mp_error_bt_off))
-            return false
-        }
-        if (!hasConnectPermission()) {
-            _state.value = UiState.Error(context.getString(R.string.mp_error_permission))
-            return false
-        }
-        return true
     }
 
     // ========== Zustand senden ==========
@@ -262,17 +191,6 @@ class MultiplayerManager(
         onConnectionLost?.invoke()
         _state.value = UiState.Error(context.getString(R.string.mp_error_lost))
     }
-
-    private fun newConnection(): BluetoothGameConnection = BluetoothGameConnection(
-        adapter = adapter,
-        onConnected = { connection?.send(MultiplayerProtocol.hello(deviceName())) },
-        onMessage = { handleMessage(it) },
-        onDisconnected = { handleDisconnected(it) }
-    )
-
-    @Suppress("MissingPermission")
-    private fun deviceName(): String =
-        if (hasConnectPermission()) adapter?.name ?: "?" else "?"
 
     companion object {
         private const val TAG = "MultiplayerManager"

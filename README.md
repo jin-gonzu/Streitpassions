@@ -16,11 +16,11 @@
 
 - 2-Spieler-Streitpatience mit vollständiger Spiel-Logik (`Game.kt`) und Unit-Tests (`GameTest.kt`)
 - **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
-- **Bluetooth-Multiplayer** für zwei Geräte (Host/Gast, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`)
+- **Online-Multiplayer** für zwei Geräte über einen Relay-Server (Host/Gast mit Raumcode, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`, `TcpGameConnection`; Server: `server/`-Modul)
 - **Vier Spielfeld-Layouts** (klassisch, Zonen, Extra, Extra senkrecht) mit konsistenten Aktions-Buttons (Issue #29)
 - **13er-Stapel inspizieren** (Issue #41): Tap auf einen 13er-Stapel (Reserve) öffnet in allen Layouts eine Ansicht mit Kartenanzahl, allen aufgedeckten Karten (oberste zuerst) und den Gegner-Karten; ein Tap schließt sie, der Spielzustand bleibt unverändert
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben
-- **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder BT-Remote) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
+- **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder Multiplayer-Gegner) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
 - **Rückgängig (Undo)** über die Zug-Historie (`MoveHistory.kt`), auch nach Rotation/Prozess-Tod (Parcelable, Issue #20)
 - **Kartenstil** wählbar (Modern / Klassisch); im Release-Build nur Modern, klassisch nur in Debug (Issue #28, #18)
 - Blockade-Erkennung: Spiel endet als Unentschieden
@@ -68,10 +68,10 @@ Streitpassions/
 │   ├── CardArt.kt / CardStyle.kt   # Kartengrafiken (Modern/Klassisch) + Bitmap-Cache
 │   ├── MainActivity.kt             # Entry Point
 │   ├── StartMenuController.kt      # Startmenü (XML-Layout)
-│   ├── MultiplayerController.kt    # Bluetooth-Multiplayer
+│   ├── MultiplayerController.kt    # Online-Multiplayer
 │   ├── GameStateStore.kt           # Persistenz (Prefs, Spielstand, Score)
 │   ├── update/                     # Self-Update (ReleaseInfo, UpdateManager)
-│   └── multiplayer/                # BT-Protokoll (MultiplayerProtocol)
+│   └── multiplayer/                # Multiplayer (MultiplayerProtocol, TcpGameConnection)
 ├── app/src/test/                   # Unit-Tests (JUnit)
 ├── build.gradle.kts                # Project Build
 ├── gradle.properties               # VERSION_NAME / VERSION_CODE
@@ -135,7 +135,7 @@ Ohne `keystore.properties` wird die Release-APK unsigniert gebaut.
 
 ## Hausregeln
 
-Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ ein Dialog mit allen fünf Regeln öffnen (Übernehmen speichert sofort via `GameSettings`, Abbrechen verwirft). Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Bluetooth-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
+Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ ein Dialog mit allen fünf Regeln öffnen (Übernehmen speichert sofort via `GameSettings`, Abbrechen verwirft). Sie gelten pro Gerät, werden beim Start einer Partie übernommen und im Online-Multiplayer mit dem Spielzustand synchronisiert (`Game.serialize()` führt die Regeln mit, `GameRules.RULES_JSON_VERSION = 2`); gemischte App-Versionen werden bereits am Protokoll-Handshake abgewiesen (`MultiplayerProtocol.VERSION = 2`).
 
 **Karten vom eigenen Ablagestapel spielen** (`wasteCardsPlayable`, Standard: an)
 
@@ -147,7 +147,7 @@ Die Regel greift an allen Stellen gleichzeitig: Zug-Validierung (`isSource()`), 
 
 Ein Tap auf einen der beiden 13er-Stapel (Reserve, beide Spieler-Slots) öffnet in allen vier Layouts dieselbe Ansicht (`BaseGameView.drawReserveInspectOverlay`, zentral in der Basis-View): Gesamtanzahl der Karten, alle aufgedeckten Karten vergrößert – **oberste zuerst, mit vollständiger Identität** – und die Gegner-Karten klar gekennzeichnet („Gegner“-Label unter aufgedeckten Gegner-Karten, Anzahl-Zeile für die verdeckten). Ein beliebiger Tap schließt die Ansicht wieder; der Spielzustand bleibt dabei unverändert. Die Ansicht ist rein lesend: Während sie offen ist, startet kein Drag, Klopfen/„Stopp!“ und Undo feuern nicht – und umgekehrt stört der Hook keine dieser Interaktionen. Inspezieren ist auch am Zug des Gegners bzw. des Computergegners möglich. Die Inhaltsaufbereitung liegt bewusst testbar außerhalb der View in `ReserveInspection`/`Pile.reserveInspection()` (`ReserveInspectionTest`).
 
-**Regelfrage-Entscheidung – verdeckte Gegner-Karten:** Verdeckte Gegner-Karten auf dem 13er-Stapel werden **nur als Anzahl** angezeigt, nie mit Identität (Farbe/Rang). Begründung: Die Identität einer verdeckten Karte ist nach den Streitpatience-Regeln keine zulässige Information; würde die Ansicht sie zeigen, könnte im Bluetooth-Multiplayer ein Spieler Information von der Anzeige des gegnerischen Geräts mitnehmen bzw. ein Bluff des Gegners wäre aufdeckbar, ohne eine Karte zu spielen. Aufgedeckte Karten (eigene wie gegnerische) sind dagegen ohnehin offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt.
+**Regelfrage-Entscheidung – verdeckte Gegner-Karten:** Verdeckte Gegner-Karten auf dem 13er-Stapel werden **nur als Anzahl** angezeigt, nie mit Identität (Farbe/Rang). Begründung: Die Identität einer verdeckten Karte ist nach den Streitpatience-Regeln keine zulässige Information; würde die Ansicht sie zeigen, könnte im Online-Multiplayer ein Spieler Information von der Anzeige des gegnerischen Geräts mitnehmen bzw. ein Bluff des Gegners wäre aufdeckbar, ohne eine Karte zu spielen. Aufgedeckte Karten (eigene wie gegnerische) sind dagegen ohnehin offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt.
 
 ## KI-Gegner: Schwierigkeitsgrade (Issue #17)
 
@@ -163,7 +163,7 @@ Die Stufen unterscheiden sich nur in der **Auswahl** unter den regelkonformen Z�
 
 Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
 
-EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Bluetooth-Multiplayer und alte Spielstände unverändert.
+EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – Das Format bleibt für Multiplayer und alte Spielstände unverändert.
 
 ## Layouts und Aktions-Buttons (Konsistenz, Issue #29)
 
@@ -176,7 +176,7 @@ Es gibt vier Spielfeld-Layouts (klassisch, Zonen, Extra, Extra senkrecht). **Ref
 
 **Dokumentierte Ausnahmen (bewusste Alleinstellungsmerkmale):**
 
-- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Bluetooth-Multiplayer sieht Spieler 1 das Brett an der Mittelachse gespiegelt (180°-Gegenübersitzen, `GameView.mirrorLayout`); Suit-Symbole als Slot-Hintergrund; Rückgängig als **Zwei-Finger-Tap-Geste** (kein Button, `GameDragController`); Detail-Overlay per Tap auf eine lange Reihe.
+- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Online-Multiplayer sieht Spieler 1 das Brett an der Mittelachse gespiegelt (180°-Gegenübersitzen, `GameView.mirrorLayout`); Suit-Symbole als Slot-Hintergrund; Rückgängig als **Zwei-Finger-Tap-Geste** (kein Button, `GameDragController`); Detail-Overlay per Tap auf eine lange Reihe.
 - **Zonen-Layout:** HUD-Zugstatus aus Sicht des lokalen Spielers inkl. Stopp-Hinweis.
 - **Extra-Senkrecht:** Klopfen feuert ohne Vorab-Prüfung des Stopp-Anspruchs (`stoppRequiredForKnock = false`; die Claim-Prüfung macht `MainActivity`); engere Karten-Lücken in den Blöcken; Häuser fächern horizontal.
 - **Extra-Layouts:** Accessibility-Klick (`performClick`) öffnet die Einstellungen (`ExtraBaseGameView`).

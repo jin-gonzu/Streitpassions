@@ -51,20 +51,11 @@
     <string name="menu_no_highscores">Noch keine Partien gespielt</string>
     <string name="menu_button">Menü</string>
 
-    <!-- Bluetooth-Multiplayer -->
-    <string name="mp_title">Bluetooth</string>
-    <string name="mp_menu_host">Per Bluetooth hosten</string>
-    <string name="mp_menu_join">Per Bluetooth beitreten</string>
+    <!-- Multiplayer (Online über Relay-Server) -->
+    <string name="mp_title">Multiplayer</string>
     <string name="menu_ai_vs_ai">KI vs KI (Debug)</string>
-    <string name="mp_hosting">Warte auf Spieler…\nAuf dem zweiten Gerät „Per Bluetooth beitreten“ wählen.</string>
     <string name="mp_connecting">Verbinde mit %s…</string>
-    <string name="mp_pick_device">Gegner wählen (gekoppelte Geräte)</string>
     <string name="mp_connected_toast">Verbunden mit %s</string>
-    <string name="mp_error_no_bluetooth">Dieses Gerät unterstützt kein Bluetooth</string>
-    <string name="mp_error_bt_off">Bluetooth ist ausgeschaltet</string>
-    <string name="mp_error_permission">Bluetooth-Berechtigung fehlt</string>
-    <string name="mp_error_server">Bluetooth-Server konnte nicht gestartet werden</string>
-    <string name="mp_error_no_devices">Keine gekoppelten Geräte gefunden. Bitte zuerst in den Bluetooth-Einstellungen koppeln.</string>
     <string name="mp_error_version">Gegner nutzt eine inkompatible App-Version</string>
     <string name="mp_error_lost">Verbindung zum Gegner verloren</string>
 

@@ -5,7 +5,7 @@ import com.example.streitpatience.Pile
 import org.json.JSONObject
 
 /**
- * Textprotokoll für den Bluetooth-Multiplayer.
+ * Textprotokoll für den Multiplayer (Online über Relay-Server).
  *
  * Nachrichten sind einzeilige JSON-Objekte der Form
  * `{"type":"...","payload":{...}}`, getrennt durch '\n'.
@@ -45,7 +45,7 @@ object MultiplayerProtocol {
     // ========== Lobby-Nachrichten (nur Client <-> Online-Relay-Server) ==========
     // Der Relay-Server (server/-Modul im Repo) spricht vor dem Spiel-Protokoll
     // ein kleines Lobby-Protokoll. Diese Typen wertet nur TcpGameConnection aus;
-    // sie werden nie an einen Bluetooth-Peer gesendet.
+    // sie werden nie an den Spiel-Peer gesendet.
     const val TYPE_JOIN = "join"
     const val TYPE_JOINED = "joined"
     const val TYPE_ERROR = "error"

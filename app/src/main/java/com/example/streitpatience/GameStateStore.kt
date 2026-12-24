@@ -11,7 +11,7 @@ import android.content.SharedPreferences
  *
  * Formatgarantie: Weder das JSON von [Game.serialize] noch das von
  * [ScoreStore.serialize] wird hier verändert – nur gespeichert und gelesen.
- * Bluetooth-Multiplayer (multiplayer/) und gespeicherte Spielstände
+ * Multiplayer (multiplayer/) und gespeicherte Spielstände
  * hängen an genau diesen Formaten.
  *
  * Schlüssel und Prefs-Datei sind unverändert übernommen (siehe [PREFS_NAME]

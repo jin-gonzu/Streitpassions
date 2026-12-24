@@ -1,10 +1,10 @@
 package com.example.streitpatience.multiplayer
 
 /**
- * Transport-Abstraktion für den Multiplayer. [BluetoothGameConnection]
- * (lokal) und [TcpGameConnection] (Online-Relay-Server) implementieren
- * dieses Interface; der [MultiplayerManager] arbeitet transport-unabhängig
- * darüber und tauscht ausschließlich [MultiplayerProtocol]-Nachrichten aus.
+ * Transport-Abstraktion für den Multiplayer. [TcpGameConnection]
+ * (Online-Relay-Server) implementiert dieses Interface; der
+ * [MultiplayerManager] arbeitet transport-unabhängig darüber und tauscht
+ * ausschließlich [MultiplayerProtocol]-Nachrichten aus.
  */
 interface GameConnection {
     val isConnected: Boolean

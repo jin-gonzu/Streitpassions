@@ -11,7 +11,7 @@ import org.junit.Test
  * Tests für die Persistenz-Schicht GameStateStore (ausgelagert aus
  * MainActivity). Absicherung der garantierten Randbedingungen:
  * - Game.serialize()/deserialize() wird unverändert durchgereicht
- *   (Bluetooth-Sync und gespeicherte Spielstände hängen am Format).
+ *   (Multiplayer-Sync und gespeicherte Spielstände hängen am Format).
  * - Prefs-Keys und Werteformate bleiben identisch (keine Migration).
  */
 class GameStateStoreTest {

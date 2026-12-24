@@ -313,7 +313,7 @@ abstract class BaseGameView(context: Context) : View(context) {
     // ========== Gegnerzug-Hervorhebung ==========
 
     /**
-     * Letzter Zug des Gegners (KI im Einzelspieler-Modus, Bluetooth-Gegner im
+     * Letzter Zug des Gegners (KI im Einzelspieler-Modus, Multiplayer-Gegner im
      * Multiplayer) als Start-/Zielfeld-Paar – Grundlage für die farbige
      * Markierung in allen vier Layouts. Null, wenn kein Spiel gesetzt ist, im
      * lokalen 2-Spieler-Modus am selben Gerät gespielt wird oder der letzte
@@ -408,7 +408,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      *   zusätzlich klar als „Gegner“ gekennzeichnet,
      * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
      *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
-     *   zulässige Information – im Bluetooth-Multiplayer könnte der Gegner
+     *   zulässige Information – im Multiplayer könnte der Gegner
      *   sonst bluffen bzw. Information von der Anzeige des anderen Geräts
      *   mitnehmen; konservative Entscheidung, dokumentiert in README und
      *   ReserveInspection).

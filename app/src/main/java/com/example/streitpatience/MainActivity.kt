@@ -3,7 +3,6 @@ package com.example.streitpatience
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -27,7 +26,7 @@ import kotlinx.coroutines.launch
 /**
  * Einstiegspunkt der App: verdrahtet die vier Layout-Views (klassisch,
  * Zonen, Extra, Extra senkrecht) mit Spiel-Logik, Multiplayer und
- * Selbst-Update. Menü-Aufbau ([StartMenuController]), Bluetooth-Koordination
+ * Selbst-Update. Menü-Aufbau ([StartMenuController]), Multiplayer-Koordination
  * ([MultiplayerController]) und Update-Dialoge ([UpdateDialogController]) sind
  * in eigene Controller ausgelagert; Persistenz (Punktestand, Spielernamen,
  * Spielstand) liegt in [GameStateStore] – diese Activity verdrahtet nur noch.
@@ -41,7 +40,7 @@ class MainActivity : Activity() {
     private lateinit var extraVerticalGameView: ExtraVerticalGameView
     private var stoppDialog: AlertDialog? = null
 
-    // Bluetooth-Multiplayer
+    // Multiplayer (Online über Relay-Server)
     private lateinit var multiplayerManager: MultiplayerManager
     private lateinit var multiplayerController: MultiplayerController
 
@@ -70,7 +69,7 @@ class MainActivity : Activity() {
         // Persistenz-Schicht: Punkte, Spielernamen, vsAi und Spielstand
         persistence = GameStateStore(this)
 
-        // Bluetooth-Multiplayer aufbauen
+        // Multiplayer aufbauen
         multiplayerManager = MultiplayerManager(this)
         gameView = GameView(this)
         zonesGameView = ZonesGameView(this)
@@ -81,7 +80,7 @@ class MainActivity : Activity() {
         extraGameView.game = gameView.game
         extraVerticalGameView.game = gameView.game
 
-        // Controller: Update-Dialoge und Bluetooth-Koordination
+        // Controller: Update-Dialoge und Multiplayer-Koordination
         updateDialogs = UpdateDialogController(this, updateManager) {
             stoppDialog?.dismiss()
             stoppDialog = null
@@ -181,8 +180,6 @@ class MainActivity : Activity() {
             initialVsAi = persistence.loadVsAi(),
             initialAiDifficulty = savedAiDifficulty,
             onStartGame = { startGame() },
-            onBluetoothHost = { multiplayerController.startHosting() },
-            onBluetoothJoin = { multiplayerController.startJoin() },
             onOnlineHost = { multiplayerController.startOnlineHost() },
             onOnlineJoin = { multiplayerController.startOnlineJoin() },
             onAiVsAi = { startAiVsAi() }
@@ -258,7 +255,7 @@ class MainActivity : Activity() {
             }
         }
 
-        // Bluetooth-Verbindungsstatus beobachten
+        // Multiplayer-Verbindungsstatus beobachten
         activityScope.launch {
             multiplayerManager.state.collectLatest { state ->
                 multiplayerController.handleState(state)
@@ -584,7 +581,7 @@ class MainActivity : Activity() {
      *
      * Jede Switch-Änderung wird sofort über [GameSettings] gespeichert und
      * auf das laufende Spiel angewendet – außer in einer laufenden
-     * Bluetooth-Partie (Desync-Schutz, gleiche Guard wie in onResume).
+     * Multiplayer-Partie (Desync-Schutz, gleiche Guard wie in onResume).
      * Der Zurück-Pfeil der Karte schließt den Dialog.
      */
     private fun showHouseRulesDialog() {
@@ -593,7 +590,7 @@ class MainActivity : Activity() {
             settings.save(rules)
             // Laufendes Spiel sofort auf die neuen Regeln umstellen (wie
             // onResume nach Rückkehr aus den Einstellungen) – außer im
-            // Bluetooth-Multiplayer (Desync-Schutz, siehe onResume).
+            // Multiplayer (Desync-Schutz, siehe onResume).
             if (multiplayerManager.state.value !is MultiplayerManager.UiState.Playing) {
                 gameView.game.rules = rules
                 gameView.invalidate()
@@ -613,7 +610,7 @@ class MainActivity : Activity() {
 
     /**
      * „Neues Spiel“ aus dem Überlauf-Menü: aktuelle Partie neu starten
-     * (gleiche Namen/Regeln). Im Bluetooth-Multiplayer startet der Host neu
+     * (gleiche Namen/Regeln). Im Multiplayer startet der Host neu
      * und sendet den Zustand, der Gast bittet den Host um den Neustart
      * (bestehender Pfad, multiplayerManager.requestNewGame).
      */
@@ -774,7 +771,7 @@ class MainActivity : Activity() {
         extraVerticalGameView.clearCardArtCache()
     }
 
-    // ========== Bluetooth-Multiplayer ==========
+    // ========== Multiplayer ==========
 
     /** Verbindet Manager- und GameView-Callbacks. */
     private fun wireMultiplayerCallbacks() {
@@ -825,21 +822,6 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        multiplayerController.onRequestPermissionsResult(requestCode, grantResults)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (multiplayerController.onActivityResult(requestCode, resultCode)) return
-        super.onActivityResult(requestCode, resultCode, data)
-    }
-
     // ========== Lifecycle ==========
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -886,7 +868,7 @@ class MainActivity : Activity() {
         super.onResume()
         // Hausregeln aus den Einstellungen auf das laufende Spiel anwenden
         // (auch nach Rückkehr aus der SettingsActivity) – aber nicht in einer
-        // laufenden Bluetooth-Partie: Dort ist das Regelwerk des Hosts Teil des
+        // laufenden Multiplayer-Partie: Dort ist das Regelwerk des Hosts Teil des
         // synchronisierten Spielzustands (Game.serialize, Issue #24). Lokales
         // Überschreiben ließe beide Geräte nach abweichenden Regeln
         // validieren -> Desync.
@@ -907,7 +889,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Bluetooth-Sitzung sauber beenden, Dialoge und CoroutineScope bereinigen
+        // Multiplayer-Sitzung sauber beenden, Dialoge und CoroutineScope bereinigen
         multiplayerController.destroy()
         updateDialogs.dismissAll()
         // Download-Receiver und Polling des UpdateManagers freigeben

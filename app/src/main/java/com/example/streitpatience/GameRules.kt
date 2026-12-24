@@ -65,7 +65,7 @@ data class GameRules(
 
     /**
      * Serialisiert die Hausregeln als JSON-Objekt, inkl. Formatversion "v"
-     * (Issue #24: Synchronisation im Bluetooth-Multiplayer über
+     * (Issue #24: Synchronisation im Multiplayer über
      * Game.serialize()). Spätere Formatänderungen werden beim Lesen über die
      * Version erkannt – siehe [RULES_JSON_VERSION].
      */

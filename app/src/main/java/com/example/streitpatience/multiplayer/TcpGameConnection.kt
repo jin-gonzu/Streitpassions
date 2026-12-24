@@ -17,7 +17,7 @@ import javax.net.ssl.SSLSocketFactory
 
 /**
  * TCP-Transport zum Online-Relay-Server (server/-Modul im Repo, läuft z. B.
- * auf einem Raspberry Pi im LAN). Gespiegelt an [BluetoothGameConnection]:
+ * auf einem Raspberry Pi im LAN):
  * zeilenbasierte JSON-Nachrichten, non-blocking send() über eine FIFO-Queue
  * mit Sender-Thread, alle Callbacks auf dem Main-Thread.
  *

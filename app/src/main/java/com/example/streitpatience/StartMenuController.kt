@@ -20,7 +20,7 @@ import android.widget.TextView
  * Spielerkarten mit Namens-Eingaben, Modus-Umschalter (Segment-Control,
  * Computergegner oder 2 Spieler), Schwierigkeits-Pillen, Punkte-/
  * Highscore-Anzeige und die Menü-Buttons (Spiel starten, Online-Host/-beitreten,
- * Bluetooth-Host/-Gast nur Debug). Die Spiel-Logik hinter den Buttons bleibt
+ * KI vs KI nur Debug). Die Spiel-Logik hinter den Buttons bleibt
  * über Callbacks in der MainActivity.
  */
 internal class StartMenuController(
@@ -34,8 +34,6 @@ internal class StartMenuController(
     /** Gespeicherte Schwierigkeit des Computergegners (Issue #17) für die Pillen. */
     private val initialAiDifficulty: AiDifficulty,
     private val onStartGame: () -> Unit,
-    private val onBluetoothHost: () -> Unit,
-    private val onBluetoothJoin: () -> Unit,
     private val onOnlineHost: () -> Unit,
     private val onOnlineJoin: () -> Unit,
     private val onAiVsAi: () -> Unit
@@ -136,20 +134,13 @@ internal class StartMenuController(
         startMenu.findViewById<Button>(R.id.menu_online_host).setOnClickListener { onOnlineHost() }
         startMenu.findViewById<Button>(R.id.menu_online_join).setOnClickListener { onOnlineJoin() }
 
-        // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
-        // Im Release ausgeblendet (nur Debug/testbar), Code bleibt erhalten.
-        val hostButton = startMenu.findViewById<Button>(R.id.menu_bt_host)
-        val joinButton = startMenu.findViewById<Button>(R.id.menu_bt_join)
+        // Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
+        // Im Release ausgeblendet.
+        val aiVsAiButton = startMenu.findViewById<Button>(R.id.menu_ai_vs_ai)
         if (BuildConfig.DEBUG) {
-            hostButton.setOnClickListener { onBluetoothHost() }
-            joinButton.setOnClickListener { onBluetoothJoin() }
-            // Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
-            val aiVsAiButton = startMenu.findViewById<Button>(R.id.menu_ai_vs_ai)
             aiVsAiButton.setOnClickListener { onAiVsAi() }
         } else {
-            hostButton.visibility = View.GONE
-            joinButton.visibility = View.GONE
-            startMenu.findViewById<Button>(R.id.menu_ai_vs_ai).visibility = View.GONE
+            aiVsAiButton.visibility = View.GONE
         }
 
         return startMenu

@@ -12,7 +12,7 @@ import org.junit.Test
 /**
  * Unit-Tests für [Game.lastMove] (Gegnerzug-Hervorhebung): Start-/Zielfeld
  * und ziehender Spieler des letzten Kartenzugs sind die Grundlage für die
- * farbige Markierung des gegnerischen Zuges (KI und Bluetooth-Gegner) in
+ * farbige Markierung des gegnerischen Zuges (KI und Multiplayer-Gegner) in
  * allen vier Layouts. Ein eigener Folgezug, Undo, Stopp-Ruf und ein neues
  * Spiel pflegen das Feld automatisch mit; serialize()/deserialize() führen
  * es für den Multiplayer-Sync optional mit (die Zug-Historie wird beim
@@ -87,7 +87,7 @@ class LastMoveHighlightTest {
 
     @Test
     fun serializeCarriesLastMove_forMultiplayerSync() {
-        // Bluetooth-Gast: deserialize() leert die Historie; der letzte Zug
+        // Multiplayer-Gast: deserialize() leert die Historie; der letzte Zug
         // kommt aus dem optionalen „lastMove“-Feld und liegt auf den eigenen
         // Stapel-Objekten.
         giveAce(1)

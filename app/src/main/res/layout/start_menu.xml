@@ -317,22 +317,6 @@
         android:layout_marginTop="4dp"
         android:text="@string/mp_online_join" />
 
-    <!-- Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
-         Im Release blendet StartMenuController diese Buttons aus (nur Debug). -->
-    <Button
-        android:id="@+id/menu_bt_host"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/mp_menu_host" />
-
-    <Button
-        android:id="@+id/menu_bt_join"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="@string/mp_menu_join" />
-
     <!-- Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
          Im Release blendet StartMenuController diesen Button aus. -->
     <Button

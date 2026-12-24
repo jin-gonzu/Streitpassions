@@ -364,7 +364,7 @@ class GameView(context: Context) : BaseGameView(context) {
         cardH = layout.cardH
         positions.clear()
         positions.putAll(layout.place(game))
-        // Bluetooth-Modus: Spieler 1 sieht das Brett an der Mittelachse gespiegelt
+        // Multiplayer-Modus: Spieler 1 sieht das Brett an der Mittelachse gespiegelt
         if (mirrorLayout()) {
             for (p in positions.values) p.x = w - p.x - cardW
         }
