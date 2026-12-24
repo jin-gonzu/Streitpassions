@@ -13,16 +13,28 @@ import org.json.JSONObject
  * (`hello`/`new`/`state`/`bye` aus MultiplayerProtocol der App) liest er
  * nicht mit.
  *
- * - `join`   : Client -> Server, allererste Zeile nach Verbindungsaufbau
- *              (Raumcode + Anzeigename). Legt den Raum an, falls nötig.
- * - `joined` : Server -> Client: Beitritt bestätigt, Rolle host/guest (+ Name
- *              des Gegenparts, falls schon vorhanden).
- * - `error`  : Server -> Client: Beitritt abgelehnt (code + message), danach
- *              wird die Verbindung serverseitig geschlossen.
+ * - `join`        : Client -> Server, allererste Zeile nach Verbindungsaufbau
+ *                   (Raumcode + Anzeigename). Legt den Raum an, falls nötig.
+ * - `joined`      : Server -> Client: Beitritt bestätigt, Rolle host/guest
+ *                   (Raum-Host-Rolle), `slot` = Spieler-Index 0/1 des Platzes
+ *                   (+ Name des Gegenparts, falls schon vorhanden).
+ * - `peer_left`   : Server -> verbleibendes Mitglied: Der Gegenpart hat den
+ *                   Raum verlassen; der Raum bleibt offen, das verbleibende
+ *                   Mitglied ist (weiterhin) Raum-Host (`host`).
+ * - `peer_joined` : Server -> verbleibendes Mitglied: Ein (Ersatz-)Spieler
+ *                   hat den frei gewordenen Platz übernommen.
+ * - `error`       : Server -> Client: Beitritt abgelehnt (code + message),
+ *                   danach wird die Verbindung serverseitig geschlossen.
+ *
+ * Raum-Host-Rolle und Spieler-Index (slot) sind bewusst entkoppelt: Verliert
+ * der Host die Verbindung, wird der Gast Raum-Host, behält aber seinen
+ * Spieler-Index (und damit seine Farbe).
  */
 object LobbyProtocol {
     const val TYPE_JOIN = "join"
     const val TYPE_JOINED = "joined"
+    const val TYPE_PEER_LEFT = "peer_left"
+    const val TYPE_PEER_JOINED = "peer_joined"
     const val TYPE_ERROR = "error"
 
     const val ROLE_HOST = "host"
@@ -50,7 +62,7 @@ object LobbyProtocol {
             .put("payload", JSONObject().put("room", room).put("name", name))
             .toString()
 
-    fun joined(room: String, role: String, peerName: String?): String =
+    fun joined(room: String, role: String, slot: Int, peerName: String?): String =
         JSONObject()
             .put("type", TYPE_JOINED)
             .put(
@@ -58,6 +70,36 @@ object LobbyProtocol {
                 JSONObject()
                     .put("room", room)
                     .put("role", role)
+                    .put("slot", slot)
+                    .apply { if (peerName != null) put("peer", peerName) }
+            )
+            .toString()
+
+    /**
+     * Server -> verbleibendes Mitglied: Der Gegenpart [peerName] hat den Raum
+     * verlassen. [host] = true, wenn das empfangende Mitglied (neu) Raum-Host
+     * ist – im halb offnen Raum ist das immer der Fall.
+     */
+    fun peerLeft(room: String, peerName: String?, host: Boolean): String =
+        JSONObject()
+            .put("type", TYPE_PEER_LEFT)
+            .put(
+                "payload",
+                JSONObject()
+                    .put("room", room)
+                    .put("host", host)
+                    .apply { if (peerName != null) put("peer", peerName) }
+            )
+            .toString()
+
+    /** Server -> verbleibendes Mitglied: [peerName] hat den freien Platz übernommen. */
+    fun peerJoined(room: String, peerName: String?): String =
+        JSONObject()
+            .put("type", TYPE_PEER_JOINED)
+            .put(
+                "payload",
+                JSONObject()
+                    .put("room", room)
                     .apply { if (peerName != null) put("peer", peerName) }
             )
             .toString()
@@ -69,6 +111,12 @@ object LobbyProtocol {
             .toString()
 
     data class Join(val room: String, val name: String)
+
+    /** Rolle, Spieler-Slot und Gegenpart-Name aus einer `joined`-Zeile. */
+    data class JoinedInfo(val role: String, val slot: Int, val peer: String?)
+
+    /** Name des Gegangenen und Host-Flag aus einer `peer_left`-Zeile. */
+    data class PeerLeftInfo(val peer: String?, val host: Boolean)
 
     /**
      * Parst die allererste Zeile eines Clients als `join`-Nachricht.
@@ -92,14 +140,43 @@ object LobbyProtocol {
         null
     }
 
-    /** Liest role/peer aus einer `joined`-Zeile (für Tests und Debugging). */
-    fun parseJoined(line: String): Pair<String, String?>? = try {
+    /** Liest role/slot/peer aus einer `joined`-Zeile (für Tests und Debugging). */
+    fun parseJoined(line: String): JoinedInfo? = try {
         val root = JSONObject(line)
         if (root.optString("type") != TYPE_JOINED) {
             null
         } else {
             val p = root.getJSONObject("payload")
-            p.getString("role") to p.optString("peer").ifEmpty { null }
+            JoinedInfo(
+                p.getString("role"),
+                p.optInt("slot", -1),
+                p.optString("peer").ifEmpty { null }
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Liest peer/host aus einer `peer_left`-Zeile (für Tests und Debugging). */
+    fun parsePeerLeft(line: String): PeerLeftInfo? = try {
+        val root = JSONObject(line)
+        if (root.optString("type") != TYPE_PEER_LEFT) {
+            null
+        } else {
+            val p = root.getJSONObject("payload")
+            PeerLeftInfo(p.optString("peer").ifEmpty { null }, p.optBoolean("host", false))
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Liest den Namen des Neuankömmlings aus einer `peer_joined`-Zeile. */
+    fun parsePeerJoined(line: String): String? = try {
+        val root = JSONObject(line)
+        if (root.optString("type") != TYPE_PEER_JOINED) {
+            null
+        } else {
+            root.getJSONObject("payload").optString("peer").ifEmpty { null }
         }
     } catch (e: Exception) {
         null

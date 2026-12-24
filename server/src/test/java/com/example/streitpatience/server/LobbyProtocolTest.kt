@@ -43,12 +43,28 @@ class LobbyProtocolTest {
     }
 
     @Test
-    fun `joined roundtrip liefert Rolle und Peer`() {
-        val withPeer = LobbyProtocol.parseJoined(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_GUEST, "Max"))
-        assertEquals(LobbyProtocol.ROLE_GUEST to "Max", withPeer)
-        val withoutPeer = LobbyProtocol.parseJoined(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_HOST, null))
-        assertEquals(LobbyProtocol.ROLE_HOST to null, withoutPeer)
+    fun `joined roundtrip liefert Rolle, Slot und Peer`() {
+        val withPeer = LobbyProtocol.parseJoined(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_GUEST, 1, "Max"))
+        assertEquals(LobbyProtocol.JoinedInfo(LobbyProtocol.ROLE_GUEST, 1, "Max"), withPeer)
+        val withoutPeer = LobbyProtocol.parseJoined(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_HOST, 0, null))
+        assertEquals(LobbyProtocol.JoinedInfo(LobbyProtocol.ROLE_HOST, 0, null), withoutPeer)
         assertNull(LobbyProtocol.parseJoined(LobbyProtocol.error("x", "y")))
+    }
+
+    @Test
+    fun `peer_left roundtrip liefert Name und Host-Flag`() {
+        val parsed = LobbyProtocol.parsePeerLeft(LobbyProtocol.peerLeft("ABCD", "Gast", true))
+        assertEquals(LobbyProtocol.PeerLeftInfo("Gast", true), parsed)
+        val withoutName = LobbyProtocol.parsePeerLeft(LobbyProtocol.peerLeft("ABCD", null, false))
+        assertEquals(LobbyProtocol.PeerLeftInfo(null, false), withoutName)
+        assertNull(LobbyProtocol.parsePeerLeft(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_HOST, 0, null)))
+    }
+
+    @Test
+    fun `peer_joined roundtrip liefert den Namen des Neuankömmlings`() {
+        assertEquals("Ersatz", LobbyProtocol.parsePeerJoined(LobbyProtocol.peerJoined("ABCD", "Ersatz")))
+        assertNull(LobbyProtocol.parsePeerJoined(LobbyProtocol.peerJoined("ABCD", null)))
+        assertNull(LobbyProtocol.parsePeerJoined(LobbyProtocol.error("x", "y")))
     }
 
     @Test

@@ -5,22 +5,29 @@ miteinander spielen (LAN und später Internet). Reines Kotlin/JVM, ohne
 Android-Abhängigkeiten – läuft auf dem dedizierten **Raspberry Pi 3**.
 
 Der Server versteht keine Spiellogik: Er verwaltet Räume (4-stelliger Code),
-teilt die Rollen `host`/`guest` zu und leitet danach alle Nachrichten 1:1
-an den Gegenpart weiter (dumb relay). Das Spiel-Protokoll (`hello`/`new`/
-`state`/`bye`) bleibt in der App, siehe `app/.../multiplayer/MultiplayerProtocol.kt`.
+teilt die Rollen `host`/`guest` (Raum-Host) und die Spieler-Slots 0/1 zu und
+leitet danach alle Nachrichten 1:1 an den Gegenpart weiter (dumb relay).
+Raum-Host-Rolle und Spieler-Slot sind entkoppelt: Verliert der Host die
+Verbindung, wird der Gast Raum-Host, behält aber seinen Slot (Farbe).
+Das Spiel-Protokoll (`hello`/`new`/`state`/`bye`/`stopp`) bleibt in der App,
+siehe `app/.../multiplayer/MultiplayerProtocol.kt`.
 
 ## Protokoll (zeilenbasiertes JSON, eine Nachricht pro Zeile)
 
 | Richtung        | Nachricht | Bedeutung |
 |-----------------|-----------|-----------|
 | Client → Server | `{"type":"join","payload":{"room":"ABCD","name":"Max"}}` | allererste Zeile; legt den Raum an, falls nötig |
-| Server → Client | `{"type":"joined","payload":{"room":"ABCD","role":"host"}}` | Beitritt bestätigt; `role` = `host`/`guest`, optional `peer` = Name des Gegenparts |
+| Server → Client | `{"type":"joined","payload":{"room":"ABCD","role":"host","slot":0}}` | Beitritt bestätigt; `role` = `host`/`guest` (Raum-Host-Rolle), `slot` = Spieler-Index 0/1, optional `peer` = Name des Gegenparts |
+| Server → Client | `{"type":"peer_left","payload":{"room":"ABCD","peer":"Max","host":true}}` | Gegenpart hat den Raum verlassen; der Raum bleibt offen, der Empfänger ist (neu) Raum-Host |
+| Server → Client | `{"type":"peer_joined","payload":{"room":"ABCD","peer":"Max"}}` | ein (Ersatz-)Spieler hat den frei gewordenen Platz übernommen |
 | Server → Client | `{"type":"error","payload":{"code":"room_full","message":"..."}}` | Beitritt abgelehnt; danach close |
-| danach beide Richtungen | beliebige Zeilen | werden 1:1 an den Gegenpart relayed (gepuffert, solange der Raum noch nicht voll ist) |
+| danach beide Richtungen | beliebige Zeilen | werden 1:1 an den Gegenpart relayed (gepuffert, solange der Raum noch nie voll war) |
 
 Raumcode: 4 Zeichen aus `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (ohne O/0/I/1).
- Verlässt ein Spieler den Raum, werden beide Verbindungen geschlossen
-(der andere sieht EOF → „Verbindung verloren“ in der App).
+Verlässt ein Spieler den Raum, bleibt er mit dem Verbleibenden **offen**:
+Der Verbleibende erhält `peer_left`, behält seine Verbindung und kann auf
+einen Ersatzspieler warten, der mit demselben Code den freien Slot übernimmt
+(`peer_joined`). Erst wenn das letzte Mitglied geht, wird der Raum gelöscht.
 
 ## Bauen
 

@@ -14,10 +14,15 @@ import javax.net.ssl.SSLContext
  * TCP-Relay-Server für Online-Partien der Streitpatience-App.
  *
  * Pro Verbindung (Thread): allererste Zeile muss ein Lobby-`join` sein
- * (Raum + Name). Der Server antwortet `joined` (Rolle host/guest) oder
- * `error` (z. B. `room_full`) und schließt bei Fehler. Danach werden alle
- * Zeilen 1:1 an den Gegenpart im selben Raum durchgereicht – das
+ * (Raum + Name). Der Server antwortet `joined` (Rolle host/guest + Spieler-
+ * Slot) oder `error` (z. B. `room_full`) und schließt bei Fehler. Danach
+ * werden alle Zeilen 1:1 an den Gegenpart im selben Raum durchgereicht – das
  * Spiel-Protokoll (`hello`/`new`/`state`/`bye`) wird nicht interpretiert.
+ *
+ * Verlässt ein Spieler den Raum, bleibt der Raum mit dem Verbleibenden offen
+ * (dieser erhält `peer_left` und wird ggf. neuer Raum-Host); ein neuer
+ * Beitritt mit demselben Code übernimmt den freien Platz (`peer_joined` an
+ * den Verbleibenden). Erst wenn beide gegangen sind, wird der Raum gelöscht.
  *
  * TLS: Wird ein [SSLContext] übergeben (PKCS12-Keystore, z. B. Let's Encrypt
  * via certbot), lauscht der Server mit TLS – dann ist keine Reverse-Proxy
@@ -90,8 +95,8 @@ class RelayServer(
             }
             when (val result = roomManager.join(join.room, p)) {
                 is RoomManager.JoinResult.Joined -> {
-                    p.sendLine(LobbyProtocol.joined(join.room, result.role, result.peerName))
-                    log("join: ${join.name} -> Raum ${join.room} als ${result.role}")
+                    p.sendLine(LobbyProtocol.joined(join.room, result.role, result.slot, result.peerName))
+                    log("join: ${join.name} -> Raum ${join.room} als ${result.role} (Slot ${result.slot})")
                     if (result.roomFull) roomManager.flushBuffer(join.room, p)
                 }
                 is RoomManager.JoinResult.Error -> {
