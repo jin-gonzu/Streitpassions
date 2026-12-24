@@ -1,14 +1,15 @@
 package com.example.streitpatience
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.example.streitpatience.multiplayer.MultiplayerManager
@@ -133,6 +134,73 @@ internal class MultiplayerController(
         mpDialog = null
     }
 
+    /**
+     * Gemeinschaftlicher Info-Dialog im Onboarding-Design (runde CardWhite-Karte,
+     * Icon-Kasten + Titel, optionaler Raumcode-Kasten, Botschaft in ScrollView,
+     * bis zu zwei Buttons) für die Multiplayer-Zustände in [handleState].
+     * Ersetzt die früheren Stock-AlertDialogs. Wie bisher nicht abbrechbar:
+     * eine laufende Sitzung darf nicht unsichtbar im Hintergrund weiterlaufen.
+     * [onMain]/[onSub] laufen nach dem Schließen des Dialogs.
+     */
+    private fun showInfoDialog(
+        iconRes: Int,
+        titleRes: Int,
+        message: String,
+        roomCode: String? = null,
+        mainTextRes: Int,
+        onMain: () -> Unit,
+        subTextRes: Int? = null,
+        onSub: (() -> Unit)? = null
+    ) {
+        val dialog = Dialog(activity)
+        dialog.setContentView(R.layout.dialog_mp_info)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<TextView>(R.id.mp_info_icon).text = activity.getString(iconRes)
+        dialog.findViewById<TextView>(R.id.mp_info_title).setText(titleRes)
+        dialog.findViewById<TextView>(R.id.mp_info_message).text = message
+
+        if (roomCode != null) {
+            dialog.findViewById<LinearLayout>(R.id.mp_info_code_box).visibility = View.VISIBLE
+            dialog.findViewById<TextView>(R.id.mp_info_code).text = roomCode
+        }
+
+        val mainButton = dialog.findViewById<Button>(R.id.mp_info_btn_main)
+        mainButton.setText(mainTextRes)
+        mainButton.setOnClickListener {
+            dialog.dismiss()
+            if (mpDialog === dialog) mpDialog = null
+            onMain()
+        }
+        if (subTextRes != null && onSub != null) {
+            val subButton = dialog.findViewById<Button>(R.id.mp_info_btn_sub)
+            subButton.visibility = View.VISIBLE
+            subButton.setText(subTextRes)
+            subButton.setOnClickListener {
+                dialog.dismiss()
+                if (mpDialog === dialog) mpDialog = null
+                onSub()
+            }
+        }
+
+        // Referenz aufräumen, auch wenn der Dialog von außen geschlossen wird
+        dialog.setOnDismissListener {
+            if (mpDialog === dialog) mpDialog = null
+        }
+
+        mpDialog?.dismiss()
+        mpDialog = dialog
+        dialog.show()
+        // Karte fast über die volle Breite; Höhe passt sich dem Inhalt an
+        val width = (activity.resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Höhe deckeln, damit die Buttons nie abgeschnitten werden
+        DialogScrollFix.apply(dialog, R.id.mp_info_scroll)
+    }
+
     /** Dialoge zum Verbindungsfortschritt; Spiel läuft ohne Dialog weiter. */
     fun handleState(state: MultiplayerManager.UiState) {
         mpDialog?.dismiss()
@@ -141,28 +209,23 @@ internal class MultiplayerController(
             is MultiplayerManager.UiState.Idle -> Unit
             is MultiplayerManager.UiState.OnlineWaiting -> {
                 // Online-Host wartet: Raumcode groß zum Weitergeben anzeigen
-                mpDialog = AlertDialog.Builder(activity)
-                    .setTitle(R.string.mp_online_title)
-                    .setMessage(activity.getString(R.string.mp_online_waiting, state.room))
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        manager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
+                showInfoDialog(
+                    iconRes = R.string.menu_symbol_heart,
+                    titleRes = R.string.mp_online_waiting_title,
+                    message = activity.getString(R.string.mp_online_waiting_hint),
+                    roomCode = state.room,
+                    mainTextRes = R.string.update_close,
+                    onMain = { manager.stop() }
+                )
             }
             is MultiplayerManager.UiState.Connecting -> {
-                mpDialog = AlertDialog.Builder(activity)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(activity.getString(R.string.mp_connecting, state.deviceName))
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        manager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
+                showInfoDialog(
+                    iconRes = R.string.menu_symbol_spade,
+                    titleRes = R.string.mp_connecting_title,
+                    message = activity.getString(R.string.mp_connecting, state.deviceName),
+                    mainTextRes = R.string.update_close,
+                    onMain = { manager.stop() }
+                )
             }
             is MultiplayerManager.UiState.Playing -> {
                 Toast.makeText(
@@ -178,33 +241,29 @@ internal class MultiplayerController(
                 // Dialog (Sitzung läuft im Hintergrund weiter), "Spiel
                 // verlassen" beendet die Sitzung und kehrt in den lokalen
                 // Modus zurück.
-                mpDialog = AlertDialog.Builder(activity)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(activity.getString(R.string.mp_reconnect_waiting, state.room))
-                    .setPositiveButton(R.string.mp_reconnect_continue) { dialog, _ ->
-                        dialog.dismiss()
-                    }
-                    .setNegativeButton(R.string.mp_reconnect_quit) { dialog, _ ->
+                showInfoDialog(
+                    iconRes = R.string.menu_symbol_spade,
+                    titleRes = R.string.mp_reconnect_title,
+                    message = activity.getString(R.string.mp_reconnect_hint),
+                    roomCode = state.room,
+                    mainTextRes = R.string.mp_reconnect_continue,
+                    onMain = { }, // nur Dialog schließen, Sitzung läuft weiter
+                    subTextRes = R.string.mp_reconnect_quit,
+                    onSub = {
                         manager.stop()
                         onSessionEnd()
-                        dialog.dismiss()
                     }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
+                )
             }
             is MultiplayerManager.UiState.Error -> {
                 onError()
-                mpDialog = AlertDialog.Builder(activity)
-                    .setTitle(R.string.mp_title)
-                    .setMessage(state.message)
-                    .setPositiveButton(R.string.update_close) { dialog, _ ->
-                        manager.stop()
-                        dialog.dismiss()
-                    }
-                    .setCancelable(false)
-                    .create()
-                mpDialog?.show()
+                showInfoDialog(
+                    iconRes = R.string.mp_error_icon,
+                    titleRes = R.string.mp_error_title,
+                    message = state.message,
+                    mainTextRes = R.string.update_close,
+                    onMain = { manager.stop() }
+                )
             }
         }
     }

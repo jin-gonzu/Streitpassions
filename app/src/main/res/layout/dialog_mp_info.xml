@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gemeinschaftlicher Multiplayer-Info-Dialog im Onboarding-Design (runde
+     CardWhite-Karte, Icon-Kasten + Titel, optionaler Raumcode-Kasten,
+     Botschaft in ScrollView, bis zu zwei Buttons). Wird von
+     MultiplayerController.showInfoDialog per findViewById befüllt für die
+     Zustände Warten, Verbinden, Reconnect und Fehler. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="18dp">
+
+    <!-- Kopf: Icon-Kasten (44dp, 12dp-Rundung) + Titel -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_onboarding_icon">
+
+            <TextView
+                android:id="@+id/mp_info_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textColor="@color/onboarding_terracotta"
+                android:textSize="22sp"
+                tools:text="♥" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/mp_info_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
+            android:textColor="@color/onboarding_ink"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            tools:text="Warte auf Mitspieler…" />
+    </LinearLayout>
+
+    <!-- Raumcode-Kasten (nur Warten/Reconnect; per Code sichtbar gemacht) -->
+    <LinearLayout
+        android:id="@+id/mp_info_code_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/mp_online_room_label"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/mp_info_code"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_onboarding_icon"
+            android:gravity="center"
+            android:letterSpacing="0.3"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/onboarding_terracotta"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            tools:text="J5YD" />
+    </LinearLayout>
+
+    <!-- Botschaft (ScrollView, damit lange Texte auf kleinen Screens
+         scrollen statt die Buttons abzuschneiden; Issue #43) -->
+    <ScrollView
+        android:id="@+id/mp_info_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <TextView
+            android:id="@+id/mp_info_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="13.5sp"
+            tools:text="Den Code dem Mitspieler geben – der trägt ihn bei „Online beitreten“ ein." />
+    </ScrollView>
+
+    <!-- Button-Row: optionaler dezenter Button + Primärbutton (Terrakotta) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="end|center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/mp_info_btn_sub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="@null"
+            android:stateListAnimator="@null"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:text="Spiel verlassen"
+            tools:visibility="visible" />
+
+        <Button
+            android:id="@+id/mp_info_btn_main"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_onboarding_btn_primary"
+            android:stateListAnimator="@null"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="22dp"
+            android:paddingEnd="22dp"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_card_white"
+            android:textSize="14sp"
+            tools:text="Schließen" />
+    </LinearLayout>
+
+</LinearLayout>

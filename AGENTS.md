@@ -231,6 +231,7 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-24 | Online-Dialog (`dialog_online.xml`) ins Onboarding-Design gehoben: Custom `Dialog` statt `AlertDialog`, Kopf mit ♥/♦-Icon-Kasten und Modus-Titel, beige Eingabefelder (`bg_onboarding_input.xml`), TLS-Switch, Terrakotta-Primärbutton; Warte-/Fehlerdialoge weiter Stock-AlertDialogs | Mistral Vibe |
 | 2026-12-24 | Fix: „Spiel beenden“ verwirft den Spielstand-Checkpoint sofort (`clearSavedGame` im Exit-Confirm) und `saveGameState` entfernt bei `gameStarted=false` alte Checkpoints – beendete Partien starten nach App-Neustart nicht mehr wieder | Mistral Vibe |
 | 2026-12-24 | Online-Dialog abbrechbar gemacht: Tippen neben den Dialog oder Zurück-Taste schließen ihn; `OnDismissListener` räumt die `mpDialog`-Referenz auf; Warte-/Fehlerdialoge bleiben bewusst nicht abbrechbar | Mistral Vibe |
+| 2026-12-24 | Multiplayer-Info-Dialoge (Warten/Verbinden/Reconnect/Fehler) ins Onboarding-Design gehoben: gemeinsames Layout `dialog_mp_info.xml` + `showInfoDialog`-Helper statt Stock-AlertDialogs, Raumcode als großer Code-Kasten, Terrakotta-Primärbuttons; Button-Semantik unverändert | Mistral Vibe |
 
 ---
 
