@@ -8,7 +8,7 @@ val keystorePropertiesFile = rootProject.file("keystore.properties")
 
 android {
     namespace = "com.example.streitpatience"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.streitpatience"
@@ -75,7 +75,7 @@ android {
 
 dependencies {
     // AndroidX Core
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
 
     // Coroutines (für UpdateManager)
