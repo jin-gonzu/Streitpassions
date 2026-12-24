@@ -533,7 +533,10 @@ internal class GameViewRenderer(private val view: GameView) {
         val u = (view.width / REF_W).coerceAtLeast(1f)
         val move = g.stoppClaimableMove
         val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
-        val text = "DEBUG: Stopp! möglich – KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+        val lines = listOf(
+            "DEBUG: Stopp! möglich",
+            "KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+        )
 
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
@@ -541,11 +544,12 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.textSize = 11f * u
         val padX = 10f * u
         val padY = 5f * u
-        val tw = paint.measureText(text)
+        val lineHeight = paint.textSize * 1.2f
+        val tw = lines.maxOf { paint.measureText(it) }
         val cx = view.width / 2f
         val bottom = view.actionsRect.top - 6f * u
         val rect = RectF(
-            cx - tw / 2f - padX, bottom - paint.textSize - 2 * padY,
+            cx - tw / 2f - padX, bottom - lineHeight * lines.size - 2 * padY,
             cx + tw / 2f + padX, bottom
         )
         // halbtransparente rote Pille mit weißem Rand
@@ -555,10 +559,17 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.strokeWidth = 1.5f * u
         paint.color = Color.WHITE
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint)
-        // Text mittig in der Pille
+        // Zwei Textzeilen mittig in der Pille
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
-        canvas.drawText(text, cx, rect.centerY() - (paint.ascent() + paint.descent()) / 2f, paint)
+        val firstLineY = rect.centerY() - (lines.size - 1) * lineHeight / 2f
+        lines.forEachIndexed { index, line ->
+            canvas.drawText(
+                line, cx,
+                firstLineY + index * lineHeight - (paint.ascent() + paint.descent()) / 2f,
+                paint
+            )
+        }
         paint.typeface = null
     }
 
