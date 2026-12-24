@@ -137,6 +137,14 @@ class AiPlayer(
     private val actionExecutor = AiActionExecutor()
 
     /**
+     * Optionaler Diagnose-Hook (Simulation/Unit-Tests): wird in [executeNext]
+     * nach der Aktionswahl und vor der Ausführung aufgerufen – der Spielstand
+     * ist dabei noch unverändert. Default null; ohne Listener ändert sich das
+     * Spielverhalten nicht (kein zusätzlicher Zufallsverbrauch o. Ä.).
+     */
+    var onActionChosen: ((Game, AiAction) -> Unit)? = null
+
+    /**
      * Zugreihenfolge (nur HARD): Zu Zugbeginn plant die KI die komplette Folge
      * auf einer Simulationskopie (serialize/deserialize) und arbeitet sie danach
      * ab. [turnPlan] hält die geplanten Aktionen (mit echten Spiel-Stapeln),
@@ -507,6 +515,7 @@ class AiPlayer(
     fun executeNext(game: Game): Boolean {
         if (BuildConfig.DEBUG) GameLog.add("KI executeNext: chooseAction aufrufen (currentPlayer=${game.currentPlayer})")
         val action = chooseAction(game)
+        onActionChosen?.invoke(game, action)
         if (BuildConfig.DEBUG) GameLog.add("KI executeNext: action=${describeAction(game, action)}")
         val movedCard = if (BuildConfig.DEBUG) when (action) {
             is AiAction.Play -> action.from.top

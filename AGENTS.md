@@ -983,6 +983,7 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 | 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
 | 2026-12-13 | UI-Konvention präzisiert: Spielbrett = Custom View/Canvas (programmatisch), Neben-Screens (Startmenü, Settings, Splash, Dialoge) = XML-Layouts mit `findViewById`; ViewBinding bleibt deaktiviert | Mistral Vibe |
 | 2026-12-24 | Remis- und KI-Simulations-Erkenntnisse als Projekt-Notiz dokumentiert | Mistral Vibe |
+| 2026-12-24 | EASY-Feinschliff-Messkampagne: Fortschrittsdiagnose (ProgressClassifier, onActionChosen-Hook, AiDiagnosisRecorder) gebaut; Hebel (Streit, Slot-Filter, 6 AiConfig-Varianten, Klassenpool) gemessen und dokumentiert; Policy unverändert (byte-identisch mit 8f809ca) | Mistral Vibe |
 
 ---
 
@@ -999,6 +1000,17 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 - **Simulationsfenster:** Standard bleibt 150 Aktionen, `easy-long.sh` derzeit 300. Bei 1000 Aktionen und 100 Seeds ergab EASY/EASY 42 Siege, 51 `REMIS`, 7 `LIMIT`. HARD/EASY in beiden Seitenversionen (200 Partien) ergab 169 HARD-Siege, 9 EASY-Siege, 20 `REMIS`, 2 `LIMIT`, 0 Fehler.
 - **Ein-Karten-Analyse:** In den zehn untersuchten Remis-Endständen von EASY (p0) gegen HARD (p1) zählt `rest` Hand + Waste + Reserve zusammen. Nur fünf HARD-Seiten hatten insgesamt eine Karte; vier lagen auf dem Waste, eine lag verdeckt auf der Hand. Bei allen fünf hatte die letzte eigene Karte auch nach dem Aufdecken kein Fortschrittsziel, nur die eigene Ablage als Parkaktion.
 - **Grenzen der Suche:** Eine begrenzte kooperative Suche bei deaktivierter Remis-Unterbrechung fand für HARD bei Seeds 12/57/60 eigene Fortschritte nach 5/7/20 Aktionen (Seed 60 sogar einen Siegpfad), bei Seeds 59/88 keinen bis Tiefe 20. Das beweist nicht, dass die aktuelle KI diese Pfade findet. Für eine belastbare Klassifikation legale Fortschrittsalternativen direkt vor `recordPositionRepetition()` protokollieren, nicht nur den Endzustand auswerten.
+
+### EASY-Feinschliff-Messkampagne (2026-12-24, Branch vibe/arbeite-den-besta-tigten-easy, Commits 9dd930e–5482e60)
+
+- **Diagnose-Infrastruktur (behalten):** `ProgressClassifier` (`ai/core/ProgressClassification.kt`) mit Klassen FOUNDATION / REST_REDUCTION / REVEAL / FOLLOW_UP / NONE; Hook `AiPlayer.onActionChosen` (nach der Wahl, vor der Ausführung, Default null); `AiDiagnosisRecorder` im Test mit spielergetrennten Zählern F/V/VF/S (Fortschritt / vermeidbar / vermeidbarFriedlich / Sackgasse). `AiVsAiSimulationTest` protokolliert vor jeder Aktion Wahl + legale Alternativen + Fortschrittsalternativen; Berichte enthalten `diagnose=p0[..] p1[..] gesamt[..]` und „letzte Diagnosen", results.txt `diag0/diag1`, summary.txt DIAGNOSE-Aggregate. 25 neue Unit-Tests; Suite 589 grün; compileDebug/ReleaseKotlin grün.
+- **Nebenwirkungsfreiheit nachgewiesen:** Final-Läufe mit aktivierter Diagnose reproduzieren die Baseline bit-identisch (EASY/EASY 18/24 Siege, 51 REMIS, 7 LIMIT, SCHRITTE=46860; HARD/EASY 84/5/10/1, SCHRITTE=34575; EASY/HARD 4/85/10/1, SCHRITTE=33858; je 0 Fehler; identische Diagnose-Zähler).
+- **Befund 1 – 1-Ply-Metrik täuscht:** EASYs „vermeidbar"-Fälle (EASY/EASY ≈ 2000/100 Partien) sind zu ≈ 98 % Situationen mit NUR Streit-Alternative (VF ≈ 47). Streit-Quellen in den Endspiel-Berichten: ≈ 55 % Hand, ≈ 27 % Waste/Reserve, ≈ 31 % Tableau (Tableau-Streit von EASY bewusst verboten).
+- **Befund 2 – Streit-Hebel gemessen und verworfen (Commit fd60c47, Revert 0f3314a):** Streit-Abbau vor dem Fallback senkt VERMEIDBAR um 83 % (1997→346), kippt aber 55/100 Seeds (überwiegend SIEG→REMIS): EASY/EASY REMIS 51→66, Siege 42→30; gegen HARD REMIS 20→50, HARD-Siege 169→139. Ursache: Streit transferiert Restkarten in die Stapel des Gegners, die dort zu dessen Rest zählen und dessen Siegbedingung verzögern; in EASY/EASY blockieren sich beide Seiten gegenseitig.
+- **Befund 3 – Kalibrierung im Rauschbereich (EASY/EASY, 100 Seeds, 1000 Aktionen):** Referenz (Policy-Original) REMIS 51; prob085 REMIS 61; prob045 REMIS 55; rand1 REMIS 63; rand5 REMIS 58; shuf2 REMIS 66; shuf6 REMIS 51 (Siege 43, V 1905). Mehr Determinismus erhöht REMIS deutlich; kein Parameter erreicht die angepeilten ≥ 50 % weniger vermeidbare Schleifen.
+- **Befund 4 – REMIS-Endspiele sind regelgeforcede Sackgassen:** In den Berichts-Endstücken haben die letzten Park-/Wenden-Aktionen `legale=1, fortschrittAlts=0` (Restkarten nirgends spielbar, auch nicht als Streit). Die Schleife läuft über den regelkonformen Fallback (Aufdecken/Parken/Wenden/PASS), den keine Policy erreichen kann; die Dreifachwiederholung beendet sie regelkorrekt.
+- **Variante G verworfen:** Klassenbeschränkter Zufallspool verletzt die getestete Invariante `zeroProbabilityUsesSeededRandomAndAllowsSuboptimalMoves` (EASY-Zufälligkeit muss suboptimale Züge erlauben).
+- **Konsequenz:** `EasyPolicy.kt`/`EasyPolicyTest.kt` byte-identisch mit 8f809ca (Commit 5482e60). Der Nutzer hat Dead-End-Remis als regelkorrekt akzeptiert; die Policy bleibt unverändert. Die manuelle Checkliste (noch nicht menschlich validiert) steht in TODO.md unter „Offen".
 
 ---
 

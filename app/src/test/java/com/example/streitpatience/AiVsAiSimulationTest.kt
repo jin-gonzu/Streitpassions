@@ -24,6 +24,13 @@ private fun actionLimit(value: Int, allowLong: Boolean): Int =
  * Standard sind höchstens 150 Aktionen pro Partie; nur AI_SIM_ALLOW_LONG=true
  * erlaubt ein größeres Fenster für ausdrückliche Langzeit-Diagnosen. LIMIT ist kein Fehler und
  * erhält wie REMIS einen Zustandsbericht (`limit-<seed>.txt`).
+ *
+ * Diagnose (AiDiagnosisRecorder via AiPlayer.onActionChosen): Vor jeder Aktion
+ * werden gewählte Aktion, legale Alternativen und Fortschrittsalternativen
+ * protokolliert und in Fortschritt / vermeidbare Wiederholung / Sackgasse
+ * klassifiziert. Die Zähler stehen getrennt pro Spieler in summary.txt
+ * (DIAGNOSE-Zeile), results.txt (diag0/diag1 = F/V/VF/S) und in jedem
+ * draw-/limit-/failure-Bericht (diagnose=p0[..] p1[..] gesamt[..]).
  */
 class AiVsAiSimulationTest {
 
@@ -118,7 +125,10 @@ class AiVsAiSimulationTest {
             val text = report.readText()
             assertTrue(text.contains("ergebnis=LIMIT"))
             assertTrue(text.contains("rest=${result.rest0}/${result.rest1}"))
+            assertTrue(text.contains("diagnose=p0["))
+            assertTrue(text.contains("gesamt["))
             assertTrue(text.contains("letzte Ereignisse:"))
+            assertTrue(text.contains("letzte Diagnosen:"))
             assertTrue(text.contains("zustand="))
             assertTrue(!File(reportDir, "draw-53.txt").exists())
         } finally {
@@ -146,6 +156,16 @@ class AiVsAiSimulationTest {
         val recent = ArrayDeque<String>()
         val turnStates = mutableMapOf<String, Int>()
         val loopVisitLimit = 3
+
+        // Diagnose: protokolliert jede gewählte Aktion vor der Ausführung
+        // (gewählte Aktion, legale Alternativen, Fortschrittsalternativen).
+        // Rein beobachtend – das Spielverhalten bleibt unverändert.
+        val recorder = AiDiagnosisRecorder()
+        for (p in 0..1) {
+            ais[p].onActionChosen = { g, action ->
+                recorder.record(g, g.currentPlayer, action, steps)
+            }
+        }
 
         try {
             cardError(game)?.let {
@@ -244,11 +264,11 @@ class AiVsAiSimulationTest {
         val finalFailure = failure
         val limitReached = finalFailure == null && !game.isGameOver() && steps >= config.maxActions
         if (finalFailure != null) {
-            writeFailure(reportDir, seed, config, game, finalFailure, recent)
+            writeFailure(reportDir, seed, config, game, finalFailure, recent, recorder)
         } else if (game.isDraw) {
-            writeStateReport(reportDir, seed, config, game, recent, outcome = "REMIS", filePrefix = "draw")
+            writeStateReport(reportDir, seed, config, game, recent, recorder, outcome = "REMIS", filePrefix = "draw")
         } else if (limitReached) {
-            writeStateReport(reportDir, seed, config, game, recent, outcome = "LIMIT", filePrefix = "limit")
+            writeStateReport(reportDir, seed, config, game, recent, recorder, outcome = "LIMIT", filePrefix = "limit")
         }
         return GameResult(
             seed = seed,
@@ -260,7 +280,9 @@ class AiVsAiSimulationTest {
             rest0 = remainingCards(game, 0),
             rest1 = remainingCards(game, 1),
             limitReached = limitReached,
-            failure = finalFailure
+            failure = finalFailure,
+            diag0 = recorder.counts(0),
+            diag1 = recorder.counts(1)
         )
     }
 
@@ -270,7 +292,8 @@ class AiVsAiSimulationTest {
         config: Config,
         game: Game,
         failure: Failure,
-        recent: ArrayDeque<String>
+        recent: ArrayDeque<String>,
+        recorder: AiDiagnosisRecorder
     ) {
         val state = runCatching { game.serialize() }
             .getOrElse { "Serialisierung fehlgeschlagen: $it" }
@@ -284,8 +307,11 @@ class AiVsAiSimulationTest {
                 appendLine("stacktrace:")
                 appendLine(it)
             }
+            appendLine("diagnose=${recorder.summaryLine()}")
             appendLine("letzte Ereignisse:")
             recent.forEach(::appendLine)
+            appendLine("letzte Diagnosen:")
+            recorder.recentLines().forEach(::appendLine)
             appendLine("zustand=$state")
         }
         File(reportDir, "failure-$seed.txt").writeText(text)
@@ -297,6 +323,7 @@ class AiVsAiSimulationTest {
         config: Config,
         game: Game,
         recent: ArrayDeque<String>,
+        recorder: AiDiagnosisRecorder,
         outcome: String,
         filePrefix: String
     ) {
@@ -308,8 +335,11 @@ class AiVsAiSimulationTest {
             appendLine("rules=${config.ruleLabel()}")
             appendLine("ergebnis=$outcome")
             appendLine("rest=${remainingCards(game, 0)}/${remainingCards(game, 1)}")
+            appendLine("diagnose=${recorder.summaryLine()}")
             appendLine("letzte Ereignisse:")
             recent.forEach(::appendLine)
+            appendLine("letzte Diagnosen:")
+            recorder.recentLines().forEach(::appendLine)
             appendLine("zustand=$state")
         }
         File(reportDir, "$filePrefix-$seed.txt").writeText(text)
@@ -334,6 +364,18 @@ class AiVsAiSimulationTest {
                     "FEHLER=${failures.size} " +
                     "STOPP=${results.sumOf { it.stoppAgainst0 + it.stoppAgainst1 }} " +
                     "SCHRITTE=${results.sumOf { it.steps.toLong() }}"
+            )
+            appendLine(
+                "DIAGNOSE p0 F/V/VF/S=${results.sumOf { it.diag0.fortschritt }}/" +
+                    "${results.sumOf { it.diag0.vermeidbar }}/" +
+                    "${results.sumOf { it.diag0.vermeidbarFriedlich }}/" +
+                    "${results.sumOf { it.diag0.sackgasse }} " +
+                    "p1 F/V/VF/S=${results.sumOf { it.diag1.fortschritt }}/" +
+                    "${results.sumOf { it.diag1.vermeidbar }}/" +
+                    "${results.sumOf { it.diag1.vermeidbarFriedlich }}/" +
+                    "${results.sumOf { it.diag1.sackgasse }} " +
+                    "(F=Fortschritt V=vermeidbar VF=vermeidbar friedlich S=Sackgasse;" +
+                    " pro Partie diag0/diag1 in results.txt, Details in den Berichten)"
             )
             failures.take(10).forEach { result ->
                 val failure = result.failure!!
@@ -445,7 +487,9 @@ class AiVsAiSimulationTest {
         val rest0: Int,
         val rest1: Int,
         val limitReached: Boolean,
-        val failure: Failure?
+        val failure: Failure?,
+        val diag0: DiagCounts = DiagCounts(),
+        val diag1: DiagCounts = DiagCounts()
     ) {
         fun outcome(): String = when {
             failure != null -> "FEHLER"
@@ -458,7 +502,8 @@ class AiVsAiSimulationTest {
 
         fun line(): String =
             "seed=$seed ergebnis=${outcome()} schritte=$steps " +
-                "stopp0=$stoppAgainst0 stopp1=$stoppAgainst1 rest=$rest0/$rest1" +
+                "stopp0=$stoppAgainst0 stopp1=$stoppAgainst1 rest=$rest0/$rest1 " +
+                "diag0=${diag0.compact()} diag1=${diag1.compact()}" +
                 (failure?.let { " fehler=${it.kind}: ${it.detail.oneLine()}" } ?: "")
     }
 
