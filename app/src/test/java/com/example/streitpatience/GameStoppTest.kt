@@ -2,6 +2,7 @@ package com.example.streitpatience
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1332,5 +1333,40 @@ class GameStoppTest {
         assertEquals(3, game.lastStopp?.missedCard?.rank)
         assertEquals(PileType.WASTE, game.lastStopp?.missedFrom?.type)
         assertEquals(PileType.FOUNDATION, game.lastStopp?.missedTo?.type)
+    }
+
+    @Test
+    fun testLastStopp_UeberstehtSerializeDeserialize() {
+        // Spieler 0 legt seine Handkarte auf die Ablage, obwohl das offene Ass
+        // auf seinem Dreizehner ein Pflichtzug (P2) wäre -> Spieler 1 stoppt.
+        game.newGame()
+        clearBoard()
+        game.currentPlayer = 0
+        reserveAce(0)                                            // PIK-Ass offen auf 13er (P2)
+        game.hands[0].cards.add(Card(Suit.HERZ, 5, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals("Anspruch gegen Spieler 0", 0, game.stoppClaimableFor)
+        assertTrue(game.claimStopp(1))
+        val info = game.lastStopp
+        assertNotNull(info)
+
+        // Roundtrip: serialisieren und in ein frisches Spiel laden (Online-Sync)
+        val restored = Game()
+        restored.deserialize(game.serialize())
+        val r = restored.lastStopp
+        assertNotNull(r)
+        assertEquals(info!!.offender, r!!.offender)
+        assertEquals(info.caller, r.caller)
+        assertEquals(info.playedCard?.suit, r.playedCard?.suit)
+        assertEquals(info.playedCard?.rank, r.playedCard?.rank)
+        assertEquals(info.playedCard?.owner, r.playedCard?.owner)
+        assertEquals(info.missedCard?.suit, r.missedCard?.suit)
+        assertEquals(info.missedCard?.rank, r.missedCard?.rank)
+        // Stapel über ihre Position in allPiles vergleichen (Objektidentität
+        // gilt nur innerhalb desselben Spiels)
+        assertEquals(game.allPiles.indexOf(info.playedFrom), restored.allPiles.indexOf(r.playedFrom))
+        assertEquals(game.allPiles.indexOf(info.playedTo), restored.allPiles.indexOf(r.playedTo))
+        assertEquals(game.allPiles.indexOf(info.missedFrom), restored.allPiles.indexOf(r.missedFrom))
+        assertEquals(game.allPiles.indexOf(info.missedTo), restored.allPiles.indexOf(r.missedTo))
     }
 }

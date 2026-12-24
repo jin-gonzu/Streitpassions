@@ -256,10 +256,19 @@ class MultiplayerProtocolTest {
 
     @Test
     fun `Protokoll-Version deckt den aktuellen synchronisierten Spielzustand ab`() {
-        // Version 5 enthält Wiederholungszählung und Remis-Angebot; das
-        // Regel-Format bleibt davon unabhängig bei Version 4.
-        assertEquals(5, MultiplayerProtocol.VERSION)
+        // Version 6 enthält den Online-Stopp-Flow (stopp-Nachricht + lastStopp
+        // im Spielzustand); das Regel-Format bleibt davon unabhängig bei Version 4.
+        assertEquals(6, MultiplayerProtocol.VERSION)
         assertEquals(4, GameRules.RULES_JSON_VERSION)
+    }
+
+    @Test
+    fun `Stopp-Nachricht Roundtrip`() {
+        val msg = MultiplayerProtocol.decode(MultiplayerProtocol.stopp(1).encode())
+        assertEquals(MultiplayerProtocol.TYPE_STOPP, msg.type)
+        assertEquals(1, MultiplayerProtocol.stoppCallerOf(msg))
+        // Ohne caller-Angabe (andere Nachrichtentypen) -> null
+        assertNull(MultiplayerProtocol.stoppCallerOf(MultiplayerProtocol.decode(MultiplayerProtocol.bye().encode())))
     }
 
     @Test

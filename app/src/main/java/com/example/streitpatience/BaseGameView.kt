@@ -267,14 +267,16 @@ abstract class BaseGameView(context: Context) : View(context) {
      * ZonesGameView überschreibt für lokale Sicht + Stopp-Hinweis.
      */
     protected open fun hudStatus(g: Game): HudStatus {
-        // Issue #17: Im KI-Zug zeigt der Status die gewählte Schwierigkeit
-        val ownTurn = g.currentPlayer == 0
+        // Online-Multiplayer: eigene Sicht (localPlayer), sonst Spieler 0
+        // (Hotseat/KI). Issue #17: Im KI-Zug zeigt der Status die Schwierigkeit.
+        val ownTurn = g.currentPlayer == (localPlayer ?: 0)
         val text = when {
+            g.stoppHint -> "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen"
             ownTurn -> context.getString(R.string.zone_turn_player)
             g.vsAi -> context.getString(R.string.zone_turn_computer_difficulty, aiDifficultyLabel())
             else -> context.getString(R.string.zone_turn_opponent)
         }
-        return HudStatus(text, ownTurn, alert = false)
+        return HudStatus(text, ownTurn, alert = g.stoppHint)
     }
 
     /**

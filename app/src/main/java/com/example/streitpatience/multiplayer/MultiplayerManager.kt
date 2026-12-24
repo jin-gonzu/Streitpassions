@@ -55,6 +55,10 @@ class MultiplayerManager(
     /** Feuert bei unerwartetem Verbindungsabbruch. */
     var onConnectionLost: (() -> Unit)? = null
 
+    /** Feuert, wenn der Gegner „Stopp!“ gerufen hat (caller = Index des Rufenden).
+     *  Ausführung auf dem Gerät des Säumigen – dort existiert die Zug-Historie. */
+    var onStoppReceived: ((caller: Int) -> Unit)? = null
+
     private var connection: GameConnection? = null
     private var peerName: String? = null
     /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
@@ -130,6 +134,12 @@ class MultiplayerManager(
         connection?.send(MultiplayerProtocol.newGameRequest())
     }
 
+    /** Online: „Stopp!“-Ruf an den Gegner senden (Ausführung auf dessen Gerät). */
+    fun sendStopp(caller: Int) {
+        if (!isConnected) return
+        connection?.send(MultiplayerProtocol.stopp(caller))
+    }
+
     val isConnected: Boolean get() = connection?.isConnected == true
 
     // ========== Empfangene Nachrichten ==========
@@ -142,6 +152,10 @@ class MultiplayerManager(
             MultiplayerProtocol.TYPE_BYE -> {
                 // Gegner hat sauber beendet: ohne Fehlermeldung in den lokalen Modus wechseln
                 stop(notify = true)
+            }
+            MultiplayerProtocol.TYPE_STOPP -> {
+                val caller = MultiplayerProtocol.stoppCallerOf(message)
+                if (caller != null) onStoppReceived?.invoke(caller)
             }
         }
     }

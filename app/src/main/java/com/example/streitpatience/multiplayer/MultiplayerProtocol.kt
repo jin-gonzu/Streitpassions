@@ -36,13 +36,17 @@ object MultiplayerProtocol {
      * Teil des Systems).
      * 5: Dreifachwiederholung mit persistierter Zählung und Remis-Angebot
      * (drawOfferPending) sowie entfernter automatischer Blockade-Remis-Regel.
+     * 6: „Stopp!“-Ruf als eigene Protokoll-Nachricht (stopp) und lastStopp
+     * im serialisierten Spielzustand – online wird der Ruf auf dem Gerät
+     * des Säumigen ausgeführt (dort existiert die Zug-Historie).
      */
-    const val VERSION = 5
+    const val VERSION = 6
 
     const val TYPE_HELLO = "hello"
     const val TYPE_NEW_GAME = "new"
     const val TYPE_STATE = "state"
     const val TYPE_BYE = "bye"
+    const val TYPE_STOPP = "stopp"
 
     // ========== Lobby-Nachrichten (nur Client <-> Online-Relay-Server) ==========
     // Der Relay-Server (server/-Modul im Repo) spricht vor dem Spiel-Protokoll
@@ -93,6 +97,18 @@ object MultiplayerProtocol {
     fun newGameRequest(): Message = Message(TYPE_NEW_GAME)
 
     fun bye(): Message = Message(TYPE_BYE)
+
+    /** „Stopp!“-Ruf an den Gegner: Bitte, den Anspruch lokal auszuführen
+     *  (auf dem Gerät des Säumigen existiert die Zug-Historie für das
+     *  Rückgängigmachen). Payload: caller = Index des Rufenden. */
+    fun stopp(caller: Int): Message = Message(
+        TYPE_STOPP,
+        JSONObject().put("caller", caller)
+    )
+
+    /** Liest den Rufenden aus einer `stopp`-Nachricht; null bei fehlendem/ungültigem Feld. */
+    fun stoppCallerOf(message: Message): Int? =
+        message.payload.optInt("caller", -1).takeIf { it in 0..1 }
 
     /** Extrahiert den serialisierten Spielzustand aus einer `new`/`state`-Nachricht. */
     fun gameOf(message: Message): String? =

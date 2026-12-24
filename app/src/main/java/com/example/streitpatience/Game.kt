@@ -1144,6 +1144,19 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         root.put("vsAi", vsAi)
         root.put("stoppClaimableFor", stoppClaimableFor ?: JSONObject.NULL)
         root.put("stoppHint", stoppHint)
+        // Letzter „Stopp!“-Ruf mitführen (Online: beide Geräte zeigen den
+        // Fehler-Dialog). Karten als Suit/Rang/Owner, Stapel über allPiles-Index.
+        lastStopp?.let { st ->
+            root.put("lastStopp", JSONObject()
+                .put("offender", st.offender)
+                .put("caller", st.caller)
+                .put("playedCard", st.playedCard?.let(::cardToJson) ?: JSONObject.NULL)
+                .put("playedFrom", st.playedFrom?.let { allPiles.indexOf(it) } ?: -1)
+                .put("playedTo", st.playedTo?.let { allPiles.indexOf(it) } ?: -1)
+                .put("missedCard", st.missedCard?.let(::cardToJson) ?: JSONObject.NULL)
+                .put("missedFrom", st.missedFrom?.let { allPiles.indexOf(it) } ?: -1)
+                .put("missedTo", st.missedTo?.let { allPiles.indexOf(it) } ?: -1))
+        }
         root.put("startedAtMs", startedAtMs)
         root.put("endedAtMs", endedAtMs)
         gameSeed?.let { root.put("gameSeed", it) }
@@ -1184,6 +1197,18 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         vsAi = root.optBoolean("vsAi", false)
         stoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor")
         stoppHint = root.optBoolean("stoppHint", false)
+        lastStopp = root.optJSONObject("lastStopp")?.let { st ->
+            StoppInfo(
+                offender = st.getInt("offender"),
+                caller = st.getInt("caller"),
+                playedCard = st.optJSONObject("playedCard")?.let(::cardFromJson),
+                playedFrom = st.optInt("playedFrom", -1).let { if (it >= 0) allPiles[it] else null },
+                playedTo = st.optInt("playedTo", -1).let { if (it >= 0) allPiles[it] else null },
+                missedCard = st.optJSONObject("missedCard")?.let(::cardFromJson),
+                missedFrom = st.optInt("missedFrom", -1).let { if (it >= 0) allPiles[it] else null },
+                missedTo = st.optInt("missedTo", -1).let { if (it >= 0) allPiles[it] else null }
+            )
+        }
         startedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
         endedAtMs = root.optLong("endedAtMs", 0L)
         gameSeed = if (root.has("gameSeed") && !root.isNull("gameSeed")) root.getLong("gameSeed") else null
@@ -1228,6 +1253,19 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             if (from != null && to != null && player in 0..1) LastMove(from, to, player) else null
         }
     }
+
+    private fun cardToJson(card: Card): JSONObject = JSONObject()
+        .put("suit", card.suit.name)
+        .put("rank", card.rank)
+        .put("owner", card.owner)
+        .put("faceUp", card.faceUp)
+
+    private fun cardFromJson(c: JSONObject): Card = Card(
+        suit = Suit.valueOf(c.getString("suit")),
+        rank = c.getInt("rank"),
+        owner = c.getInt("owner"),
+        faceUp = c.optBoolean("faceUp", false)
+    )
 
     private fun pilesToJson(piles: List<Pile>): JSONArray {
         val pilesArray = JSONArray()

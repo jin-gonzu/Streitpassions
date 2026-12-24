@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var extraGameView: ExtraGameView
     private lateinit var extraVerticalGameView: ExtraVerticalGameView
     private var stoppDialog: AlertDialog? = null
+    /** Inhaltsschlüssel des zuletzt angezeigten Stopp-Dialogs (Dedup beim State-Sync). */
+    private var lastShownStoppKey: String? = null
     private var drawDialog: AlertDialog? = null
 
     // Multiplayer (Online über Relay-Server)
@@ -684,8 +686,16 @@ class MainActivity : Activity() {
         val offender = g.stoppClaimableFor
         if (offender != null) {
             val caller = localPlayer?.takeIf { it != offender } ?: (1 - offender)
+            if (localPlayer != null && multiplayerManager.isConnected) {
+                // Online: Der Ruf geht als Nachricht an den Gegner – ausgeführt
+                // wird er auf dessen Gerät (dort existiert die Zug-Historie für
+                // das Rückgängigmachen). Der korrigierte Zustand kommt per
+                // state-Nachricht zurück (siehe onStoppReceived/onRemoteState).
+                multiplayerManager.sendStopp(caller)
+                return
+            }
             if (g.claimStopp(caller)) {
-                g.lastStopp?.let { showStoppDialog(it) }
+                showStoppDialogIfNew(g.lastStopp)
                 gameView.invalidate()
                 zonesGameView.invalidate()
                 extraGameView.invalidate()
@@ -693,6 +703,25 @@ class MainActivity : Activity() {
                 gameView.onLocalAction?.invoke()
             }
         }
+    }
+
+    /** Zeigt den Stopp-Dialog nur, wenn dieser Ruf noch nicht angezeigt wurde
+     *  (online kommt lastStopp mit jeder state-Nachricht erneut an). */
+    private fun showStoppDialogIfNew(info: StoppInfo?) {
+        if (info == null) return
+        val key = stoppKey(info)
+        if (key == lastShownStoppKey) return
+        lastShownStoppKey = key
+        showStoppDialog(info)
+    }
+
+    /** Stabiler Inhaltsschlüssel eines Stopp-Rufs für die Dialog-Deduplizierung. */
+    private fun stoppKey(info: StoppInfo): String {
+        val g = gameView.game
+        fun cardKey(c: Card?) = c?.let { "${it.suit.name}${it.rank}/${it.owner}" } ?: "-"
+        fun pileKey(p: Pile?) = p?.let { g.allPiles.indexOf(it) } ?: -1
+        return "${info.offender}|${info.caller}|${cardKey(info.playedCard)}|${pileKey(info.playedFrom)}|" +
+            "${pileKey(info.playedTo)}|${cardKey(info.missedCard)}|${pileKey(info.missedFrom)}|${pileKey(info.missedTo)}"
     }
 
     /** Zeigt nach einem "Stopp!"-Ruf den gemachten Fehler (abgelegter Zug + übersehener Pflichtzug). */
@@ -841,6 +870,20 @@ class MainActivity : Activity() {
                 multiplayerManager.sendNewGame(gameView.game.serialize())
             }
         }
+        multiplayerManager.onStoppReceived = { caller ->
+            // Gegner hat „Stopp!“ gerufen: auf DIESEM Gerät ausführen – hier
+            // existiert die Zug-Historie des Säumigen für das Rückgängigmachen.
+            val g = gameView.game
+            if (g.claimStopp(caller)) {
+                showStoppDialogIfNew(g.lastStopp)
+                gameView.invalidate()
+                zonesGameView.invalidate()
+                extraGameView.invalidate()
+                extraVerticalGameView.invalidate()
+                // Korrigierten Zustand inkl. lastStopp an den Rufenden zurücksenden
+                multiplayerManager.sendState(g.serialize())
+            }
+        }
         multiplayerManager.onRemoteState = { gameJson ->
             try {
                 gameView.game.deserialize(gameJson)
@@ -848,6 +891,7 @@ class MainActivity : Activity() {
                 zonesGameView.invalidate()
                 extraGameView.invalidate()
                 extraVerticalGameView.invalidate()
+                showStoppDialogIfNew(gameView.game.lastStopp)
                 if (gameView.game.drawOfferPending) {
                     showDrawOfferDialog()
                 } else {
@@ -871,7 +915,7 @@ class MainActivity : Activity() {
             multiplayerManager.sendState(gameView.game.serialize())
             saveGameState() // Spielstand sofort persistieren
         }
-        gameView.onStoppClaimed = { showStoppDialog(it) }
+        gameView.onStoppClaimed = { showStoppDialogIfNew(it) }
         gameView.onRestartRequest = {
             multiplayerManager.requestNewGame()
         }
