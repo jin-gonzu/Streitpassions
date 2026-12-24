@@ -22,11 +22,16 @@ const val CARD_RADIUS = 4f
  * Berechnet alle Positionen des Spielfelds.
  * width/height = Größe des GameView (Buttons liegen NICHT darin, sondern in eigenen Leisten).
  *
- *  Zone Schwarz:   Dreizehner   Ablage   Hand
+ *  Zone oben:      Dreizehner   Ablage   Hand     (Gegner von [bottomPlayer])
  *  4 Reihen:       Reihe ←  Ass Ass  → Reihe
- *  Zone Rot:       Dreizehner   Ablage   Hand
+ *  Zone unten:     Dreizehner   Ablage   Hand     ([bottomPlayer], Default 0 = Rot)
+ *
+ * [bottomPlayer] bestimmt, wessen Zone unten liegt: Default 0 (Hotseat/KI:
+ * Spieler 0 unten, Spieler 1 oben). Im Online-Multiplayer bekommt der Gast
+ * (localPlayer == 1) bottomPlayer = 1 und sieht so die eigene Zone unten –
+ * die Zonen werden vertikal getauscht, es gibt keine Links-rechts-Spiegelung.
  */
-class BoardLayout(val width: Float, val height: Float) {
+class BoardLayout(val width: Float, val height: Float, val bottomPlayer: Int = 0) {
     val cardH = min(width / 7.2f * 1.45f, height / 7.8f)
     val cardW = cardH / 1.45f
 
@@ -43,7 +48,7 @@ class BoardLayout(val width: Float, val height: Float) {
 
     private fun rowY(i: Int) = top + pitch + gap + i * pitch
     private fun zoneY(player: Int) =
-        if (player == 1) top else top + pitch + gap + 4 * pitch + gap
+        if (player == bottomPlayer) top + pitch + gap + 4 * pitch + gap else top
 
     /** Heller Hintergrund einer Spielerzone (für die Markierung "am Zug").
      *  Großzügig um die Zone gelegt (0.28/1.28 Kartenhöhen), damit der goldene

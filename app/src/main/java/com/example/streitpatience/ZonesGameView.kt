@@ -31,7 +31,7 @@ import android.graphics.RectF
  *
  * Perspektive: Unten liegt immer die Zone des lokalen Spielers (bottomPlayer) –
  * im Multiplayer als Gast (localPlayer == 1) also die eigene Zone unten, die des
- * Gegners oben, der HUD-Zugstatus aus eigener Sicht (analog GameView.mirrorLayout).
+ * Gegners oben, der HUD-Zugstatus aus eigener Sicht (wie im klassischen GameView).
  *
  * HUD, Karten-Zeichnung, Touch-/Drop-Logik, „Stopp!“-Ruf und End-Screen liegen
  * in der gemeinsamen Basis [BaseGameView]; diese Klasse liefert die Zonen-Geometrie

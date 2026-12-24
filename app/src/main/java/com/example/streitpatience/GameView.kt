@@ -335,8 +335,6 @@ class GameView(context: Context) : BaseGameView(context) {
         }
     }
 
-    private fun mirrorLayout(): Boolean = localPlayer == 1
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         // Layout neu berechnen; ein laufender Drag hat nach dem
         // Größen-/Orientierungswechsel keine gültigen Positionen mehr.
@@ -355,19 +353,17 @@ class GameView(context: Context) : BaseGameView(context) {
         relayout(w, (h - boardTop - actionsH).toInt())
     }
 
-    /** Berechnet alle Stapelpositionen über BoardLayout (ggf. an der Mittelachse gespiegelt);
-     *  die Y-Positionen beginnen unterhalb der HUD-Leiste ([boardTop]). */
+    /** Berechnet alle Stapelpositionen über BoardLayout; im Multiplayer liegt
+     *  beim Gast (localPlayer == 1) die eigene Zone unten (Zonen vertikal
+     *  getauscht, keine Links-rechts-Spiegelung). Die Y-Positionen beginnen
+     *  unterhalb der HUD-Leiste ([boardTop]). */
     private fun relayout(w: Int, h: Int) {
-        val layout = BoardLayout(w.toFloat(), h.toFloat())
+        val layout = BoardLayout(w.toFloat(), h.toFloat(), bottomPlayer = if (localPlayer == 1) 1 else 0)
         boardLayout = layout
         cardW = layout.cardW
         cardH = layout.cardH
         positions.clear()
         positions.putAll(layout.place(game))
-        // Multiplayer-Modus: Spieler 1 sieht das Brett an der Mittelachse gespiegelt
-        if (mirrorLayout()) {
-            for (p in positions.values) p.x = w - p.x - cardW
-        }
         // HUD-Leiste oben: Spielfeld unterhalb der Leiste beginnen lassen
         for (p in positions.values) p.y += boardTop
     }
@@ -375,9 +371,7 @@ class GameView(context: Context) : BaseGameView(context) {
     /** Horizontaler Versatz der Karten in den seitlichen Reihen. */
     internal fun step(pile: Pile, count: Int): Float {
         if (pile.type != PileType.TABLEAU || count < 2) return 0f
-        val s = boardLayout?.fanStep(game.tableau.indexOf(pile), count) ?: 0f
-        // Gespiegeltes Brett: Fächerung seitenverkehrt, damit sie nach außen zeigt
-        return if (mirrorLayout()) -s else s
+        return boardLayout?.fanStep(game.tableau.indexOf(pile), count) ?: 0f
     }
 
     internal fun topRect(pile: Pile): RectF = cardRect(pile, pile.cards.lastIndex)
