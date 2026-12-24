@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LAN-Phase des Online-Multiplayers: Klartext-TCP zum Relay-Server im
+     lokalen Netz erlauben (Android blockiert Cleartext sonst ab API 28).
+     Sobald der Server per TLS erreichbar ist (server/README.md,
+     Internet-Phase), hier cleartextTrafficPermitted auf "false" stellen. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

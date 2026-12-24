@@ -68,6 +68,23 @@
     <string name="mp_error_version">Gegner nutzt eine inkompatible App-Version</string>
     <string name="mp_error_lost">Verbindung zum Gegner verloren</string>
 
+    <!-- Online-Multiplayer (Relay-Server auf dem Raspberry Pi, server/-Modul) -->
+    <string name="mp_online_host">Online hosten</string>
+    <string name="mp_online_join">Online beitreten</string>
+    <string name="mp_online_title">Online spielen</string>
+    <string name="mp_online_server_label">Server</string>
+    <string name="mp_online_server_hint">host:port, z. B. 192.168.178.20:8080</string>
+    <string name="mp_online_name_label">Dein Name</string>
+    <string name="mp_online_name_hint">Name</string>
+    <string name="mp_online_room_label">Raumcode</string>
+    <string name="mp_online_room_hint">4 Zeichen, z. B. K7XQ</string>
+    <string name="mp_online_tls">TLS-Verschlüsselung (für Internet)</string>
+    <string name="mp_online_create">Raum erstellen</string>
+    <string name="mp_online_join_button">Beitreten</string>
+    <string name="mp_online_waiting">Warte auf Mitspieler…\n\nRaumcode: %1$s\nDen Code dem Mitspieler geben – der trägt ihn bei „Online beitreten“ ein.</string>
+    <string name="mp_online_room_invalid">Raumcode: genau 4 Zeichen (A–Z ohne O/I, 2–9)</string>
+    <string name="mp_online_server_invalid">Server-Adresse ungültig (host oder host:port)</string>
+
     <!-- Errors -->
     <string name="update_error_host">Server nicht erreichbar</string>
     <string name="update_error_timeout">Zeitüberschreitung beim Laden</string>

@@ -19,8 +19,8 @@ import android.widget.TextView
  * XML-Layout [R.layout.start_menu] und verwaltet seine Views – Titel,
  * Spielerkarten mit Namens-Eingaben, Modus-Umschalter (Segment-Control,
  * Computergegner oder 2 Spieler), Schwierigkeits-Pillen, Punkte-/
- * Highscore-Anzeige und die Menü-Buttons (Spiel starten, Bluetooth-
- * Host/-Gast, nur Debug). Die Spiel-Logik hinter den Buttons bleibt
+ * Highscore-Anzeige und die Menü-Buttons (Spiel starten, Online-Host/-beitreten,
+ * Bluetooth-Host/-Gast nur Debug). Die Spiel-Logik hinter den Buttons bleibt
  * über Callbacks in der MainActivity.
  */
 internal class StartMenuController(
@@ -36,6 +36,8 @@ internal class StartMenuController(
     private val onStartGame: () -> Unit,
     private val onBluetoothHost: () -> Unit,
     private val onBluetoothJoin: () -> Unit,
+    private val onOnlineHost: () -> Unit,
+    private val onOnlineJoin: () -> Unit,
     private val onAiVsAi: () -> Unit
 ) {
     lateinit var startMenu: LinearLayout
@@ -129,6 +131,10 @@ internal class StartMenuController(
         applyVsAi(initialVsAi)
 
         startMenu.findViewById<Button>(R.id.menu_start_game).setOnClickListener { onStartGame() }
+
+        // Online-Multiplayer (Relay-Server): immer sichtbar, kein Debug-Gate.
+        startMenu.findViewById<Button>(R.id.menu_online_host).setOnClickListener { onOnlineHost() }
+        startMenu.findViewById<Button>(R.id.menu_online_join).setOnClickListener { onOnlineJoin() }
 
         // Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
         // Im Release ausgeblendet (nur Debug/testbar), Code bleibt erhalten.

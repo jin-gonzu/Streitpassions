@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Online-Multiplayer-Dialog (Neben-Screen): XML-Layout gemäß UI-Konvention
+     in AGENTS.md. Wird von MultiplayerController per findViewById befüllt:
+     Server-Adresse, Anzeigename, Raumcode, TLS-Flag. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingTop="16dp"
+    android:paddingRight="20dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/mp_online_server_label"
+        android:textSize="12sp"
+        android:alpha="0.7" />
+
+    <EditText
+        android:id="@+id/online_server"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/mp_online_server_hint"
+        android:inputType="textUri"
+        android:maxLines="1"
+        android:importantForAutofill="no" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/mp_online_name_label"
+        android:textSize="12sp"
+        android:alpha="0.7" />
+
+    <EditText
+        android:id="@+id/online_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/mp_online_name_hint"
+        android:inputType="textPersonName"
+        android:maxLines="1"
+        android:importantForAutofill="no" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/mp_online_room_label"
+        android:textSize="12sp"
+        android:alpha="0.7" />
+
+    <EditText
+        android:id="@+id/online_room"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/mp_online_room_hint"
+        android:inputType="textCapCharacters"
+        android:maxLength="4"
+        android:importantForAutofill="no" />
+
+    <CheckBox
+        android:id="@+id/online_tls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/mp_online_tls" />
+
+</LinearLayout>

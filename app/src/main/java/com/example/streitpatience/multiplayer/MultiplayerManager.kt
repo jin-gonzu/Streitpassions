@@ -23,8 +23,11 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Der Spielzustand wird nach jeder Aktion vollständig synchronisiert
  * (`Game.serialize()` / `Game.deserialize()`); der Zugwechsel steckt als
- * `currentPlayer` im Zustand. Ein Firebase-Transport könnte später über das
- * gleiche `MultiplayerProtocol` ergänzt werden.
+ * `currentPlayer` im Zustand.
+ *
+ * Zwei Transports über das gleiche Protokoll: Bluetooth ([BluetoothGameConnection],
+ * host/gast direkt) und TCP zum Online-Relay-Server ([TcpGameConnection],
+ * [connectOnline] mit Raumcode – LAN und später TLS übers Internet).
  */
 @SuppressLint("MissingPermission") // Berechtigung wird über hasConnectPermission() geprüft
 class MultiplayerManager(
@@ -32,8 +35,10 @@ class MultiplayerManager(
 ) {
     sealed interface UiState {
         data object Idle : UiState
-        /** Host wartet auf einen Gast. */
+        /** Host wartet auf einen Gast (Bluetooth). */
         data object Hosting : UiState
+        /** Online-Host hat den Raum betreten und wartet auf den zweiten Spieler. */
+        data class OnlineWaiting(val room: String) : UiState
         /** Gast baut die Verbindung auf. */
         data class Connecting(val deviceName: String) : UiState
         /** Spiel läuft; localPlayer = 0 (Host/Rot) oder 1 (Gast/Schwarz). */
@@ -61,8 +66,10 @@ class MultiplayerManager(
     var onConnectionLost: (() -> Unit)? = null
 
     private val adapter: BluetoothAdapter? = BluetoothAdapter.getDefaultAdapter()
-    private var connection: BluetoothGameConnection? = null
+    private var connection: GameConnection? = null
     private var peerName: String? = null
+    /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
+    private var onlineName: String? = null
 
     val hasBluetooth: Boolean get() = adapter != null
     val isBluetoothEnabled: Boolean get() = adapter?.isEnabled == true
@@ -108,6 +115,52 @@ class MultiplayerManager(
         localPlayer = 1
         _state.value = UiState.Connecting(device.name ?: device.address)
         conn.connect(device)
+    }
+
+    /**
+     * Online-Partie über den Relay-Server (server/-Modul): Raum [room] betreten.
+     * Die Rolle (host=0 / guest=1) teilt der Server in seiner `joined`-Antwort
+     * mit – erst dann steht [localPlayer]. Der Host sieht danach
+     * [UiState.OnlineWaiting] mit dem Raumcode, bis der Gast dazukommt.
+     *
+     * @param host Server-Adresse (LAN-IP oder Domain)
+     * @param port Server-Port (LAN z. B. 8080, TLS z. B. 8443)
+     * @param room Raumcode (4 Zeichen); legt den Raum an, falls nicht vorhanden
+     * @param playerName Anzeigename für den hello-Handshake
+     * @param tls true = TLS mit Zertifikats- und Hostname-Prüfung (Internet-Phase)
+     */
+    fun connectOnline(host: String, port: Int, room: String, playerName: String, tls: Boolean) {
+        stop(notify = false)
+        onlineName = playerName
+        val conn = TcpGameConnection(
+            host = host,
+            port = port,
+            room = room,
+            playerName = playerName,
+            tls = tls,
+            onJoined = { role, peer ->
+                localPlayer = role
+                peerName = peer
+                _state.value = if (role == 0) {
+                    UiState.OnlineWaiting(room)
+                } else {
+                    UiState.Connecting(peer ?: "$host:$port")
+                }
+                // hello an den Gegenpart (der Server puffert/relayed es)
+                connection?.send(MultiplayerProtocol.hello(playerName))
+            },
+            onMessage = { handleMessage(it) },
+            onLobbyError = { msg ->
+                Log.w(TAG, "Lobby-Fehler vom Server: $msg")
+                connection = null
+                localPlayer = null
+                _state.value = UiState.Error(msg)
+            },
+            onDisconnected = { handleDisconnected(it) }
+        )
+        connection = conn
+        _state.value = UiState.Connecting("$host:$port")
+        conn.connect()
     }
 
     private fun preconditionsOk(): Boolean {
@@ -210,7 +263,7 @@ class MultiplayerManager(
         _state.value = UiState.Error(context.getString(R.string.mp_error_lost))
     }
 
-    private fun newConnection() = BluetoothGameConnection(
+    private fun newConnection(): BluetoothGameConnection = BluetoothGameConnection(
         adapter = adapter,
         onConnected = { connection?.send(MultiplayerProtocol.hello(deviceName())) },
         onMessage = { handleMessage(it) },

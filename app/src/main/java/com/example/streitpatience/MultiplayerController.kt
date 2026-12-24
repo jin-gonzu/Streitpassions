@@ -6,15 +6,22 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.view.LayoutInflater
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.Toast
 import com.example.streitpatience.multiplayer.MultiplayerManager
+import com.example.streitpatience.multiplayer.MultiplayerProtocol
 
 /**
- * Bluetooth-Koordination der MainActivity (ausgelagert): klärt die
- * Voraussetzungen (BLUETOOTH_CONNECT-Berechtigung, eingeschaltetes
+ * Multiplayer-Koordination der MainActivity (ausgelagert): klärt die
+ * Bluetooth-Voraussetzungen (BLUETOOTH_CONNECT-Berechtigung, eingeschaltetes
  * Bluetooth), behandelt die Ergebnisse der Berechtigungs- und
  * Aktivierungs-Anfragen, zeigt die Geräteauswahl sowie die
  * Verbindungs-/Fehler-Dialoge und beendet Sitzungen sauber.
+ *
+ * Dazu der Online-Dialog (Server-Adresse, Name, Raumcode, TLS) über den
+ * Relay-Server (server/-Modul) – [startOnlineHost]/[startOnlineJoin].
  *
  * Die Verdrahtung zwischen Verbindung und Spielzustand (Synchronisation,
  * Neustart, localPlayer auf den Layout-Views) bleibt über den
@@ -41,6 +48,63 @@ internal class MultiplayerController(
     /** Als Gast mit einem gekoppelten Gerät verbinden (Menü-Button "Beitreten"). */
     fun startJoin() {
         if (bluetoothPreconditionsOk(BT_ACTION_JOIN)) showDevicePicker()
+    }
+
+    /** Online-Dialog im Host-Modus: Raumcode wird vorbelegt/erzeugt. */
+    fun startOnlineHost() = showOnlineDialog(hostMode = true)
+
+    /** Online-Dialog im Gast-Modus: Raumcode wird abgefragt. */
+    fun startOnlineJoin() = showOnlineDialog(hostMode = false)
+
+    /**
+     * Online-Dialog: Server-Adresse, Anzeigename, Raumcode, TLS.
+     * Host-Modus: leerer Raumcode wird zufällig vorbelegt („Raum erstellen“).
+     * Eingaben werden in [OnlineSettings] persistiert.
+     */
+    private fun showOnlineDialog(hostMode: Boolean) {
+        val settings = OnlineSettings(activity)
+        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_online, null)
+        val serverInput = view.findViewById<EditText>(R.id.online_server)
+        val nameInput = view.findViewById<EditText>(R.id.online_name)
+        val roomInput = view.findViewById<EditText>(R.id.online_room)
+        val tlsBox = view.findViewById<CheckBox>(R.id.online_tls)
+        serverInput.setText(settings.loadServer())
+        nameInput.setText(settings.loadName())
+        tlsBox.isChecked = settings.loadTls()
+        if (hostMode) roomInput.setText(MultiplayerProtocol.randomRoomCode())
+
+        mpDialog?.dismiss()
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.mp_online_title)
+            .setView(view)
+            .setPositiveButton(
+                if (hostMode) R.string.mp_online_create else R.string.mp_online_join_button,
+                null // Listener kommt nach dem Show, damit der Dialog bei Fehleingabe offen bleibt
+            )
+            .setNegativeButton(R.string.update_close, null)
+            .setCancelable(false)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val server = OnlineSettings.parseServerAddress(serverInput.text.toString())
+                if (server == null) {
+                    serverInput.error = activity.getString(R.string.mp_online_server_invalid)
+                    return@setOnClickListener
+                }
+                val room = MultiplayerProtocol.normalizeRoomCode(roomInput.text.toString())
+                if (!MultiplayerProtocol.isValidRoomCode(room)) {
+                    roomInput.error = activity.getString(R.string.mp_online_room_invalid)
+                    return@setOnClickListener
+                }
+                val name = nameInput.text.toString().trim().ifEmpty { "Spieler" }
+                settings.save(serverInput.text.toString().trim(), name, tlsBox.isChecked)
+                dialog.dismiss()
+                if (mpDialog === dialog) mpDialog = null
+                manager.connectOnline(server.first, server.second, room, name, tlsBox.isChecked)
+            }
+        }
+        mpDialog = dialog
+        dialog.show()
     }
 
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray) {
@@ -143,6 +207,19 @@ internal class MultiplayerController(
                 mpDialog = AlertDialog.Builder(activity)
                     .setTitle(R.string.mp_title)
                     .setMessage(activity.getString(R.string.mp_hosting))
+                    .setPositiveButton(R.string.update_close) { dialog, _ ->
+                        manager.stop()
+                        dialog.dismiss()
+                    }
+                    .setCancelable(false)
+                    .create()
+                mpDialog?.show()
+            }
+            is MultiplayerManager.UiState.OnlineWaiting -> {
+                // Online-Host wartet: Raumcode groß zum Weitergeben anzeigen
+                mpDialog = AlertDialog.Builder(activity)
+                    .setTitle(R.string.mp_online_title)
+                    .setMessage(activity.getString(R.string.mp_online_waiting, state.room))
                     .setPositiveButton(R.string.update_close) { dialog, _ ->
                         manager.stop()
                         dialog.dismiss()

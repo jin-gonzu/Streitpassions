@@ -42,6 +42,21 @@ object MultiplayerProtocol {
     const val TYPE_STATE = "state"
     const val TYPE_BYE = "bye"
 
+    // ========== Lobby-Nachrichten (nur Client <-> Online-Relay-Server) ==========
+    // Der Relay-Server (server/-Modul im Repo) spricht vor dem Spiel-Protokoll
+    // ein kleines Lobby-Protokoll. Diese Typen wertet nur TcpGameConnection aus;
+    // sie werden nie an einen Bluetooth-Peer gesendet.
+    const val TYPE_JOIN = "join"
+    const val TYPE_JOINED = "joined"
+    const val TYPE_ERROR = "error"
+
+    const val ROLE_HOST = "host"
+    const val ROLE_GUEST = "guest"
+
+    /** Raumcodes: 4 Zeichen aus einem ohne Verwechslung lesbaren Alphabet (kein O/0, I/1). */
+    const val ROOM_LENGTH = 4
+    const val ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
     data class Message(val type: String, val payload: JSONObject = JSONObject()) {
         fun encode(): String =
             JSONObject().put("type", type).put("payload", payload).toString()
@@ -80,6 +95,51 @@ object MultiplayerProtocol {
     /** Extrahiert den serialisierten Spielzustand aus einer `new`/`state`-Nachricht. */
     fun gameOf(message: Message): String? =
         if (message.payload.has("game")) message.payload.getString("game") else null
+
+    // ========== Lobby-Nachrichten bauen/lesen ==========
+
+    /** Allererste Zeile an den Relay-Server: Raum beitreten/anlegen. */
+    fun join(room: String, name: String): Message = Message(
+        TYPE_JOIN,
+        JSONObject().put("room", normalizeRoomCode(room)).put("name", name)
+    )
+
+    /** Server-Antwort join (wird serverseitig gebaut; hier nur gelesen). */
+    fun joined(room: String, role: String, peerName: String?): Message = Message(
+        TYPE_JOINED,
+        JSONObject().put("room", room).put("role", role)
+            .apply { if (peerName != null) put("peer", peerName) }
+    )
+
+    /** Server-Antwort bei abgelehntem Beitritt. */
+    fun lobbyError(code: String, message: String): Message = Message(
+        TYPE_ERROR,
+        JSONObject().put("code", code).put("message", message)
+    )
+
+    /** Rolle aus einer `joined`-Nachricht als Spielerindex: host -> 0, guest -> 1. */
+    fun roleToPlayer(role: String): Int? = when (role) {
+        ROLE_HOST -> 0
+        ROLE_GUEST -> 1
+        else -> null
+    }
+
+    /** Anzeigename des Gegenparts aus einer `joined`-Nachricht (falls vorhanden). */
+    fun peerNameOf(message: Message): String? =
+        message.payload.optString("peer").ifEmpty { null }
+
+    /** Fehlermeldung aus einer `error`-Nachricht. */
+    fun errorMessageOf(message: Message): String? =
+        message.payload.optString("message").ifEmpty { null }
+
+    fun normalizeRoomCode(code: String): String = code.trim().uppercase()
+
+    fun isValidRoomCode(code: String): Boolean =
+        code.length == ROOM_LENGTH && code.all { it in ROOM_ALPHABET }
+
+    /** Zufälliger Raumcode für „Online hosten“ (Client-seitig erzeugt). */
+    fun randomRoomCode(random: java.util.Random = java.util.Random()): String =
+        (1..ROOM_LENGTH).joinToString("") { ROOM_ALPHABET[random.nextInt(ROOM_ALPHABET.length)].toString() }
 
     // ========== Stapel-IDs ==========
 

@@ -300,6 +300,23 @@
         android:textStyle="bold"
         android:textColor="#FFFFFFFF" />
 
+    <!-- Online-Multiplayer (Relay-Server): Host erstellt einen Raum (Code wird
+         im Warte-Dialog angezeigt), Gast tritt mit dem Code bei. Im Release
+         sichtbar – das ist das Feature. -->
+    <Button
+        android:id="@+id/menu_online_host"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/mp_online_host" />
+
+    <Button
+        android:id="@+id/menu_online_join"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/mp_online_join" />
+
     <!-- Bluetooth-Multiplayer: Host wartet, Gast verbindet sich.
          Im Release blendet StartMenuController diese Buttons aus (nur Debug). -->
     <Button

@@ -982,6 +982,7 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 | [Datum] | minSdk = 26 festlegen | Mistral Vibe |
 | 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
 | 2026-12-13 | UI-Konvention präzisiert: Spielbrett = Custom View/Canvas (programmatisch), Neben-Screens (Startmenü, Settings, Splash, Dialoge) = XML-Layouts mit `findViewById`; ViewBinding bleibt deaktiviert | Mistral Vibe |
+| 2026-12-23 | Online-Multiplayer: neues JVM-Modul `server/` (TCP-Relay mit Räumen, `server/README.md` für Pi-3-Deployment + TLS/Internet-Phase); App-seitig `GameConnection`-Interface + `TcpGameConnection`, Lobby-Typen in `MultiplayerProtocol`, `connectOnline()` im `MultiplayerManager`, Online-Dialog im Startmenü, `network_security_config.xml` (Cleartext nur LAN-Phase) | Mistral Vibe |
 
 ---
 

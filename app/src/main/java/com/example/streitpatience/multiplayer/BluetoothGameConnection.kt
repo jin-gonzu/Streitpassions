@@ -34,7 +34,7 @@ class BluetoothGameConnection(
     private val onConnected: () -> Unit,
     private val onMessage: (MultiplayerProtocol.Message) -> Unit,
     private val onDisconnected: (String?) -> Unit
-) {
+) : GameConnection {
     companion object {
         private const val TAG = "BtGameConnection"
         private const val SERVICE_NAME = "Streitpatience"
@@ -66,7 +66,7 @@ class BluetoothGameConnection(
      */
     private val sendLock = Any()
 
-    val isConnected: Boolean get() = socket?.isConnected == true
+    override val isConnected: Boolean get() = socket?.isConnected == true
 
     /** Öffnet den Server-Socket und wartet im Hintergrund auf einen Gast. */
     @SuppressLint("MissingPermission")
@@ -152,7 +152,7 @@ class BluetoothGameConnection(
      *         asynchron wie ein Verbindungsabbruch über [onDisconnected]
      *         gemeldet, da der Write nicht mehr auf dem aufrufenden Thread läuft.
      */
-    fun send(message: MultiplayerProtocol.Message): Boolean {
+    override fun send(message: MultiplayerProtocol.Message): Boolean {
         if (closed.get() || socket == null) return false
         synchronized(sendLock) {
             if (closed.get()) return false
@@ -189,7 +189,7 @@ class BluetoothGameConnection(
      * Das endgültige Schließen des Sockets übernimmt ein Hilfs-Thread, damit
      * ein festhängender Write den Sender-Thread nicht ewig am Leben hält.
      */
-    fun close() {
+    override fun close() {
         closed.set(true)
         runCatching { serverSocket?.close() }
         serverSocket = null

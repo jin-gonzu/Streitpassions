@@ -183,6 +183,8 @@ class MainActivity : Activity() {
             onStartGame = { startGame() },
             onBluetoothHost = { multiplayerController.startHosting() },
             onBluetoothJoin = { multiplayerController.startJoin() },
+            onOnlineHost = { multiplayerController.startOnlineHost() },
+            onOnlineJoin = { multiplayerController.startOnlineJoin() },
             onAiVsAi = { startAiVsAi() }
         )
         val startMenuView = startMenuController.startMenu
