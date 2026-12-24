@@ -43,17 +43,36 @@ class GameStateStoreTest {
     }
 
     @Test
-    fun testSaveGameState_NotStarted_KeepsPreviouslySavedGame() {
+    fun testSaveGameState_NotStarted_RemovesPreviouslySavedGame() {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
         val running = Game()
         store.saveGameState(running, gameStarted = true)
-        val savedJson = prefs.getString("savedGame", null)
 
-        // Partie beendet (gameStarted false): alter Stand bleibt unangetastet
-        store.saveGameState(Game(), gameStarted = false)
+        // Keine laufende Partie mehr (gameStarted false, z. B. nach
+        // „Spiel beenden“): der alte Checkpoint darf nicht liegen bleiben
+        store.saveGameState(running, gameStarted = false)
 
-        assertEquals(savedJson, prefs.getString("savedGame", null))
+        assertNull(prefs.getString("savedGame", null))
+    }
+
+    @Test
+    fun testEndedGame_DoesNotRestoreAfterAppRestart() {
+        // Repro: laufendes Spiel → „Spiel beenden“ bestätigt → App geschlossen
+        // → neu geöffnet. Es darf kein Spielstand wiederhergestellt werden.
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val running = Game()
+        running.vsAi = true
+        store.saveGameState(running, gameStarted = true)
+
+        // „Spiel beenden“ bestätigt (MainActivity: gameStarted = false und
+        // clearSavedGame), dann App geschlossen (onPause mit gameStarted = false)
+        store.clearSavedGame()
+        store.saveGameState(running, gameStarted = false)
+
+        assertNull(prefs.getString("savedGame", null))
+        assertFalse(store.restoreSavedGame(Game()))
     }
 
     @Test

@@ -385,8 +385,8 @@ class MainActivity : Activity() {
      * Sicherheits-Dialog „Spiel beenden?“ des Zurück-Pfeils in der TopBar
      * (Design-Skizze des Users): runde CardWhite-Karte (28dp), Titel bold in
      * Ink, Hinweis in InkSoft; „Beenden“ (Terracotta) verlässt die Partie
-     * OHNE sie zu sichern (gameStarted = false, siehe Dialog-Text),
-     * „Weiterspielen“ (outlined) schließt nur den Dialog.
+     * OHNE sie zu sichern (gameStarted = false, Checkpoint sofort verworfen,
+     * siehe Dialog-Text), „Weiterspielen“ (outlined) schließt nur den Dialog.
      */
     private fun showExitConfirmDialog() {
         showConfirmDialog(
@@ -394,8 +394,11 @@ class MainActivity : Activity() {
             messageRes = R.string.exit_confirm_message,
             confirmRes = R.string.exit_confirm_quit,
             onConfirm = {
-                // Laufende Partie nicht weiter sichern (Meldung im Dialog)
+                // Laufende Partie nicht weiter sichern (Meldung im Dialog):
+                // Checkpoint sofort verwerfen, damit die beendete Partie bei
+                // einem App-Neustart nicht wiederhergestellt wird
                 gameStarted = false
+                persistence.clearSavedGame()
                 showStartMenu()
             }
         )

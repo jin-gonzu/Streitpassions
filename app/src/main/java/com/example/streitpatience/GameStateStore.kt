@@ -131,7 +131,9 @@ class GameStateStore internal constructor(
 
     /**
      * Speichert den laufenden Spielstand; beendete Partien werden gelöscht.
-     * Ohne begonnene Partie ([gameStarted] false) passiert nichts.
+     * Ohne laufende Partie ([gameStarted] false) wird ein vorhandener
+     * Checkpoint verworfen – ein explizit beendetes Spiel darf bei einem
+     * App-Neustart nicht wieder auftauchen.
      */
     fun saveGameState(game: Game, gameStarted: Boolean) {
         val editor = prefs.edit()
@@ -142,7 +144,10 @@ class GameStateStore internal constructor(
             gameStarted ->
                 // Partie läuft (auch wenn sie nur ins Menü zurückgelegt wurde): Stand sichern
                 editor.putString(KEY_SAVED_GAME, game.serialize())
-            else -> return // frisches Startmenü, noch keine Partie begonnen
+            else ->
+                // Keine laufende Partie (frisches Startmenü oder explizit
+                // beendet): alten Checkpoint entfernen statt liegen lassen
+                editor.remove(KEY_SAVED_GAME)
         }
         editor.apply()
     }
