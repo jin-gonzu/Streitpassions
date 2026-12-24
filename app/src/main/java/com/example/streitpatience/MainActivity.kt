@@ -729,8 +729,11 @@ class MainActivity : Activity() {
         // Aktuellen Update-Dialog und vorherigen Stopp-Dialog schließen (wie bisher currentDialog)
         updateDialogs.dismissCurrent()
         stoppDialog?.dismiss()
-        val offenderName = if (info.offender == 0) playerRed else playerBlack
-        val callerName = if (info.caller == 0) playerRed else playerBlack
+        // Namen aus den Views (dort stehen im Online-Modus die Namen aus dem
+        // hello-Handshake) – nicht aus den Aktivitäts-Feldern, die im Online-Modus
+        // veraltete lokale Namen tragen können.
+        val offenderName = gameView.name(info.offender)
+        val callerName = gameView.name(info.caller)
         fun cardText(c: Card?) = c?.let { "${it.suit.symbol}${it.rankText}" } ?: "?"
         val message = buildString {
             append("$callerName ruft „Stopp!“ gegen $offenderName.\n\n")
