@@ -296,7 +296,10 @@ class AiPlayer(
     private fun mandatoryFoundationMove(game: Game): AiAction.Play? {
         if (!game.rules.stoppRuleEnabled || !game.hasFoundationMove(player)) return null
         val foundationMoves = game.prioritizedMoves()
-            .filter { it.second.type == PileType.FOUNDATION }
+            .filter {
+                it.second.type == PileType.FOUNDATION &&
+                    foundationSlotOk(game, it.first.top, it.second)
+            }
         val move = if (game.hasFoundationMoveFrom(player, PileType.TABLEAU)) {
             foundationMoves.firstOrNull { it.first.type == PileType.TABLEAU }
         } else {

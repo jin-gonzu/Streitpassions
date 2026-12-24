@@ -165,6 +165,27 @@ class AiCoreStructureTest {
     }
 
     @Test
+    fun legalGeneratorUsesFixedFoundationSuitOrder() {
+        val expected = mapOf(
+            Suit.HERZ to listOf(0, 4),
+            Suit.KARO to listOf(1, 5),
+            Suit.KREUZ to listOf(2, 6),
+            Suit.PIK to listOf(3, 7)
+        )
+        for ((suit, slots) in expected) {
+            val game = emptyGame()
+            game.hands[1].cards.add(Card(suit, 1, 1, true))
+
+            val targets = GameLegalMoveGenerator().cardMoves(game)
+                .filterIsInstance<AiAction.Play>()
+                .filter { it.to.type == PileType.FOUNDATION }
+                .map { it.to }
+
+            assertEquals("Ass-Stapel für $suit", slots.map { game.foundations[it] }, targets)
+        }
+    }
+
+    @Test
     fun positionHistoryRecordsAndClearsTurnStates() {
         val game = emptyGame()
         val history = PositionHistory()

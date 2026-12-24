@@ -2,6 +2,7 @@ package com.example.streitpatience.ai.core
 
 import com.example.streitpatience.AiAction
 import com.example.streitpatience.Game
+import com.example.streitpatience.foundationSlotOk
 import com.example.streitpatience.isSource
 
 /** Zentrale, reihenfolgetreue Generierung legaler Karten-Züge. */
@@ -15,7 +16,9 @@ internal class GameLegalMoveGenerator : LegalMoveGenerator {
             if (!game.isSource(from)) continue
             for (to in game.allPiles) {
                 if (from === to) continue
-                if (game.canMove(from, to)) add(AiAction.Play(from, to))
+                if (game.canMove(from, to) && foundationSlotOk(game, from.top, to)) {
+                    add(AiAction.Play(from, to))
+                }
             }
         }
         if (game.rules.sequenceMovesEnabled) {

@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.AiConfig
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +49,16 @@ class AiPlayerTest {
      */
     private fun keepAlive() {
         game.hands[0].cards.add(card(Suit.HERZ, 1, 0))
+    }
+
+    private fun resetFoundationScenario(stoppRuleEnabled: Boolean) {
+        game.rules = game.rules.copy(stoppRuleEnabled = stoppRuleEnabled)
+        game.allPiles.forEach { it.cards.clear() }
+        game.clearMoveHistory()
+        game.resetGameState()
+        game.currentPlayer = 1
+        blockTableau()
+        keepAlive()
     }
 
     @Test
@@ -1284,6 +1295,58 @@ class AiPlayerTest {
     }
 
     // ========== Feste Ass-Stapel-Reihenfolge: von oben Herz, Karo, Kreuz, Pik ==========
+
+    @Test
+    fun testChooseAction_AllDifficultiesFillFoundationsInFixedSuitOrder() {
+        val expected = listOf(
+            Suit.HERZ to 0, Suit.KARO to 1, Suit.KREUZ to 2, Suit.PIK to 3
+        )
+        for (difficulty in listOf(AiDifficulty.EASY, AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
+            for ((suit, slot) in expected) {
+                resetFoundationScenario(stoppRuleEnabled = false)
+                game.reserves[1].cards.add(card(suit, 1, 1))
+                val player = AiPlayer(
+                    1, difficulty, 1L,
+                    config = AiConfig(easyBestMoveProbability = 1.0)
+                )
+
+                val action = player.chooseAction(game)
+
+                assertTrue("$difficulty/$suit muss einen Ass-Zug wählen, war $action",
+                    action is AiAction.Play)
+                action as AiAction.Play
+                assertSame("$difficulty muss $suit auf Slot $slot legen",
+                    game.foundations[slot], action.to)
+            }
+        }
+    }
+
+    @Test
+    fun testChooseAction_MandatoryFoundationMoveUsesFixedSuitOrderForAllDifficulties() {
+        val expected = listOf(
+            Suit.HERZ to 0, Suit.KARO to 1, Suit.KREUZ to 2, Suit.PIK to 3
+        )
+        for (difficulty in listOf(AiDifficulty.EASY, AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
+            for ((suit, slot) in expected) {
+                resetFoundationScenario(stoppRuleEnabled = true)
+                game.hands[1].cards.add(card(suit, 1, 1))
+                game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+                val player = AiPlayer(1, difficulty, 1L)
+
+                val action = player.chooseAction(game)
+
+                assertTrue("$difficulty/$suit muss den Pflichtzug wählen, war $action",
+                    action is AiAction.Play)
+                action as AiAction.Play
+                assertSame("$difficulty muss den Pflichtzug mit $suit auf Slot $slot legen",
+                    game.foundations[slot], action.to)
+                assertTrue(player.executeNext(game))
+                assertEquals(1, game.foundations[slot].top?.rank)
+                assertFalse("Die Reserve darf vor dem Pflichtzug nicht aufgedeckt werden",
+                    game.reserves[1].top!!.faceUp)
+            }
+        }
+    }
 
     @Test
     fun testChooseAction_HardFillsFoundationsInFixedSuitOrder() {
