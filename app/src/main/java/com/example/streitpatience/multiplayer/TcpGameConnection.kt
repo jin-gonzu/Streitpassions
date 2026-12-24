@@ -23,10 +23,14 @@ import javax.net.ssl.SSLSocketFactory
  *
  * Ablauf: [connect] baut die Verbindung im Hintergrund auf. Als allererste
  * Zeile geht ein Lobby-`join` (Raum + Name) raus. Der Server antwortet
- * `joined` (Rolle host/guest -> [onJoined]) oder `error` (-> [onLobbyError]).
- * Alle weiteren Zeilen – das eigentliche Spiel-Protokoll
- * (hello/new/state/bye) – werden 1:1 an [onMessage] durchgereicht; der
- * Server relayed sie nur an den Gegenpart im selben Raum.
+ * `joined` (Spieler-Slot + Raum-Host-Rolle -> [onJoined]) oder `error`
+ * (-> [onLobbyError]). Meldet der Server den Verlust des Gegenparts
+ * (`peer_left` -> [onPeerLeft]) oder den Beitritt eines Ersatzspielers
+ * (`peer_joined` -> [onPeerJoined]), gehen diese Lobby-Nachrichten an die
+ * eigenen Callbacks – niemals an [onMessage]. Alle weiteren Zeilen – das
+ * eigentliche Spiel-Protokoll (hello/new/state/bye/stopp) – werden 1:1 an
+ * [onMessage] durchgereicht; der Server relayed sie nur an den Gegenpart
+ * im selben Raum.
  *
  * TLS: bei tls=true wird nach dem TCP-Connect die Zertifikatskette gegen die
  * System-CAs geprüft und der Hostname verifiziert (z. B. Let's Encrypt via
@@ -41,8 +45,12 @@ class TcpGameConnection(
     private val room: String,
     private val playerName: String,
     private val tls: Boolean,
-    private val onJoined: (role: Int, peerName: String?) -> Unit,
+    private val onJoined: (slot: Int, peerName: String?, roomHost: Boolean) -> Unit,
     private val onMessage: (MultiplayerProtocol.Message) -> Unit,
+    /** Gegenpart hat den Raum verlassen; roomHost = Empfänger ist (neu) Raum-Host. */
+    private val onPeerLeft: (peerName: String?, roomHost: Boolean) -> Unit,
+    /** Ein (Ersatz-)Spieler hat den freien Platz übernommen. */
+    private val onPeerJoined: (peerName: String?) -> Unit,
     private val onLobbyError: (message: String) -> Unit,
     private val onDisconnected: (String?) -> Unit,
     private val mainPoster: (() -> Unit) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) }
@@ -115,9 +123,10 @@ class TcpGameConnection(
     }
 
     /**
-     * Wertet eine empfangene Zeile aus: Lobby-Antworten (`joined`/`error`)
-     * werden hier behandelt, alles andere ist Spiel-Protokoll und geht an
-     * [onMessage] (der Relay-Server liest es nicht mit).
+     * Wertet eine empfangene Zeile aus: Lobby-Nachrichten (`joined`/`error`/
+     * `peer_left`/`peer_joined`) werden hier behandelt, alles andere ist
+     * Spiel-Protokoll und geht an [onMessage] (der Relay-Server liest es
+     * nicht mit).
      */
     private fun handleLine(line: String) {
         val msg = try {
@@ -128,12 +137,29 @@ class TcpGameConnection(
         }
         when (msg.type) {
             MultiplayerProtocol.TYPE_JOINED -> {
-                val role = MultiplayerProtocol.roleToPlayer(msg.payload.optString("role"))
-                if (role == null) {
+                val slot = MultiplayerProtocol.slotOf(msg)
+                if (slot == null) {
                     mainPoster { onLobbyError("Ungültige joined-Antwort vom Server") }
                 } else {
-                    mainPoster { onJoined(role, MultiplayerProtocol.peerNameOf(msg)) }
+                    mainPoster {
+                        onJoined(
+                            slot,
+                            MultiplayerProtocol.peerNameOf(msg),
+                            MultiplayerProtocol.isRoomHostRole(msg)
+                        )
+                    }
                 }
+            }
+            MultiplayerProtocol.TYPE_PEER_LEFT -> {
+                mainPoster {
+                    onPeerLeft(
+                        MultiplayerProtocol.peerNameOf(msg),
+                        MultiplayerProtocol.peerLeftHostOf(msg)
+                    )
+                }
+            }
+            MultiplayerProtocol.TYPE_PEER_JOINED -> {
+                mainPoster { onPeerJoined(MultiplayerProtocol.peerNameOf(msg)) }
             }
             MultiplayerProtocol.TYPE_ERROR -> {
                 mainPoster {

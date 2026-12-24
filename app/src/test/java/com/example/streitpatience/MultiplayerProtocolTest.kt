@@ -256,9 +256,10 @@ class MultiplayerProtocolTest {
 
     @Test
     fun `Protokoll-Version deckt den aktuellen synchronisierten Spielzustand ab`() {
-        // Version 6 enthält den Online-Stopp-Flow (stopp-Nachricht + lastStopp
-        // im Spielzustand); das Regel-Format bleibt davon unabhängig bei Version 4.
-        assertEquals(6, MultiplayerProtocol.VERSION)
+        // Version 7 enthält den offenen Raum mit Rejoin (peer_left/peer_joined,
+        // Slot-Vergabe in joined, Raum-Host-Rolle entkoppelt vom Spieler-Index);
+        // das Regel-Format bleibt davon unabhängig bei Version 4.
+        assertEquals(7, MultiplayerProtocol.VERSION)
         assertEquals(4, GameRules.RULES_JSON_VERSION)
     }
 

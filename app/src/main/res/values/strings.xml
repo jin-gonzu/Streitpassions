@@ -75,6 +75,9 @@
     <string name="mp_online_waiting">Warte auf Mitspieler…\n\nRaumcode: %1$s\nDen Code dem Mitspieler geben – der trägt ihn bei „Online beitreten“ ein.</string>
     <string name="mp_online_room_invalid">Raumcode: genau 4 Zeichen (A–Z ohne O/I, 2–9)</string>
     <string name="mp_online_server_invalid">Server-Adresse ungültig (host oder host:port)</string>
+    <string name="mp_reconnect_waiting">Verbindung zum Gegner verloren – der Raum bleibt offen.\n\nRaumcode: %1$s\nDu oder ein Ersatzspieler kann mit diesem Code wieder beitreten. Die Partie wird an der aktuellen Stellung fortgesetzt.</string>
+    <string name="mp_reconnect_continue">Warten</string>
+    <string name="mp_reconnect_quit">Spiel verlassen</string>
 
     <!-- Errors -->
     <string name="update_error_host">Server nicht erreichbar</string>

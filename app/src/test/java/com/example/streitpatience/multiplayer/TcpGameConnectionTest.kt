@@ -16,8 +16,9 @@ import kotlin.concurrent.thread
 
 /**
  * Loopback-Tests für [TcpGameConnection] gegen einen Fake-Relay-Server auf
- * 127.0.0.1: join-Handshake, joined/error-Auswertung, Relay von
- * Spiel-Nachrichten, close. mainPoster läuft direkt (kein Android-Looper nötig).
+ * 127.0.0.1: join-Handshake, joined/error-Auswertung, Lobby-Meldungen
+ * (peer_left/peer_joined), Relay von Spiel-Nachrichten, close.
+ * mainPoster läuft direkt (kein Android-Looper nötig).
  */
 class TcpGameConnectionTest {
 
@@ -66,8 +67,10 @@ class TcpGameConnectionTest {
             room = "ABCD",
             playerName = "Max",
             tls = false,
-            onJoined = { role, peer -> events.add("joined:$role:$peer") },
+            onJoined = { slot, peer, roomHost -> events.add("joined:$slot:$peer:$roomHost") },
             onMessage = { events.add("msg:${it.type}") },
+            onPeerLeft = { peer, roomHost -> events.add("peerLeft:$peer:$roomHost") },
+            onPeerJoined = { peer -> events.add("peerJoined:$peer") },
             onLobbyError = { events.add("lobbyError:$it") },
             onDisconnected = { events.add("disc:$it") },
             mainPoster = { it() }
@@ -77,10 +80,10 @@ class TcpGameConnectionTest {
         events.poll(5, TimeUnit.SECONDS) ?: throw AssertionError("Timeout: kein Event")
 
     @Test
-    fun `join wird als erste Zeile gesendet und joined löst onJoined mit Rolle aus`() {
+    fun `join wird als erste Zeile gesendet und joined löst onJoined mit Slot aus`() {
         startServer { reader, writer ->
             serverLines.add(reader.readLine()) // join
-            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, "Host").encode() + "\n")
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "Host").encode() + "\n")
             writer.flush()
             serverLines.add(reader.readLine()) // hello des Clients
             // Verbindung offen halten bis Client schließt
@@ -97,8 +100,8 @@ class TcpGameConnectionTest {
         assertEquals("ABCD", joinMsg.payload.getString("room"))
         assertEquals("Max", joinMsg.payload.getString("name"))
 
-        // Client wertet joined aus
-        assertEquals("joined:1:Host", poll(events))
+        // Client wertet joined aus (Slot 1, nicht Raum-Host)
+        assertEquals("joined:1:Host:false", poll(events))
 
         // Client-send landet beim Server (FIFO nach dem join)
         conn.send(MultiplayerProtocol.hello("Max"))
@@ -112,7 +115,7 @@ class TcpGameConnectionTest {
     fun `relayed Spiel-Nachrichten gehen an onMessage, Lobby-Zeilen nicht`() {
         startServer { reader, writer ->
             serverLines.add(reader.readLine()) // join
-            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, null).encode() + "\n")
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
             writer.flush()
             // ab jetzt relayed der Server nur noch weiter
             writer.write(MultiplayerProtocol.hello("Peer").encode() + "\n")
@@ -125,10 +128,35 @@ class TcpGameConnectionTest {
         val conn = newClient(events)
         conn.connect()
 
-        assertEquals("joined:0:null", poll(events))
+        assertEquals("joined:0:null:true", poll(events))
         assertEquals("msg:hello", poll(events))
         assertEquals("msg:state", poll(events))
         // keine Lobby-Typen bei onMessage
+        assertTrue(events.isEmpty())
+
+        conn.close()
+    }
+
+    @Test
+    fun `peer_left und peer_joined gehen an eigene Callbacks, nicht an onMessage`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            // Gegner verloren, Raum bleibt offen; danach Ersatzspieler da
+            writer.write(MultiplayerProtocol.peerLeft("ABCD", "Gast", true).encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.peerJoined("ABCD", "Ersatz").encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:0:null:true", poll(events))
+        assertEquals("peerLeft:Gast:true", poll(events))
+        assertEquals("peerJoined:Ersatz", poll(events))
         assertTrue(events.isEmpty())
 
         conn.close()
@@ -153,14 +181,14 @@ class TcpGameConnectionTest {
     fun `verbindungsabbruch durch Server landet in onDisconnected`() {
         startServer { reader, writer ->
             serverLines.add(reader.readLine()) // join
-            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, null).encode() + "\n")
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
             writer.flush()
             // Server macht sofort zu -> Client sieht EOF
         }
         val events = LinkedBlockingQueue<String>()
         val conn = newClient(events)
         conn.connect()
-        assertEquals("joined:0:null", poll(events))
+        assertEquals("joined:0:null:true", poll(events))
         assertEquals("disc:null", poll(events))
         conn.close()
     }

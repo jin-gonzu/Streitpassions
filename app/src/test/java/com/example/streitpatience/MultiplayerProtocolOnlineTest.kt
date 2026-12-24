@@ -9,7 +9,8 @@ import org.junit.Test
 
 /**
  * Tests für die Lobby-Erweiterung des MultiplayerProtocol
- * (join/joined/error, Raumcodes) – Client-Seite des Online-Relay-Servers.
+ * (join/joined/error/peer_left/peer_joined, Raumcodes) – Client-Seite des
+ * Online-Relay-Servers.
  */
 class MultiplayerProtocolOnlineTest {
 
@@ -22,25 +23,73 @@ class MultiplayerProtocolOnlineTest {
     }
 
     @Test
-    fun `roleToPlayer mappt host und guest auf Spielerindizes`() {
-        assertEquals(0, MultiplayerProtocol.roleToPlayer(MultiplayerProtocol.ROLE_HOST))
-        assertEquals(1, MultiplayerProtocol.roleToPlayer(MultiplayerProtocol.ROLE_GUEST))
-        assertNull(MultiplayerProtocol.roleToPlayer("x"))
+    fun `slotOf liest den Spielerindex aus der joined-Antwort`() {
+        val guest = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "Host").encode()
+        )
+        assertEquals(1, MultiplayerProtocol.slotOf(guest))
+        val host = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode()
+        )
+        assertEquals(0, MultiplayerProtocol.slotOf(host))
+        // Ohne slot-Feld (andere Nachrichtentypen) -> null
+        assertNull(MultiplayerProtocol.slotOf(MultiplayerProtocol.decode(MultiplayerProtocol.bye().encode())))
     }
 
     @Test
-    fun `joined roundtrip liefert Rolle und Peer`() {
+    fun `isRoomHostRole erkennt die Raum-Host-Rolle in joined`() {
+        val host = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode()
+        )
+        assertTrue(MultiplayerProtocol.isRoomHostRole(host))
+        val guest = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 0, "Gast").encode()
+        )
+        // Rolle guest, obwohl Slot 0 (Host-Wechsel: Schwarz-Spieler kann
+        // Raum-Host sein und umgekehrt) – Rolle und Slot sind entkoppelt.
+        assertFalse(MultiplayerProtocol.isRoomHostRole(guest))
+        assertEquals(0, MultiplayerProtocol.slotOf(guest))
+    }
+
+    @Test
+    fun `joined roundtrip liefert Rolle, Slot und Peer`() {
         val withPeer = MultiplayerProtocol.decode(
-            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, "Host").encode()
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "Host").encode()
         )
         assertEquals(MultiplayerProtocol.TYPE_JOINED, withPeer.type)
-        assertEquals(1, MultiplayerProtocol.roleToPlayer(withPeer.payload.getString("role")))
+        assertEquals(MultiplayerProtocol.ROLE_GUEST, withPeer.payload.getString("role"))
+        assertEquals(1, MultiplayerProtocol.slotOf(withPeer))
         assertEquals("Host", MultiplayerProtocol.peerNameOf(withPeer))
 
         val withoutPeer = MultiplayerProtocol.decode(
-            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, null).encode()
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode()
         )
         assertNull(MultiplayerProtocol.peerNameOf(withoutPeer))
+    }
+
+    @Test
+    fun `peer_left roundtrip liefert Name und Host-Flag`() {
+        val msg = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerLeft("ABCD", "Gast", true).encode()
+        )
+        assertEquals(MultiplayerProtocol.TYPE_PEER_LEFT, msg.type)
+        assertEquals("Gast", MultiplayerProtocol.peerNameOf(msg))
+        assertTrue(MultiplayerProtocol.peerLeftHostOf(msg))
+
+        val notHost = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerLeft("ABCD", null, false).encode()
+        )
+        assertNull(MultiplayerProtocol.peerNameOf(notHost))
+        assertFalse(MultiplayerProtocol.peerLeftHostOf(notHost))
+    }
+
+    @Test
+    fun `peer_joined roundtrip liefert den Namen des Neuankömmlings`() {
+        val msg = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerJoined("ABCD", "Ersatz").encode()
+        )
+        assertEquals(MultiplayerProtocol.TYPE_PEER_JOINED, msg.type)
+        assertEquals("Ersatz", MultiplayerProtocol.peerNameOf(msg))
     }
 
     @Test
@@ -79,11 +128,14 @@ class MultiplayerProtocolOnlineTest {
             MultiplayerProtocol.TYPE_HELLO,
             MultiplayerProtocol.TYPE_NEW_GAME,
             MultiplayerProtocol.TYPE_STATE,
-            MultiplayerProtocol.TYPE_BYE
+            MultiplayerProtocol.TYPE_BYE,
+            MultiplayerProtocol.TYPE_STOPP
         )
         val lobbyTypes = listOf(
             MultiplayerProtocol.TYPE_JOIN,
             MultiplayerProtocol.TYPE_JOINED,
+            MultiplayerProtocol.TYPE_PEER_LEFT,
+            MultiplayerProtocol.TYPE_PEER_JOINED,
             MultiplayerProtocol.TYPE_ERROR
         )
         assertTrue(gameTypes.intersect(lobbyTypes.toSet()).isEmpty())

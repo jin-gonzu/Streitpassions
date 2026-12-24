@@ -39,8 +39,12 @@ object MultiplayerProtocol {
      * 6: „Stopp!“-Ruf als eigene Protokoll-Nachricht (stopp) und lastStopp
      * im serialisierten Spielzustand – online wird der Ruf auf dem Gerät
      * des Säumigen ausgeführt (dort existiert die Zug-Historie).
+     * 7: Raum bleibt bei Verbindungsverlust offen – Lobby-Nachrichten
+     * peer_left/peer_joined, `joined` mit Spieler-Slot statt Rollen-Mapping
+     * (host/guest ist jetzt die Raum-Host-Rolle, entkoppelt vom
+     * Spieler-Index), Rejoin mit Zustands-Sync durch den Verbleibenden.
      */
-    const val VERSION = 6
+    const val VERSION = 7
 
     const val TYPE_HELLO = "hello"
     const val TYPE_NEW_GAME = "new"
@@ -54,6 +58,8 @@ object MultiplayerProtocol {
     // sie werden nie an den Spiel-Peer gesendet.
     const val TYPE_JOIN = "join"
     const val TYPE_JOINED = "joined"
+    const val TYPE_PEER_LEFT = "peer_left"
+    const val TYPE_PEER_JOINED = "peer_joined"
     const val TYPE_ERROR = "error"
 
     const val ROLE_HOST = "host"
@@ -122,10 +128,28 @@ object MultiplayerProtocol {
         JSONObject().put("room", normalizeRoomCode(room)).put("name", name)
     )
 
-    /** Server-Antwort join (wird serverseitig gebaut; hier nur gelesen). */
-    fun joined(room: String, role: String, peerName: String?): Message = Message(
+    /** Server-Antwort join (wird serverseitig gebaut; hier nur gelesen).
+     *  role = Raum-Host-Rolle (host/guest), slot = Spieler-Index 0/1. */
+    fun joined(room: String, role: String, slot: Int, peerName: String?): Message = Message(
         TYPE_JOINED,
-        JSONObject().put("room", room).put("role", role)
+        JSONObject().put("room", room).put("role", role).put("slot", slot)
+            .apply { if (peerName != null) put("peer", peerName) }
+    )
+
+    /** Server-Meldung peer_left (wird serverseitig gebaut; hier nur gelesen):
+     *  Der Gegenpart hat den Raum verlassen, der Raum bleibt offen.
+     *  host = true, wenn der Empfänger (neu) Raum-Host ist. */
+    fun peerLeft(room: String, peerName: String?, host: Boolean): Message = Message(
+        TYPE_PEER_LEFT,
+        JSONObject().put("room", room).put("host", host)
+            .apply { if (peerName != null) put("peer", peerName) }
+    )
+
+    /** Server-Meldung peer_joined (wird serverseitig gebaut; hier nur gelesen):
+     *  Ein (Ersatz-)Spieler hat den freien Platz übernommen. */
+    fun peerJoined(room: String, peerName: String?): Message = Message(
+        TYPE_PEER_JOINED,
+        JSONObject().put("room", room)
             .apply { if (peerName != null) put("peer", peerName) }
     )
 
@@ -135,12 +159,18 @@ object MultiplayerProtocol {
         JSONObject().put("code", code).put("message", message)
     )
 
-    /** Rolle aus einer `joined`-Nachricht als Spielerindex: host -> 0, guest -> 1. */
-    fun roleToPlayer(role: String): Int? = when (role) {
-        ROLE_HOST -> 0
-        ROLE_GUEST -> 1
-        else -> null
-    }
+    /** Spieler-Index aus einer `joined`-Nachricht (0 = Rot, 1 = Schwarz);
+     *  null bei fehlendem/ungültigem Feld. */
+    fun slotOf(message: Message): Int? =
+        message.payload.optInt("slot", -1).takeIf { it in 0..1 }
+
+    /** True, wenn eine `joined`-Nachricht die Raum-Host-Rolle vergibt. */
+    fun isRoomHostRole(message: Message): Boolean =
+        message.payload.optString("role") == ROLE_HOST
+
+    /** Host-Flag aus einer `peer_left`-Nachricht (Empfänger ist Raum-Host). */
+    fun peerLeftHostOf(message: Message): Boolean =
+        message.payload.optBoolean("host", false)
 
     /** Anzeigename des Gegenparts aus einer `joined`-Nachricht (falls vorhanden). */
     fun peerNameOf(message: Message): String? =

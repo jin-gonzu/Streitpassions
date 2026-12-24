@@ -137,6 +137,28 @@ internal class MultiplayerController(
                     Toast.LENGTH_SHORT
                 ).show()
             }
+            is MultiplayerManager.UiState.ReconnectWaiting -> {
+                // Gegenpart ist gegangen, der Raum bleibt offen: Hinweis mit
+                // Raumcode (der Verbleibende ist ggf. neuer Raum-Host) und
+                // Warten auf einen Ersatzspieler. "Warten" schließt nur den
+                // Dialog (Sitzung läuft im Hintergrund weiter), "Spiel
+                // verlassen" beendet die Sitzung und kehrt in den lokalen
+                // Modus zurück.
+                mpDialog = AlertDialog.Builder(activity)
+                    .setTitle(R.string.mp_title)
+                    .setMessage(activity.getString(R.string.mp_reconnect_waiting, state.room))
+                    .setPositiveButton(R.string.mp_reconnect_continue) { dialog, _ ->
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton(R.string.mp_reconnect_quit) { dialog, _ ->
+                        manager.stop()
+                        onSessionEnd()
+                        dialog.dismiss()
+                    }
+                    .setCancelable(false)
+                    .create()
+                mpDialog?.show()
+            }
             is MultiplayerManager.UiState.Error -> {
                 onError()
                 mpDialog = AlertDialog.Builder(activity)

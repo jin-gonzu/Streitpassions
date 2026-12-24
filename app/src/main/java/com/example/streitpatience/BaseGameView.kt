@@ -693,8 +693,10 @@ abstract class BaseGameView(context: Context) : View(context) {
 
     /**
      * Tap im End-Screen (Issue #4): "Neues Spiel" meldet das Ergebnis und startet
-     * die nächste Partie (Multiplayer: Der Host startet neu und sendet den Zustand,
-     * der Gast fordert den Neustart beim Host an). "Zum Menü" meldet das Ergebnis
+     * die nächste Partie (Multiplayer: Der Raum-Host startet neu und sendet den
+     * Zustand, alle anderen fordern den Neustart beim Host an – die
+     * MainActivity entscheidet über onRestartRequest anhand der Host-Rolle,
+     * nicht anhand des Spieler-Index). "Zum Menü" meldet das Ergebnis
      * ebenfalls und öffnet das Startmenü.
      */
     protected fun handleEndScreenTap(x: Float, y: Float) {
@@ -705,13 +707,12 @@ abstract class BaseGameView(context: Context) : View(context) {
         when {
             inside(endScreen.newGameRect) -> {
                 onGameEnd?.invoke(g.winner)
-                when (localPlayer) {
-                    null -> g.newGame()
-                    0 -> {
-                        g.newGame()
-                        onLocalAction?.invoke()
-                    }
-                    else -> onRestartRequest?.invoke()
+                if (localPlayer == null) {
+                    g.newGame()
+                } else {
+                    // Online: Neustart über die MainActivity (Host-Rolle
+                    // entscheidet, nicht der Spieler-Index).
+                    onRestartRequest?.invoke()
                 }
                 onAfterAction?.invoke()
             }

@@ -596,8 +596,13 @@ class MainActivity : Activity() {
             settings.save(rules)
             // Laufendes Spiel sofort auf die neuen Regeln umstellen (wie
             // onResume nach Rückkehr aus den Einstellungen) – außer im
-            // Multiplayer (Desync-Schutz, siehe onResume).
-            if (multiplayerManager.state.value !is MultiplayerManager.UiState.Playing) {
+            // Multiplayer (Desync-Schutz, siehe onResume). Das gilt auch
+            // während des Wartens auf einen Ersatzspieler (ReconnectWaiting):
+            // Dort ist das Regelwerk Teil des synchronisierten Spielzustands.
+            val mpState = multiplayerManager.state.value
+            if (mpState !is MultiplayerManager.UiState.Playing &&
+                mpState !is MultiplayerManager.UiState.ReconnectWaiting
+            ) {
                 gameView.game.rules = rules
                 gameView.invalidate()
                 zonesGameView.invalidate()
@@ -616,13 +621,16 @@ class MainActivity : Activity() {
 
     /**
      * „Neues Spiel“ aus dem Überlauf-Menü: aktuelle Partie neu starten
-     * (gleiche Namen/Regeln). Im Multiplayer startet der Host neu
-     * und sendet den Zustand, der Gast bittet den Host um den Neustart
-     * (bestehender Pfad, multiplayerManager.requestNewGame).
+     * (gleiche Namen/Regeln). Im Multiplayer startet der Raum-Host neu
+     * und sendet den Zustand, alle anderen bitten den Raum-Host um den
+     * Neustart (multiplayerManager.requestNewGame). Das gilt auch während
+     * des Wartens auf einen Ersatzspieler (ReconnectWaiting).
      */
     private fun startNewGameFromMenu() {
-        val playing = multiplayerManager.state.value as? MultiplayerManager.UiState.Playing
-        if (playing != null && playing.localPlayer == 1) {
+        val mpState = multiplayerManager.state.value
+        val onlineSession = mpState is MultiplayerManager.UiState.Playing ||
+            mpState is MultiplayerManager.UiState.ReconnectWaiting
+        if (onlineSession && !multiplayerManager.isRoomHost) {
             multiplayerManager.requestNewGame()
             return
         }
@@ -633,7 +641,7 @@ class MainActivity : Activity() {
         zonesGameView.invalidate()
         extraGameView.invalidate()
         extraVerticalGameView.invalidate()
-        if (playing != null) multiplayerManager.sendNewGame(g.serialize())
+        if (onlineSession) multiplayerManager.sendNewGame(g.serialize())
         gameView.kickAi()
     }
 
@@ -856,7 +864,7 @@ class MainActivity : Activity() {
 
     /** Verbindet Manager- und GameView-Callbacks. */
     private fun wireMultiplayerCallbacks() {
-        multiplayerManager.onSessionStarted = { localPlayer ->
+        multiplayerManager.onSessionStarted = { localPlayer, resume ->
             gameView.localPlayer = localPlayer
             zonesGameView.localPlayer = localPlayer
             extraGameView.localPlayer = localPlayer
@@ -875,8 +883,18 @@ class MainActivity : Activity() {
             }
             startMenuController.startMenu.visibility = View.GONE
             gameStarted = true
-            if (localPlayer == 0) {
-                // Host erzeugt das Spiel und sendet es an den Gast
+            if (resume) {
+                // Rejoin nach Verbindungsverlust: Der Verbleibende (Raum-Host)
+                // sendet seinen AKTUELLEN Stand an den Neuankömmling – die
+                // Partie wird an der aktuellen Stellung fortgesetzt. Der
+                // Beitretende wartet auf den Zustand (onRemoteState).
+                if (multiplayerManager.isRoomHost) {
+                    multiplayerManager.sendState(gameView.game.serialize())
+                }
+            } else if (multiplayerManager.isRoomHost) {
+                // Frische Partie: Der Raum-Host erzeugt das Spiel und sendet
+                // es an den Gegner (Neustart-Recht hängt an der Host-Rolle,
+                // nicht am Spieler-Index).
                 gameView.game.newGame()
                 gameView.invalidate()
                 zonesGameView.invalidate()
@@ -932,7 +950,11 @@ class MainActivity : Activity() {
         }
         gameView.onStoppClaimed = { showStoppDialogIfNew(it) }
         gameView.onRestartRequest = {
-            multiplayerManager.requestNewGame()
+            // Neustart-Recht hängt an der Raum-Host-Rolle, nicht am
+            // Spieler-Index: Der Raum-Host startet lokal und sendet den
+            // Zustand, alle anderen fordern den Neustart beim Host an.
+            if (multiplayerManager.isRoomHost) startNewGameFromMenu()
+            else multiplayerManager.requestNewGame()
         }
     }
 
@@ -985,8 +1007,12 @@ class MainActivity : Activity() {
         // laufenden Multiplayer-Partie: Dort ist das Regelwerk des Hosts Teil des
         // synchronisierten Spielzustands (Game.serialize, Issue #24). Lokales
         // Überschreiben ließe beide Geräte nach abweichenden Regeln
-        // validieren -> Desync.
-        if (multiplayerManager.state.value !is MultiplayerManager.UiState.Playing) {
+        // validieren -> Desync. Gleiches gilt während des Wartens auf einen
+        // Ersatzspieler (ReconnectWaiting) – die Partie ist dann noch aktiv.
+        val mpState = multiplayerManager.state.value
+        if (mpState !is MultiplayerManager.UiState.Playing &&
+            mpState !is MultiplayerManager.UiState.ReconnectWaiting
+        ) {
             gameView.game.rules = GameSettings(this).load()
         }
         // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch, Zonen und Extra)

@@ -10,14 +10,23 @@ import kotlinx.coroutines.flow.StateFlow
  * Orchestriert ein Online-Spiel zwischen zwei Geräten über den Relay-Server
  * (server/-Modul):
  *
- * - Host (Spieler 0 / Rot) erstellt einen Raum, erzeugt das Spiel
- *   und sendet nach jedem eigenen Zug den vollständigen Zustand.
- * - Gast (Spieler 1 / Schwarz) tritt dem Raum mit dem Raumcode bei
- *   und empfängt den Zustand des Hosts; eigene Züge werden genauso gesendet.
+ * - Der Raum-Host erstellt einen Raum, erzeugt das Spiel und sendet nach
+ *   jeder eigenen Aktion den vollständigen Zustand.
+ * - Der zweite Spieler tritt dem Raum mit dem Raumcode bei und übernimmt
+ *   den freien Spieler-Slot (0 = Rot, 1 = Schwarz); eigene Züge werden
+ *   genauso gesendet.
  *
  * Der Spielzustand wird nach jeder Aktion vollständig synchronisiert
  * (`Game.serialize()` / `Game.deserialize()`); der Zugwechsel steckt als
  * `currentPlayer` im Zustand.
+ *
+ * Raum-Host-Rolle und Spieler-Index sind entkoppelt: Verliert ein Spieler
+ * die Verbindung, bleibt der Raum mit dem Verbleibenden offen
+ * ([UiState.ReconnectWaiting]) – dieser wird ggf. neuer Raum-Host (Code
+ * sehen, Neustart-Recht), behält aber seinen Spieler-Index. Ein neuer
+ * Beitritt mit demselben Code übernimmt den freien Slot; nach dem
+ * hello-Handshake sendet der Verbleibende seinen aktuellen Spielstand an
+ * den Neuankömmling, die Partie wird an der aktuellen Stellung fortgesetzt.
  *
  * Transport: TCP zum Online-Relay-Server ([TcpGameConnection],
  * [connectOnline] mit Raumcode – LAN und später TLS übers Internet).
@@ -31,31 +40,47 @@ class MultiplayerManager(
         data class OnlineWaiting(val room: String) : UiState
         /** Gast baut die Verbindung auf. */
         data class Connecting(val deviceName: String) : UiState
-        /** Spiel läuft; localPlayer = 0 (Host/Rot) oder 1 (Gast/Schwarz). */
+        /** Spiel läuft; localPlayer = 0 (Rot) oder 1 (Schwarz). */
         data class Playing(val peerName: String, val localPlayer: Int) : UiState
+        /**
+         * Gegenpart hat den Raum verlassen – der Raum bleibt offen, wir
+         * warten auf einen Ersatzspieler, der mit dem Raumcode beitritt.
+         * Der lokale Spieler behält seinen Index und seinen Spielstand.
+         */
+        data class ReconnectWaiting(val room: String) : UiState
         data class Error(val message: String) : UiState
     }
 
     private val _state = MutableStateFlow<UiState>(UiState.Idle)
     val state: StateFlow<UiState> = _state
 
-    /** Null = lokaler 2-Spieler-Modus; sonst 0 (Host) oder 1 (Gast). */
+    /** Null = lokaler 2-Spieler-Modus; sonst 0 (Rot) oder 1 (Schwarz). */
     var localPlayer: Int? = null
         private set
 
-    /** Feuert einmal pro Sitzung, sobald der Handshake abgeschlossen ist. */
-    var onSessionStarted: ((localPlayer: Int) -> Unit)? = null
+    /**
+     * Raum-Host-Rolle (Raumcode sehen, Neustart-Recht) – bewusst entkoppelt
+     * vom Spieler-Index [localPlayer]: Nach einem Host-Wechsel kann der
+     * Schwarz-Spieler Raum-Host sein.
+     */
+    var isRoomHost: Boolean = false
+        private set
+
+    /** Feuert einmal pro Sitzung, sobald der Handshake abgeschlossen ist.
+     *  [resume] = true bei einem Rejoin: Dann sendet der Verbleibende
+     *  (Raum-Host) seinen aktuellen Stand, statt ein neues Spiel zu erzeugen. */
+    var onSessionStarted: ((localPlayer: Int, resume: Boolean) -> Unit)? = null
 
     /** Feuert mit dem serialisierten Zustand, wenn der Gegner gespielt hat. */
     var onRemoteState: ((gameJson: String) -> Unit)? = null
 
-    /** Feuert beim Host, wenn der Gast einen Neustart anfordert. */
+    /** Feuert beim Raum-Host, wenn der Gegner einen Neustart anfordert. */
     var onRestartRequested: (() -> Unit)? = null
 
-    /** Feuert bei unerwartetem Verbindungsabbruch. */
+    /** Feuert bei unerwartetem Verbindungsabbruch (TCP zum Server). */
     var onConnectionLost: (() -> Unit)? = null
 
-    /** Feuert, wenn der Gegner „Stopp!“ gerufen hat (caller = Index des Rufenden).
+    /** Feuert, wenn der Gegner „Stopp!" gerufen hat (caller = Index des Rufenden).
      *  Ausführung auf dem Gerät des Säumigen – dort existiert die Zug-Historie. */
     var onStoppReceived: ((caller: Int) -> Unit)? = null
 
@@ -63,6 +88,11 @@ class MultiplayerManager(
     private var peerName: String? = null
     /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
     private var onlineName: String? = null
+    /** Raumcode der laufenden Sitzung (für Reconnect-Warten und Rejoin). */
+    private var roomCode: String? = null
+    /** true, wenn nach einem peer_joined der Handshake als Rejoin gilt
+     *  (Verbleibender sendet danach seinen aktuellen Stand statt neu zu starten). */
+    private var resumeExpected = false
 
     /** Anzeigename des Gegners aus dem hello-Handshake (null vor Sitzungsstart). */
     val peerDisplayName: String? get() = peerName
@@ -74,9 +104,12 @@ class MultiplayerManager(
 
     /**
      * Online-Partie über den Relay-Server (server/-Modul): Raum [room] betreten.
-     * Die Rolle (host=0 / guest=1) teilt der Server in seiner `joined`-Antwort
-     * mit – erst dann steht [localPlayer]. Der Host sieht danach
-     * [UiState.OnlineWaiting] mit dem Raumcode, bis der Gast dazukommt.
+     * Den Spieler-Slot und die Raum-Host-Rolle teilt der Server in seiner
+     * `joined`-Antwort mit – erst dann stehen [localPlayer] und [isRoomHost].
+     * Der Raum-Host sieht danach [UiState.OnlineWaiting] mit dem Raumcode,
+     * bis der zweite Spieler dazukommt. Beitritt zu einem halb offnen Raum
+     * (Rejoin): Der Beitretende übernimmt den freien Slot und wartet in
+     * [UiState.Connecting] auf Handshake + Spielstand des Verbleibenden.
      *
      * @param host Server-Adresse (LAN-IP oder Domain)
      * @param port Server-Port (LAN z. B. 8080, TLS z. B. 8443)
@@ -87,17 +120,20 @@ class MultiplayerManager(
     fun connectOnline(host: String, port: Int, room: String, playerName: String, tls: Boolean) {
         stop(notify = false)
         onlineName = playerName
+        val code = MultiplayerProtocol.normalizeRoomCode(room)
+        roomCode = code
         val conn = TcpGameConnection(
             host = host,
             port = port,
-            room = room,
+            room = code,
             playerName = playerName,
             tls = tls,
-            onJoined = { role, peer ->
-                localPlayer = role
+            onJoined = { slot, peer, roomHost ->
+                localPlayer = slot
+                isRoomHost = roomHost
                 peerName = peer
-                _state.value = if (role == 0) {
-                    UiState.OnlineWaiting(room)
+                _state.value = if (roomHost) {
+                    UiState.OnlineWaiting(code)
                 } else {
                     UiState.Connecting(peer ?: "$host:$port")
                 }
@@ -105,10 +141,14 @@ class MultiplayerManager(
                 connection?.send(MultiplayerProtocol.hello(playerName))
             },
             onMessage = { handleMessage(it) },
+            onPeerLeft = { _, roomHost -> handlePeerGone(roomHost) },
+            onPeerJoined = { handlePeerJoined() },
             onLobbyError = { msg ->
                 Log.w(TAG, "Lobby-Fehler vom Server: $msg")
                 connection = null
                 localPlayer = null
+                isRoomHost = false
+                roomCode = null
                 _state.value = UiState.Error(msg)
             },
             onDisconnected = { handleDisconnected(it) }
@@ -128,15 +168,15 @@ class MultiplayerManager(
         }
     }
 
-    /** Host: sendet ein frisch erzeugtes Spiel. */
+    /** Raum-Host: sendet ein frisch erzeugtes Spiel. */
     fun sendNewGame(gameJson: String) {
         if (!isConnected) return
         connection?.send(MultiplayerProtocol.newGame(gameJson))
     }
 
-    /** Gast: bittet den Host um einen Neustart (Tipp auf dem Spielfeld nach Spielende). */
+    /** Nicht-Host: bittet den Raum-Host um einen Neustart (Tipp auf dem Spielfeld nach Spielende). */
     fun requestNewGame() {
-        if (localPlayer != 1 || !isConnected) return
+        if (isRoomHost || !isConnected || _state.value !is UiState.Playing) return
         connection?.send(MultiplayerProtocol.newGameRequest())
     }
 
@@ -151,13 +191,16 @@ class MultiplayerManager(
     // ========== Empfangene Nachrichten ==========
 
     private fun handleMessage(message: MultiplayerProtocol.Message) {
+        if (connection == null) return // Sitzung bereits beendet – verspätete Zeilen ignorieren
         when (message.type) {
             MultiplayerProtocol.TYPE_HELLO -> handleHello(message)
             MultiplayerProtocol.TYPE_STATE,
             MultiplayerProtocol.TYPE_NEW_GAME -> handleStateMessage(message)
             MultiplayerProtocol.TYPE_BYE -> {
-                // Gegner hat sauber beendet: ohne Fehlermeldung in den lokalen Modus wechseln
-                stop(notify = true)
+                // Gegner hat sauber beendet: wie ein Verbindungsverlust
+                // behandeln – der Raum bleibt offen (der Server bestätigt
+                // das Verlassen zusätzlich per peer_left).
+                handlePeerGone(roomHost = true)
             }
             MultiplayerProtocol.TYPE_STOPP -> {
                 val caller = MultiplayerProtocol.stoppCallerOf(message)
@@ -176,17 +219,61 @@ class MultiplayerManager(
         peerName = message.payload.optString("name").ifBlank { "?" }
         val wasPlaying = _state.value is UiState.Playing
         _state.value = UiState.Playing(peerName ?: "?", localPlayer ?: 0)
-        if (!wasPlaying) onSessionStarted?.invoke(localPlayer ?: 0)
+        if (!wasPlaying) {
+            val resume = resumeExpected
+            resumeExpected = false
+            onSessionStarted?.invoke(localPlayer ?: 0, resume)
+        }
     }
 
     private fun handleStateMessage(message: MultiplayerProtocol.Message) {
         val gameJson = MultiplayerProtocol.gameOf(message)
         if (gameJson == null) {
-            // Neustart-Anfrage vom Gast
-            if (localPlayer == 0) onRestartRequested?.invoke()
+            // Neustart-Anfrage vom Nicht-Host
+            if (isRoomHost) onRestartRequested?.invoke()
             return
         }
         onRemoteState?.invoke(gameJson)
+    }
+
+    // ========== Raum offen / Rejoin ==========
+
+    /**
+     * Gegenpart hat den Raum verlassen (peer_left oder bye): Der Raum bleibt
+     * offen, wir werden (neu) Raum-Host und warten auf einen Ersatzspieler.
+     * Laufende Partie: [UiState.ReconnectWaiting] (Spielstand bleibt).
+     * Noch keine Partie (wartend/verbindend): weiter warten als Raum-Host.
+     */
+    private fun handlePeerGone(roomHost: Boolean) {
+        if (connection == null) return // Sitzung bereits beendet
+        if (roomHost) isRoomHost = true
+        when (_state.value) {
+            is UiState.Playing -> _state.value = UiState.ReconnectWaiting(roomCode ?: "")
+            is UiState.Connecting -> _state.value = UiState.OnlineWaiting(roomCode ?: "")
+            else -> {} // OnlineWaiting: warten bleibt; Idle/Error: ignorieren
+        }
+    }
+
+    /**
+     * Ein (Ersatz-)Spieler hat den freien Platz übernommen (peer_joined):
+     * Handshake neu aufbauen. War eine Partie aktiv (ReconnectWaiting), gilt
+     * der folgende Handshake als Rejoin – nach dem hello des Neuankömmlings
+     * sendet der Verbleibende seinen aktuellen Spielstand (onSessionStarted
+     * mit resume=true). Warteten wir nur (OnlineWaiting), senden wir unser
+     * hello erneut, damit der Neue es empfängt.
+     */
+    private fun handlePeerJoined() {
+        if (connection == null) return // Sitzung bereits beendet
+        when (_state.value) {
+            is UiState.ReconnectWaiting -> {
+                resumeExpected = true
+                connection?.send(MultiplayerProtocol.hello(onlineName ?: "?"))
+            }
+            is UiState.OnlineWaiting -> {
+                connection?.send(MultiplayerProtocol.hello(onlineName ?: "?"))
+            }
+            else -> {}
+        }
     }
 
     // ========== Verbindung abbauen ==========
@@ -198,7 +285,10 @@ class MultiplayerManager(
         }
         connection = null
         localPlayer = null
+        isRoomHost = false
         peerName = null
+        roomCode = null
+        resumeExpected = false
         if (notify) _state.value = UiState.Idle
     }
 
@@ -208,6 +298,9 @@ class MultiplayerManager(
         connection?.close()
         connection = null
         localPlayer = null
+        isRoomHost = false
+        roomCode = null
+        resumeExpected = false
         onConnectionLost?.invoke()
         _state.value = UiState.Error(context.getString(R.string.mp_error_lost))
     }
