@@ -173,7 +173,7 @@ enum class HandCardRuleOption {
  * ist nie eine gültige Zug-Quelle – Blind Draw gibt es nicht.
  */
 fun Game.isSource(pile: Pile): Boolean {
-    if (winner != null) return false
+    if (isGameOver()) return false
     val topFaceUp = pile.top?.faceUp == true
     return when (pile.type) {
         PileType.TABLEAU -> topFaceUp

@@ -1290,7 +1290,7 @@ class GameTest {
         }
         // Verdeckte Reserve-Spitze ist per tapReserve aufdeckbar -> keine Blockade
         assertFalse(game.isBlocked())
-        // checkWinner() darf deshalb kein Unentschieden setzen
+        // Die alte Blockade allein löst kein Remis mehr aus; maßgeblich ist die Dreifachwiederholung.
         game.currentPlayer = 0
         game.checkWinner()
         assertFalse(game.isDraw)

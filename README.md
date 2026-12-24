@@ -157,13 +157,13 @@ Die Stufen unterscheiden sich nur in der **Auswahl** unter den regelkonformen Z�
 
 | Stufe | Zugauswahl |
 |---|---|
-| **Leicht** | wählt gleichverteilt zufällig unter allen bewerteten Zügen – bewusst suboptimal, ideal zum Erlernen des Spiels; ohne Phasen-/Rennbewertung |
-| **Mittel** | wählt zur Hälfte den besten Zug, zur Hälfte einen Zufallszug – die Heuristiken laufen abgeschwächt (#31-light: Gegenzug-Bewertung mit Faktor 0.25 statt 0.5; Phasen-Modi erst ab klarem Vorsprung/Rückstand von 6 Restkarten) |
-| **Schwer** | wählt immer den besten Zug (Score-Heuristik: Ass-Stapel > Streit > Freistelle > Tableau) mit voller Gegenzug-Bewertung (#31) und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35) |
+| **Leicht** | eigene friedfertige Anfänger-KI (`EasyAi`): bewertete eigene Abbau-Züge, keine Streit-Züge gegen den Menschen; nur 25 % wählen direkt den besten Zug, sonst kommt ein zufälliger bewerteter Zug als Fehler. Übersieht Pflichtzüge und ruft nie „Stopp!“ |
+| **Mittel** | wählt deterministisch den besten aktuellen Greedy-Score, ohne Zufallsauswahl, Zug-Simulation oder Wissen über verdeckte Folgekarten. Angriffe werden um 25 % reduziert; Phasen-Modi greifen erst ab 6 Restkarten Unterschied |
+| **Schwer** | unverändert: beste Zugauswahl mit Zugplanung und Simulation, voller Gegenzug-Bewertung (#31), Ausgrab-Ketten und Phasen-/Rennbewertung ab 4 Restkarten Unterschied (#35) |
 
 Bei Score-Gleichstand eigener Ass-Stapel-Züge (99er) geht außerdem die Karte vom Dreizehner (Reserve) vor der Handkarte, wenn sie aufgedeckt und sofort spielbar ist (Issue #36). Schlägt ein KI-Schritt wiederholt fehl, bricht die View den Endlos-Retry nach drei Fehlversuchen ab und gibt den KI-Zug ab (Issue #36).
 
-EASY und MEDIUM ziehen ihre Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – Das Format bleibt für Multiplayer und alte Spielstände unverändert.
+Nur EASY zieht seine Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie ein frisches Seed. MEDIUM und HARD wählen deterministisch. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Multiplayer und alte Spielstände unverändert.
 
 ## Layouts und Aktions-Buttons (Konsistenz, Issue #29)
 

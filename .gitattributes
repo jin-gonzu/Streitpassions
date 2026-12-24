@@ -1,0 +1,2 @@
+/simulate-ai.sh text eol=lf
+/simulations/*.sh text eol=lf

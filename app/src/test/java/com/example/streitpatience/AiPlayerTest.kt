@@ -1,5 +1,6 @@
 package com.example.streitpatience
 
+import com.example.streitpatience.ai.core.AiConfig
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,16 @@ class AiPlayerTest {
         game.hands[0].cards.add(card(Suit.HERZ, 1, 0))
     }
 
+    private fun resetFoundationScenario(stoppRuleEnabled: Boolean) {
+        game.rules = game.rules.copy(stoppRuleEnabled = stoppRuleEnabled)
+        game.allPiles.forEach { it.cards.clear() }
+        game.clearMoveHistory()
+        game.resetGameState()
+        game.currentPlayer = 1
+        blockTableau()
+        keepAlive()
+    }
+
     @Test
     fun testChooseAction_RevealsFaceDownReserveTop() {
         // Eigene 13er-Top-Karte verdeckt: Die KI deckt sie per tapReserve auf
@@ -64,7 +75,9 @@ class AiPlayerTest {
 
     @Test
     fun testChooseAction_StoppActivePlaysFoundationBeforeReserveReveal() {
-        for (difficulty in AiDifficulty.values()) {
+        // MEDIUM und HARD erzwingen den offenen Foundation-Pflichtzug, bevor
+        // die verdeckte Reserve-Top umgedreht wird. EASY siehe Gegentest unten.
+        for (difficulty in listOf(AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
             val game = Game()
             game.rules = GameRules(
                 stoppRuleEnabled = true,
@@ -97,6 +110,39 @@ class AiPlayerTest {
             assertFalse("Der 13er-Stapel darf bei offenem Pflichtzug nicht umgedreht werden",
                 game.reserves[1].top!!.faceUp)
         }
+    }
+
+    @Test
+    fun testChooseAction_StoppActiveEasyPlaysFoundationInsteadOfRevealing() {
+        // EASY bleibt strategisch einfach, übersieht aber keine Pflichtzüge.
+        // Die verdeckte Reserve-Top bleibt deshalb unangetastet und es entsteht
+        // kein Stopp-Anspruch gegen die KI.
+        val game = Game()
+        game.rules = GameRules(
+            stoppRuleEnabled = true,
+            handCardRule = HandCardRuleOption.FREE,
+            sequenceMovesEnabled = true,
+            autoRevealReserveTop = false
+        )
+        game.allPiles.forEach { it.cards.clear() }
+        game.clearMoveHistory()
+        game.resetGameState()
+        game.currentPlayer = 1
+        game.foundations[0].cards.add(card(Suit.PIK, 12, 0))
+        game.hands[1].cards.add(card(Suit.PIK, 13))
+        game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+        assertTrue(game.hasFoundationMove(1))
+
+        val ai = AiPlayer(1, AiDifficulty.EASY)
+        val action = ai.chooseAction(game)
+        assertTrue("EASY spielt den Pflichtzug", action is AiAction.Play)
+        action as AiAction.Play
+        assertSame(game.hands[1], action.from)
+        assertSame(game.foundations[0], action.to)
+        assertTrue(ai.executeNext(game))
+        assertFalse("Die Reserve-Top bleibt verdeckt", game.reserves[1].top!!.faceUp)
+        assertEquals(13, game.foundations[0].top?.rank)
+        assertNull("Pflichtzug erzeugt keinen Stopp-Anspruch", game.stoppClaimableFor)
     }
 
     @Test
@@ -261,6 +307,19 @@ class AiPlayerTest {
     }
 
     @Test
+    fun testMediumDoesNotReadHiddenReservePredecessor() {
+        game.reserves[1].cards.add(card(Suit.PIK, 9, 0, false))
+        game.reserves[1].cards.add(card(Suit.PIK, 10, 0))
+        val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+        val hard = AiScoring(1, AiDifficulty.HARD, 4, 4)
+
+        assertEquals("HARD darf den Vorgänger für seine Planung lesen", 0,
+            hard.scoreMove(game, game.reserves[1], game.tableau[0]))
+        assertEquals("MEDIUM kennt die verdeckte Vorgängerkarte nicht", 69,
+            medium.scoreMove(game, game.reserves[1], game.tableau[0]))
+    }
+
+    @Test
     fun testChooseAction_OpponentCardWithoutFittingPredecessorToEmptyTableau() {
         // Gegenprobe (Folgeschaden-Ausnahme): Die gegnerische 10♠ setzt NICHT
         // direkt auf ihrem Vorgänger auf (direkt darunter liegt ♥3, die 9♠ liegt
@@ -349,13 +408,13 @@ class AiPlayerTest {
         // als besten Zug wählen – seit der Konsolidierungs-Bewertung (75) gewinnt
         // ♠3→♥4 oder Hand→Tableau. HARDs Plan kann den Streit als Teil einer längeren
         // Kette sehen, aber bestMove() allein meidet ihn.
-        val directBest = AiPlayer(1, AiDifficulty.HARD, 123L)
-        // Direkter bestMove-Aufruf ohne Plan: chooseAction mit leerem Plan
-        // nach isNewTurn – hier einfach über MEDIUM verifizieren, das nicht plant.
+        // MEDIUM plant ebenfalls nicht. Sein Greedy-Streitwert ist nach der
+        // Angriffssenkung 67 und liegt unter dem ruhigen Hand-Zug mit 70.
         val mediumAction = AiPlayer(1, AiDifficulty.MEDIUM, 123L).chooseAction(game)
-        assertTrue("MEDIUM darf nicht den geschenkten Streit als Bestzug haben",
-            mediumAction !is AiAction.Play || mediumAction.to !== game.reserves[0] ||
-                mediumAction.from !== game.tableau[0])
+        assertTrue("MEDIUM muss einen Play-Zug wählen", mediumAction is AiAction.Play)
+        mediumAction as AiAction.Play
+        assertSame(game.hands[1], mediumAction.from)
+        assertSame(game.tableau[2], mediumAction.to)
     }
 
     @Test
@@ -404,35 +463,28 @@ class AiPlayerTest {
     }
 
     @Test
-    fun testChooseAction_EasyAndMediumStillConsiderGiftedMove() {
-        // EASY bleibt weiter auf der unveränderten Basis-Bewertung, MEDIUM
-        // bewertet Gegenzüge seit Issue #36 nur abgeschwächt (#31-light):
-        // In beiden Fällen bleibt der "geschenkige" Streit (89) über den
-        // Zufallszweig wählbar, während HARD ihn meidet.
+    fun testChooseAction_EasyNeverPlaysStreitMediumStillCan() {
+        // EASY bleibt friedfertig und wählt nie einen gegnerischen Stapel.
         giftScenario()
         val easyMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game) as AiAction.Play
-        }.toSet()
-        assertEquals(
-            "EASY muss weiterhin beide Kandidaten wählen können (Streit, Hand→Tableau; keine Konsolidierung bei EASY/MEDIUM)",
-            2, easyMoves.size
-        )
-        val mediumMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game) as AiAction.Play
-        }.toSet()
-        // Kandidaten: Streit (89), Hand→Tableau (70). Keine Konsolidierung
-        // bei MEDIUM (nur HARD konsolidiert Tableau→Tableau mit from.size>1).
-        assertEquals(
-            "MEDIUM muss weiterhin beide Kandidaten wählen können",
-            2, mediumMoves.size
-        )
-        // Der geschenkte Streit (Tableau → gegnerischer Dreizehner) muss
-        // dabei tatsächlich vorkommen.
+            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
+        }
+        assertTrue("EASY muss weiterhin Züge wählen", easyMoves.any { it is AiAction.Play })
         assertTrue(
-            "Der Streit-Zug muss für EASY/MEDIUM erreichbar bleiben",
-            easyMoves.any { it.from === game.tableau[0] } &&
-                mediumMoves.any { it.from === game.tableau[0] }
+            "EASY (friedfertig) darf nie auf einen gegnerischen Stapel ziehen",
+            easyMoves.all { action ->
+                action !is AiAction.Play || action.to.owner < 0 || action.to.owner == 1
+            }
         )
+
+        // Ohne den ruhigeren Hand-Zug (70) ist der reduzierte Streit (67)
+        // der beste Greedy-Zug. MEDIUM darf Angriffe also weiterhin spielen.
+        game.hands[1].cards.clear()
+        val mediumAction = AiPlayer(1, AiDifficulty.MEDIUM, 123L).chooseAction(game)
+        assertTrue("MEDIUM muss den Streit als Play-Zug wählen", mediumAction is AiAction.Play)
+        mediumAction as AiAction.Play
+        assertSame(game.tableau[0], mediumAction.from)
+        assertSame(game.reserves[0], mediumAction.to)
     }
 
     // ========== Issue #32: Streit-Zielbewertung (Ablage vs. Dreizehner) ==========
@@ -455,6 +507,23 @@ class AiPlayerTest {
         action as AiAction.Play
         assertSame(game.hands[1], action.from)
         assertSame("Streit-Ziel muss die gegnerische Ablage sein", game.wastes[0], action.to)
+    }
+
+    @Test
+    fun testMediumAttackScoresAreReducedByQuarter() {
+        game.hands[1].cards.add(card(Suit.PIK, 5))
+        game.wastes[0].cards.add(card(Suit.PIK, 6, 0))
+        game.reserves[0].cards.add(card(Suit.PIK, 4, 0))
+        blockTableau()
+        val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+        val hard = AiScoring(1, AiDifficulty.HARD, 4, 4)
+
+        assertEquals(92, hard.scoreMove(game, game.hands[1], game.wastes[0]))
+        assertEquals(90, hard.scoreMove(game, game.hands[1], game.reserves[0]))
+        assertEquals("Ablage-Angriff: 92 * 0.75", 69,
+            medium.scoreMove(game, game.hands[1], game.wastes[0]))
+        assertEquals("Reserve-Angriff: 90 * 0.75", 68,
+            medium.scoreMove(game, game.hands[1], game.reserves[0]))
     }
 
     @Test
@@ -809,7 +878,7 @@ class AiPlayerTest {
         )
     }
 
-    // ========== Issue #36: Schwierigkeitsgrade-Mapping (#31-light, #35-Schwellwerte) ==========
+    // ========== Schwierigkeitsgrade: Greedy-Stufen und Phasen-Schwellwerte ==========
 
     @Test
     fun testDifficultyPhaseDefaults_EasyDisabledMediumWiderHardStandard() {
@@ -840,24 +909,24 @@ class AiPlayerTest {
     }
 
     @Test
-    fun testMediumUsesLightOpponentReply() {
-        // Issue #36 (#31-light): MEDIUM zieht nur ein Viertel des geschenkten
-        // Gegenzugs ab (Faktor 0.25 statt 0.5): Der geschenkige Streit
-        // (89 - 100 * 0.25 = 64) rutscht unter die Konsolidierung (75)
-        // und ist damit für MEDIUM nur noch über den Zufallszweig erreichbar.
-        // MEDIUM muss den besten ruhigen Zug deshalb deutlich häufiger wählen
-        // als EASY, das rein zufällig unter den Kandidaten wählt (~1/3).
+    fun testMediumUsesGreedyScoreWithoutOpponentReply() {
         giftScenario()
-        val mediumMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game)
-        }.toSet()
-        val easyMoves = (0L until 60L).map { seed ->
-            AiPlayer(1, AiDifficulty.EASY, seed).chooseAction(game)
-        }.toSet()
-        assertTrue("MEDIUM muss weiterhin mehrere Kandidaten wählen können (${mediumMoves.size})",
-            mediumMoves.size >= 2)
-        assertTrue("EASY muss weiterhin mehrere Kandidaten wählen können (${easyMoves.size})",
-            easyMoves.size >= 2)
+        val attack = AiAction.Play(game.tableau[0], game.reserves[0])
+        val quiet = AiAction.Play(game.hands[1], game.tableau[2])
+        val mediumScoring = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+        val hardScoring = AiScoring(1, AiDifficulty.HARD, 4, 4)
+
+        assertEquals("HARD behält den vollen Streitwert", 89, hardScoring.candidateScore(game, attack))
+        assertEquals("MEDIUM reduziert den Streit um 25 %", 67, mediumScoring.candidateScore(game, attack))
+        assertEquals(70, mediumScoring.candidateScore(game, quiet))
+
+        for (seed in 0L until 60L) {
+            val action = AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game)
+            assertTrue("MEDIUM muss einen Play-Zug wählen", action is AiAction.Play)
+            action as AiAction.Play
+            assertSame("MEDIUM wählt deterministisch den besten Greedy-Zug", game.hands[1], action.from)
+            assertSame(game.tableau[2], action.to)
+        }
     }
 
     // ========== Issue #36: Fehler-Robustheit (Retry-Abbruch) ==========
@@ -1062,15 +1131,16 @@ class AiPlayerTest {
     }
 
     @Test
-    fun testTakeTurn_MediumDigsOutBuriedFoundationCard() {
-        // MEDIUM ist rein greedy: keine Ausgrab-Kette (digChain nur bei HARD),
-        // keine Tableau-Konsolidierung (from.size>1). Die vergrabene 7♦ bleibt
-        // liegen – nur HARD gräbt sie aus (siehe testTakeTurn_DigsOutBuriedFoundationCard).
+    fun testTakeTurn_MediumDoesNotDigWithoutSimulation() {
+        // MEDIUM bleibt rein greedy: Die ansonsten unbewertete Vorbereitung
+        // 5♥→6♣ bekommt keinen Kettenwert aus einer Zug-Simulation. Die
+        // vergrabene 7♦ bleibt deshalb liegen; nur HARD gräbt sie aus.
         buriedFoundationCardScenario()
         game.reserves[1].cards.add(card(Suit.PIK, 7))
         AiPlayer(1, AiDifficulty.MEDIUM, 123L).takeTurn(game)
-        assertFalse("MEDIUM darf nicht graben (rein greedy, keine Kette)",
+        assertFalse("MEDIUM darf ohne Simulation nicht graben",
             game.foundations.any { it.top?.suit == Suit.KARO && it.top?.rank == 7 })
+        assertEquals("Die Vorbereitung darf nicht gespielt werden", 3, game.tableau[0].cards.size)
     }
 
     @Test
@@ -1225,6 +1295,58 @@ class AiPlayerTest {
     }
 
     // ========== Feste Ass-Stapel-Reihenfolge: von oben Herz, Karo, Kreuz, Pik ==========
+
+    @Test
+    fun testChooseAction_AllDifficultiesFillFoundationsInFixedSuitOrder() {
+        val expected = listOf(
+            Suit.HERZ to 0, Suit.KARO to 1, Suit.KREUZ to 2, Suit.PIK to 3
+        )
+        for (difficulty in listOf(AiDifficulty.EASY, AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
+            for ((suit, slot) in expected) {
+                resetFoundationScenario(stoppRuleEnabled = false)
+                game.reserves[1].cards.add(card(suit, 1, 1))
+                val player = AiPlayer(
+                    1, difficulty, 1L,
+                    config = AiConfig(easyBestMoveProbability = 1.0)
+                )
+
+                val action = player.chooseAction(game)
+
+                assertTrue("$difficulty/$suit muss einen Ass-Zug wählen, war $action",
+                    action is AiAction.Play)
+                action as AiAction.Play
+                assertSame("$difficulty muss $suit auf Slot $slot legen",
+                    game.foundations[slot], action.to)
+            }
+        }
+    }
+
+    @Test
+    fun testChooseAction_MandatoryFoundationMoveUsesFixedSuitOrderForAllDifficulties() {
+        val expected = listOf(
+            Suit.HERZ to 0, Suit.KARO to 1, Suit.KREUZ to 2, Suit.PIK to 3
+        )
+        for (difficulty in listOf(AiDifficulty.EASY, AiDifficulty.MEDIUM, AiDifficulty.HARD)) {
+            for ((suit, slot) in expected) {
+                resetFoundationScenario(stoppRuleEnabled = true)
+                game.hands[1].cards.add(card(suit, 1, 1))
+                game.reserves[1].cards.add(card(Suit.HERZ, 7, 1, false))
+                val player = AiPlayer(1, difficulty, 1L)
+
+                val action = player.chooseAction(game)
+
+                assertTrue("$difficulty/$suit muss den Pflichtzug wählen, war $action",
+                    action is AiAction.Play)
+                action as AiAction.Play
+                assertSame("$difficulty muss den Pflichtzug mit $suit auf Slot $slot legen",
+                    game.foundations[slot], action.to)
+                assertTrue(player.executeNext(game))
+                assertEquals(1, game.foundations[slot].top?.rank)
+                assertFalse("Die Reserve darf vor dem Pflichtzug nicht aufgedeckt werden",
+                    game.reserves[1].top!!.faceUp)
+            }
+        }
+    }
 
     @Test
     fun testChooseAction_HardFillsFoundationsInFixedSuitOrder() {

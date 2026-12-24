@@ -206,28 +206,45 @@ class AiFreistellenTest {
     }
 
     /**
-     * Fix-Richtung des Bug-Reports: Auch eine VERDECKTE Hand-Spitze ist eine
-     * Folgekarte – tapHand() deckt sie im selben Zug kostenlos auf, und das
-     * neu entstandene leere Tableau nimmt jede Karte an. Getestet ohne die
-     * HARD-Simulationsplanung (MEDIUM bewertet rein über scoreMove), damit
-     * die Heuristik selbst geprüft ist und nicht der HARD-Rettungspfad aus
-     * 95fad30 den Zug findet: Vor dem Fix wertete scoreMove den
-     * Freistellen-Zug auf 0 ab (baseCanMove lehnt verdeckte Quellen ab).
+     * Fix-Richtung des Bug-Reports: Auch eine VERDECKTE Hand-Spitze ist für
+     * HARD eine Folgekarte – tapHand() deckt sie im selben Zug kostenlos auf,
+     * und das neu entstandene leere Tableau nimmt jede Karte an. Die direkte
+     * Score-Prüfung testet die Heuristik ohne HARD-Planung. MEDIUM darf diesen
+     * Look-ahead auf verdeckte Karten nicht verwenden.
      */
     @Test
-    fun testVerdeckteHandFolgekarte_GiltOhneHARDPlanung() {
+    fun testVerdeckteHandFolgekarte_NurHardBewertetSie() {
         achtHerzSpalte()
         siebenKreuzAllein()
         restSpaltenBlocken()
         kiHandVerdeckt()
         gegnerAlive()
+        val hard = AiScoring(1, AiDifficulty.HARD, 4, 4)
+        val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+
+        assertEquals("HARD bewertet die verdeckte Folgekarte", 80,
+            hard.scoreMove(game, game.tableau[1], game.tableau[0]))
+        assertEquals("MEDIUM kennt die verdeckte Folgekarte nicht", 0,
+            medium.scoreMove(game, game.tableau[1], game.tableau[0]))
 
         AiPlayer(1, AiDifficulty.MEDIUM, seed = 42).takeTurn(game)
+        assertFalse("MEDIUM darf nicht aufgrund der verdeckten Karte freistellen",
+            siebenAufHerzAcht())
+    }
 
-        assertTrue(
-            "Verdeckte Hand-Top ist eine Folgekarte: MEDIUM muss die Kreuz 7 auf die Herz 8 legen",
-            siebenAufHerzAcht()
-        )
+    @Test
+    fun testOffeneReserveFolgekarte_GiltAuchFuerMedium() {
+        achtHerzSpalte()
+        siebenKreuzAllein()
+        restSpaltenBlocken()
+        // MUST_PLAY sperrt bei einer offenen Handkarte jeden Nicht-Hand-Zug.
+        // Die offene Folgekarte kommt deshalb vom Dreizehner, die Hand bleibt leer.
+        game.reserves[1].cards.add(card(Suit.KARO, 10, 1, true))
+        gegnerAlive()
+        val medium = AiScoring(1, AiDifficulty.MEDIUM, 6, 6)
+
+        assertEquals("MEDIUM darf eine bereits offene Reserve-Folgekarte bewerten", 80,
+            medium.scoreMove(game, game.tableau[1], game.tableau[0]))
     }
 
     /**

@@ -2,7 +2,6 @@ package com.example.streitpatience
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -11,12 +10,11 @@ import org.junit.Test
 /**
  * Unit-Tests für die Schwierigkeitsgrade des Computergegners (Issue #17).
  *
- * EASY und MEDIUM wählen per seeded Random; mit festem Seed sind ihre
- * Züge deterministisch und damit reproduzierbar testbar:
- * - EASY (fester Seed) spielt auf identischen Stellungen dieselbe Zugfolge
- * - HARD behält die bisherige bestMove-Logik (immer der beste Zug)
- * - EASY spielt absichtlich suboptimale Züge, MEDIUM mischt bester Zug
- *   und Zufallszug
+ * EASY wählt per seeded Random und ist damit reproduzierbar testbar.
+ * MEDIUM und HARD wählen deterministisch:
+ * - EASY wählt kontrollierte zufällige, meist suboptimale Züge und bleibt friedfertig.
+ * - MEDIUM nimmt immer den besten aktuellen Greedy-Score ohne Simulation.
+ * - HARD behält die bisherige bestMove-Logik und Planung mit Simulation.
  */
 class AiDifficultyTest {
     private lateinit var game: Game
@@ -40,6 +38,8 @@ class AiDifficultyTest {
      *   auf die leeren Tableau-Felder
      */
     private fun bestMoveAndAlternatives() {
+        // Strategievergleiche ohne die separate Pflichtzug-Erzwingung.
+        game.rules = game.rules.copy(stoppRuleEnabled = false)
         game.foundations[0].cards.add(card(Suit.PIK, 12, 0))  // Dame ♠: König ♠ passt
         game.hands[1].cards.add(card(Suit.PIK, 13, 1))         // bester Zug: Ass-Stapel
         game.reserves[1].cards.add(card(Suit.HERZ, 7, 1))      // nur Tableau-Kandidaten
@@ -125,21 +125,20 @@ class AiDifficultyTest {
         assertTrue("EASY muss mindestens einmal bewusst suboptimal ziehen", suboptimal)
     }
 
-    // ========== MEDIUM: Mischung aus bestem Zug und Zufallszug ==========
+    // ========== MEDIUM: deterministischer Greedy-Zug ==========
 
     @Test
-    fun testMedium_MixesBestAndRandomMoves() {
+    fun testMedium_AlwaysPicksBestGreedyMove() {
         bestMoveAndAlternatives()
-        var bestCount = 0
-        var randomCount = 0
         for (seed in 0L until 100L) {
             val action = AiPlayer(1, AiDifficulty.MEDIUM, seed).chooseAction(game)
             assertTrue("MEDIUM muss einen Zug wählen (seed=$seed)", action is AiAction.Play)
             action as AiAction.Play
-            if (action.to === game.foundations[0]) bestCount++ else randomCount++
+            assertSame("MEDIUM darf nicht zufällig vom besten Zug abweichen (seed=$seed)",
+                game.hands[1], action.from)
+            assertSame("MEDIUM muss den besten Greedy-Zug wählen (seed=$seed)",
+                game.foundations[0], action.to)
         }
-        assertTrue("MEDIUM muss den besten Zug mindestens einmal wählen ($bestCount/100)", bestCount > 0)
-        assertTrue("MEDIUM muss mindestens einen Zufallszug wählen ($randomCount/100)", randomCount > 0)
     }
 
     // ========== Stufen unterscheiden sich ==========
@@ -161,17 +160,22 @@ class AiDifficultyTest {
 
     @Test
     fun testEasyAndMediumProduceDifferentSequences() {
-        bestMoveAndAlternatives()
-        val game1 = game
-        setUp()
-        bestMoveAndAlternatives()
-        // Feste Seeds, unter denen die Zugfolgen nachweislich auseinandergehen
-        AiPlayer(1, AiDifficulty.EASY, 7L).takeTurn(game1)
-        AiPlayer(1, AiDifficulty.MEDIUM, 7L).takeTurn(game)
-        assertNotEquals(
-            "EASY und MEDIUM müssen unterscheidbare Zugfolgen haben",
-            stateSignature(game1), stateSignature(game)
-        )
+        var differs = false
+        for (seed in 0L until 100L) {
+            setUp()
+            bestMoveAndAlternatives()
+            val easyGame = game
+            setUp()
+            bestMoveAndAlternatives()
+            val mediumGame = game
+            AiPlayer(1, AiDifficulty.EASY, seed).takeTurn(easyGame)
+            AiPlayer(1, AiDifficulty.MEDIUM, seed).takeTurn(mediumGame)
+            if (stateSignature(easyGame) != stateSignature(mediumGame)) {
+                differs = true
+                break
+            }
+        }
+        assertTrue("EASY und MEDIUM müssen unterscheidbare Zugfolgen haben", differs)
     }
 
     // ========== AiDifficulty.parse (Persistenz-Helfer) ==========

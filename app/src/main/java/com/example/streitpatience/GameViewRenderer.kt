@@ -283,12 +283,9 @@ internal class GameViewRenderer(private val view: GameView) {
      * Punktestand) und die Buttons "Neues Spiel" / "Zum Menü" über dem Brett.
      */
     fun drawEndScreen(canvas: Canvas) {
-        // Issue #25: isGameOver() (winner != null || isDraw) deckt das Blockade-Ende
-        // ab. Die zusätzliche Live-Prüfung isBlocked() ist redundant und teuer: Eine
-        // Blockade entsteht nur durch Züge selbst, und deren checkWinner() setzt
-        // isDraw – im laufenden Spiel (winner == null && !isDraw) ist isBlocked()
-        // folglich immer falsch.
-        if (!view.game.isGameOver()) return
+        // Nur Sieg oder angenommenes Remis zeigen den End-Screen;
+        // ein offenes Remis-Angebot pausiert die Partie ohne End-Screen.
+        if (!view.game.isGameOver() || view.game.drawOfferPending) return
         // Derselbe End-Screen wie im gemeinsamen End-Screen-Tap der Basis
         // (BaseGameView.handleEndScreenTap) – gezeichnet und getroffen wird
         // dieselbe Instanz.
@@ -503,37 +500,41 @@ internal class GameViewRenderer(private val view: GameView) {
         }
     }
 
-    // ========== Debug-Indikator „Klopfen möglich“ (nur Debug-Builds) ==========
+    // ========== Lernhinweis „Klopfen möglich“ ==========
 
     /** Vorheriger stoppClaimableFor-Wert für die Flanken-Erkennung im GameLog. */
-    private var prevDebugStoppClaimable: Int? = null
+    private var prevStoppClaimable: Int? = null
 
     /**
-     * Nur Debug (Aufruf in GameView.onDraw hinter BuildConfig.DEBUG): Badge,
-     * sobald gegen den menschlichen Spieler („ich“, gegen die KI Spieler 0) ein
-     * offener Stopp-Anspruch besteht – die KI also „Stopp!“ rufen könnte
-     * (game.stoppClaimableFor == 0). Das Badge liegt zentriert direkt über der
-     * unteren Interaktionszeile (mit Klopfen-Pille) und nennt den übersehenen
-     * Pflichtzug (game.stoppClaimableMove). Im Release-Build wird die Funktion
-     * nie aufgerufen.
+     * Lernhinweis in Debug und Release: Badge, sobald gegen den menschlichen
+     * Spieler (Spieler 0) ein offener Stopp-Anspruch besteht – die KI also
+     * „Stopp!“ rufen könnte (game.stoppClaimableFor == 0). Das Badge liegt
+     * zentriert direkt über der unteren Interaktionszeile und nennt den
+     * übersehenen Pflichtzug (game.stoppClaimableMove). Nur die technische
+     * Flanken-Protokollierung bleibt auf Debug-Builds begrenzt.
      */
-    fun drawDebugStoppIndicator(canvas: Canvas) {
+    fun drawStoppIndicator(canvas: Canvas) {
         val g = view.game
         val claimable = g.stoppClaimableFor
-        if (g.vsAi && !g.isGameOver() && claimable == 0 && prevDebugStoppClaimable != 0) {
+        if (BuildConfig.DEBUG && g.vsAi && !g.isGameOver() &&
+            claimable == 0 && prevStoppClaimable != 0
+        ) {
             val m = g.stoppClaimableMove
             GameLog.add(
                 "DEBUG Stopp-Anspruch gegen Spieler 0 (ich) offen – KI könnte klopfen" +
                     (m?.let { " – Pflichtzug: ${GameLog.card(it.second)} ${it.first.type} -> ${it.third.type}" } ?: "")
             )
         }
-        prevDebugStoppClaimable = claimable
+        prevStoppClaimable = claimable
         if (!g.vsAi || g.isGameOver() || claimable != 0) return
 
         val u = (view.width / REF_W).coerceAtLeast(1f)
         val move = g.stoppClaimableMove
         val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
-        val text = "DEBUG: Stopp! möglich – KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+        val lines = listOf(
+            "Stopp! möglich",
+            "KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+        )
 
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
@@ -541,11 +542,12 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.textSize = 11f * u
         val padX = 10f * u
         val padY = 5f * u
-        val tw = paint.measureText(text)
+        val lineHeight = paint.textSize * 1.2f
+        val tw = lines.maxOf { paint.measureText(it) }
         val cx = view.width / 2f
         val bottom = view.actionsRect.top - 6f * u
         val rect = RectF(
-            cx - tw / 2f - padX, bottom - paint.textSize - 2 * padY,
+            cx - tw / 2f - padX, bottom - lineHeight * lines.size - 2 * padY,
             cx + tw / 2f + padX, bottom
         )
         // halbtransparente rote Pille mit weißem Rand
@@ -555,10 +557,17 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.strokeWidth = 1.5f * u
         paint.color = Color.WHITE
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint)
-        // Text mittig in der Pille
+        // Zwei Textzeilen mittig in der Pille
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
-        canvas.drawText(text, cx, rect.centerY() - (paint.ascent() + paint.descent()) / 2f, paint)
+        val firstLineY = rect.centerY() - (lines.size - 1) * lineHeight / 2f
+        lines.forEachIndexed { index, line ->
+            canvas.drawText(
+                line, cx,
+                firstLineY + index * lineHeight - (paint.ascent() + paint.descent()) / 2f,
+                paint
+            )
+        }
         paint.typeface = null
     }
 
