@@ -7,7 +7,7 @@ plugins {
 
 dependencies {
     // org.json fürs Lobby-Protokoll (kommt auf dem Pi mit, kein Android nötig)
-    implementation("org.json:json:20240303")
+    implementation("org.json:json:20261213")
 
     testImplementation("junit:junit:4.13.2")
 }
