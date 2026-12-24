@@ -13,11 +13,15 @@ private const val MAX_AI_SIM_ACTIONS = 150
 
 private fun cappedActionLimit(value: Int): Int = value.coerceAtMost(MAX_AI_SIM_ACTIONS)
 
+private fun actionLimit(value: Int, allowLong: Boolean): Int =
+    if (allowLong) value else cappedActionLimit(value)
+
 /**
  * Headless KI-gegen-KI-Simulation. Start über simulate-ai.sh oder mit
  * AI_SIM_GAMES>0 und --tests "com.example.streitpatience.AiVsAiSimulationTest".
  * Ohne AI_SIM_GAMES wird der konfigurierbare Lauf in der normalen Suite übersprungen.
- * Pro Partie werden höchstens 150 Aktionen betrachtet; LIMIT ist kein Fehler.
+ * Standard sind höchstens 150 Aktionen pro Partie; nur AI_SIM_ALLOW_LONG=true
+ * erlaubt ein größeres Fenster für ausdrückliche Langzeit-Diagnosen. LIMIT ist kein Fehler.
  */
 class AiVsAiSimulationTest {
 
@@ -63,10 +67,12 @@ class AiVsAiSimulationTest {
     }
 
     @Test
-    fun actionWindowNeverExceeds150Actions() {
+    fun actionWindowNeverExceeds150ActionsByDefault() {
         assertEquals(150, cappedActionLimit(20_000))
         assertEquals(150, cappedActionLimit(150))
         assertEquals(75, cappedActionLimit(75))
+        assertEquals(150, actionLimit(20_000, allowLong = false))
+        assertEquals(20_000, actionLimit(20_000, allowLong = true))
     }
 
     @Test
@@ -205,6 +211,8 @@ class AiVsAiSimulationTest {
         val limitReached = finalFailure == null && !game.isGameOver() && steps >= config.maxActions
         if (finalFailure != null) {
             writeFailure(reportDir, seed, config, game, finalFailure, recent)
+        } else if (game.isDraw) {
+            writeDrawReport(reportDir, seed, config, game, recent)
         }
         return GameResult(
             seed = seed,
@@ -245,6 +253,28 @@ class AiVsAiSimulationTest {
             appendLine("zustand=$state")
         }
         File(reportDir, "failure-$seed.txt").writeText(text)
+    }
+
+    private fun writeDrawReport(
+        reportDir: File,
+        seed: Long,
+        config: Config,
+        game: Game,
+        recent: ArrayDeque<String>
+    ) {
+        val state = runCatching { game.serialize() }
+            .getOrElse { "Serialisierung fehlgeschlagen: $it" }
+        val text = buildString {
+            appendLine("seed=$seed")
+            appendLine("matchup=${config.player0} vs ${config.player1}")
+            appendLine("rules=${config.ruleLabel()}")
+            appendLine("ergebnis=REMIS")
+            appendLine("rest=${remainingCards(game, 0)}/${remainingCards(game, 1)}")
+            appendLine("letzte Ereignisse:")
+            recent.forEach(::appendLine)
+            appendLine("zustand=$state")
+        }
+        File(reportDir, "draw-$seed.txt").writeText(text)
     }
 
     private fun summary(results: List<GameResult>, config: Config, reportDir: File): String {
@@ -307,8 +337,14 @@ class AiVsAiSimulationTest {
                 firstSeed = envLong("AI_SIM_SEED", 1L),
                 player0 = envDifficulty("AI_SIM_P0"),
                 player1 = envDifficulty("AI_SIM_P1"),
-                maxActions = cappedActionLimit(envInt("AI_SIM_MAX_ACTIONS", MAX_AI_SIM_ACTIONS)),
-                maxTurnActions = cappedActionLimit(envInt("AI_SIM_MAX_TURN_ACTIONS", MAX_AI_SIM_ACTIONS)),
+                maxActions = actionLimit(
+                    envInt("AI_SIM_MAX_ACTIONS", MAX_AI_SIM_ACTIONS),
+                    envBoolean("AI_SIM_ALLOW_LONG", false)
+                ),
+                maxTurnActions = actionLimit(
+                    envInt("AI_SIM_MAX_TURN_ACTIONS", MAX_AI_SIM_ACTIONS),
+                    envBoolean("AI_SIM_ALLOW_LONG", false)
+                ),
                 reportDir = System.getenv("AI_SIM_REPORT_DIR") ?: "build/reports/ai-vs-ai",
                 rules = GameRules(
                     stoppRuleEnabled = envBoolean("AI_SIM_STOPP", true),
