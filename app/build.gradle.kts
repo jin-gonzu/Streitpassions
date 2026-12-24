@@ -80,7 +80,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
 
     // Coroutines (für UpdateManager)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Lifecycle (optional, für zukünftige ViewModel-Nutzung)
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
