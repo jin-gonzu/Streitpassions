@@ -14,11 +14,11 @@ Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projek
 
 - **Plattform:** Native Android-App, vollständig in Kotlin
 - **Min-SDK:** API 26 (Android 8.0 Oreo)
-- **Target-/Compile-SDK:** API 35 (Android 15)
+- **Compile-SDK:** API 37 – **Target-SDK:** API 35 (Android 15)
 - **Java:** 17
-- **Gradle Wrapper:** 8.7
-- **Android Gradle Plugin:** 8.5.0
-- **Kotlin:** 1.9.22
+- **Gradle Wrapper:** 9.9.4
+- **Android Gradle Plugin:** 9.5.3 (Built-in Kotlin, siehe Build-Hinweise unten)
+- **Kotlin:** 2.5.0
 - **Paket:** `com.example.streitpatience`
 - **Ausrichtung:** Hochformat
 
@@ -44,7 +44,7 @@ Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projek
 - `update/`: `ReleaseInfo.kt` und `UpdateManager.kt` für GitHub-Releases.
 - `app/src/test/`: JUnit-Tests einschließlich Headless-KI-Simulation.
 - `simulate-ai.sh`, `simulations/`: reproduzierbare KI-Simulationen und Presets.
-- `.github/workflows/`: `unit-tests.yml`, `branch-apk.yml`, `release.yml`.
+- `.github/workflows/`: `unit-tests.yml`, `branch-apk.yml`, `release.yml`; dazu `.github/dependabot.yml` (wöchentliche Updates, Actions auf Commit-SHAs gepinnt).
 
 Die weiterführenden Stände auf `expert-ki` und `feature/online-multiplayer` sind nicht im aktuellen `master` enthalten. Dokumentation immer gegen den tatsächlich ausgecheckten Branch prüfen.
 
@@ -93,6 +93,9 @@ Wichtige aktuelle Einstellungen:
 - Versionsproperties heißen **`VERSION_CODE` und `VERSION_NAME`** (Großschreibung).
 - `SplashActivity` ist Launcher; `MainActivity` ist nicht exportiert. Beide erzwingen Hochformat und behandeln `orientation|screenSize|keyboardHidden`.
 - `FileProvider` verwendet `${applicationId}.fileprovider` und `res/xml/file_paths.xml`.
+- AGP 9 nutzt **Built-in Kotlin**: Das Plugin `org.jetbrains.kotlin.android` wird nicht angewendet; die KGP-Version (2.5.0) ist im Root-`build.gradle.kts` per `apply false` deklariert gepinnt. `kotlin { compilerOptions { ... } }` steht im `android`-Block der App.
+- Das Manifest enthält **kein `<uses-sdk>`** mehr (AGP 9 verbietet SDK-Angaben dort); `minSdk`/`targetSdk`/`compileSdk` stehen ausschließlich in `app/build.gradle.kts`.
+- CI-Actions sind auf Commit-SHAs gepinnt (Dependabot hält sie aktuell); Secrets in `release.yml` werden per `env` statt direkter Interpolation übergeben.
 - Berechtigungen umfassen Internet/Netzwerkstatus, APK-Installation sowie die klassischen und aktuellen Bluetooth-Berechtigungen.
 - Release-Builds aktivieren Minify und ShrinkResources. Eigene Proguard-Regeln sind bewusst minimal; keine Blanket-Keeps wieder einführen.
 - Release-Signierung erfolgt über eine nicht eingecheckte `keystore.properties` mit `storeFile`, `storePassword`, `keyAlias` und `keyPassword`.
