@@ -287,7 +287,7 @@
         android:id="@+id/menu_start_game"
         android:layout_width="match_parent"
         android:layout_height="52dp"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_menu_start"
         android:stateListAnimator="@null"
         android:gravity="center"
@@ -301,36 +301,56 @@
         android:textColor="#FFFFFFFF" />
 
     <!-- Online-Multiplayer (Relay-Server): Host erstellt einen Raum (Code wird
-         im Warte-Dialog angezeigt), Gast tritt mit dem Code bei. Im Release
-         sichtbar – das ist das Feature. -->
-    <Button
-        android:id="@+id/menu_online_host"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/mp_online_host" />
+         im Warte-Dialog angezeigt), Gast tritt mit dem Code bei. Sekundär-Reihe
+         in einer Zeile: dezenter Gold-Ton (bg_menu_secondary), Kartensymbole
+         im Text wie beim Spielen-Button (Herz = hosten, Karo = beitreten). -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="12dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
 
-    <Button
-        android:id="@+id/menu_online_join"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="@string/mp_online_join" />
+        <Button
+            android:id="@+id/menu_online_host"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_menu_secondary"
+            android:stateListAnimator="@null"
+            android:gravity="center"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:textAllCaps="false"
+            android:text="@string/mp_online_host"
+            android:textSize="14sp"
+            android:textColor="#FFFFFFFF" />
 
-    <!-- Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
-         Im Release blendet StartMenuController diesen Button aus. -->
-    <Button
-        android:id="@+id/menu_ai_vs_ai"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="@string/menu_ai_vs_ai" />
+        <Button
+            android:id="@+id/menu_online_join"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_menu_secondary"
+            android:stateListAnimator="@null"
+            android:gravity="center"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:textAllCaps="false"
+            android:text="@string/mp_online_join"
+            android:textSize="14sp"
+            android:textColor="#FFFFFFFF" />
+    </LinearLayout>
 
     <!-- Highscore-Panel -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="12dp"
         android:orientation="vertical"
         android:background="@drawable/bg_menu_highscore_panel"
         android:paddingLeft="14dp"
@@ -356,5 +376,26 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
     </LinearLayout>
+
+    <!-- Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
+         Dezenter Text-Button am Ende statt in der Hauptspalte; im Release
+         blendet StartMenuController diesen Button aus. -->
+    <Button
+        android:id="@+id/menu_ai_vs_ai"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@null"
+        android:stateListAnimator="@null"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textAllCaps="false"
+        android:text="@string/menu_ai_vs_ai"
+        android:textSize="12sp"
+        android:textColor="@color/menu_white_70" />
 
 </LinearLayout>

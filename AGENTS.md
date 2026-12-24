@@ -226,6 +226,11 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-24 | `refactoring/ki-aufteilung` per Fast-forward in `master` integriert | Mistral Vibe |
 | 2026-12-24 | README und AGENTS.md an `master` angeglichen; veraltete Codevorlagen durch Datei-Referenzen ersetzt | Mistral Vibe |
 | 2026-12-24 | Bluetooth-Multiplayer vollständig entfernt (nur noch TCP/Online); master in `feature/online-multiplayer` gemergt | Mistral Vibe |
+| 2026-12-24 | Startmenü-Buttonbereich überarbeitet: Online-Hosten/-Beitreten als Sekundär-Reihe (`bg_menu_secondary.xml`), KI-vs-KI-Debug-Button als dezenter Text-Button unter dem Highscore-Panel, einheitlich 12dp-Abstände | Mistral Vibe |
+| 2026-12-24 | Online-Buttons im Startmenü mit dezentem Gold-Ton (`menu_gold_soft`) und Kartensymbolen im Text versehen (Herz = hosten, Karo = beitreten, wie das Pik beim Spielen-Button) | Mistral Vibe |
+| 2026-12-24 | Online-Dialog (`dialog_online.xml`) ins Onboarding-Design gehoben: Custom `Dialog` statt `AlertDialog`, Kopf mit ♥/♦-Icon-Kasten und Modus-Titel, beige Eingabefelder (`bg_onboarding_input.xml`), TLS-Switch, Terrakotta-Primärbutton; Warte-/Fehlerdialoge weiter Stock-AlertDialogs | Mistral Vibe |
+| 2026-12-24 | Fix: „Spiel beenden“ verwirft den Spielstand-Checkpoint sofort (`clearSavedGame` im Exit-Confirm) und `saveGameState` entfernt bei `gameStarted=false` alte Checkpoints – beendete Partien starten nach App-Neustart nicht mehr wieder | Mistral Vibe |
+| 2026-12-24 | Online-Dialog abbrechbar gemacht: Tippen neben den Dialog oder Zurück-Taste schließen ihn; `OnDismissListener` räumt die `mpDialog`-Referenz auf; Warte-/Fehlerdialoge bleiben bewusst nicht abbrechbar | Mistral Vibe |
 
 ---
 

@@ -43,6 +43,9 @@
     <color name="menu_felt_deep">#0F4229</color>  <!-- Radialgradient: Rand -->
     <color name="menu_white_soft">#FFFDF8</color>  <!-- Spielerkarten -->
     <color name="menu_pill_bg">#26FFFFFF</color>  <!-- Inaktive Pillen / Segment-Container -->
+    <color name="menu_gold_soft">#30FFD166</color>  <!-- Dezenter Gold-Ton: Online-Sekundär-Buttons -->
+    <color name="menu_gold_soft_pressed">#4DFFD166</color>  <!-- Online-Sekundär-Buttons gedrückt -->
+    <color name="menu_white_70">#B3FFFFFF</color>  <!-- Weiß mit 70 % Deckkraft (dezenter Debug-Button) -->
     <color name="menu_gold">#FFD166</color>  <!-- Aktive Schwierigkeits-Pille, Highscore-Rang -->
     <color name="menu_symbol_red">#E8A08C</color>  <!-- Herz/Karo im Titel-Block -->
     <color name="menu_white_85">#D9FFFFFF</color>  <!-- Weiß mit 85 % Deckkraft (inaktive Segmente) -->
