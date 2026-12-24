@@ -89,5 +89,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // org.json: Android liefert es im Framework mit; für lokale Unit-Tests
     // (JVM) muss es explizit auf dem Test-Classpath liegen.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 }
