@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.util.ArrayDeque
 
 private const val MAX_AI_SIM_ACTIONS = 150
@@ -21,7 +22,8 @@ private fun actionLimit(value: Int, allowLong: Boolean): Int =
  * AI_SIM_GAMES>0 und --tests "com.example.streitpatience.AiVsAiSimulationTest".
  * Ohne AI_SIM_GAMES wird der konfigurierbare Lauf in der normalen Suite übersprungen.
  * Standard sind höchstens 150 Aktionen pro Partie; nur AI_SIM_ALLOW_LONG=true
- * erlaubt ein größeres Fenster für ausdrückliche Langzeit-Diagnosen. LIMIT ist kein Fehler.
+ * erlaubt ein größeres Fenster für ausdrückliche Langzeit-Diagnosen. LIMIT ist kein Fehler und
+ * erhält wie REMIS einen Zustandsbericht (`limit-<seed>.txt`).
  */
 class AiVsAiSimulationTest {
 
@@ -90,6 +92,38 @@ class AiVsAiSimulationTest {
             failure = null
         )
         assertEquals("LIMIT", result.outcome())
+    }
+
+    @Test
+    fun reachedActionWindowWritesLimitReport() {
+        val reportDir = Files.createTempDirectory("streitpassions-limit-report").toFile()
+        try {
+            val config = Config(
+                games = 1,
+                firstSeed = 53L,
+                player0 = AiDifficulty.HARD,
+                player1 = AiDifficulty.HARD,
+                maxActions = 1,
+                maxTurnActions = 1000,
+                reportDir = reportDir.absolutePath,
+                rules = GameRules()
+            )
+
+            val result = runGame(53L, config, reportDir)
+
+            assertNull(result.failure)
+            assertTrue(result.limitReached)
+            val report = File(reportDir, "limit-53.txt")
+            assertTrue(report.isFile)
+            val text = report.readText()
+            assertTrue(text.contains("ergebnis=LIMIT"))
+            assertTrue(text.contains("rest=${result.rest0}/${result.rest1}"))
+            assertTrue(text.contains("letzte Ereignisse:"))
+            assertTrue(text.contains("zustand="))
+            assertTrue(!File(reportDir, "draw-53.txt").exists())
+        } finally {
+            reportDir.deleteRecursively()
+        }
     }
 
     private fun runGame(seed: Long, config: Config, reportDir: File): GameResult {
@@ -212,7 +246,9 @@ class AiVsAiSimulationTest {
         if (finalFailure != null) {
             writeFailure(reportDir, seed, config, game, finalFailure, recent)
         } else if (game.isDraw) {
-            writeDrawReport(reportDir, seed, config, game, recent)
+            writeStateReport(reportDir, seed, config, game, recent, outcome = "REMIS", filePrefix = "draw")
+        } else if (limitReached) {
+            writeStateReport(reportDir, seed, config, game, recent, outcome = "LIMIT", filePrefix = "limit")
         }
         return GameResult(
             seed = seed,
@@ -255,12 +291,14 @@ class AiVsAiSimulationTest {
         File(reportDir, "failure-$seed.txt").writeText(text)
     }
 
-    private fun writeDrawReport(
+    private fun writeStateReport(
         reportDir: File,
         seed: Long,
         config: Config,
         game: Game,
-        recent: ArrayDeque<String>
+        recent: ArrayDeque<String>,
+        outcome: String,
+        filePrefix: String
     ) {
         val state = runCatching { game.serialize() }
             .getOrElse { "Serialisierung fehlgeschlagen: $it" }
@@ -268,13 +306,13 @@ class AiVsAiSimulationTest {
             appendLine("seed=$seed")
             appendLine("matchup=${config.player0} vs ${config.player1}")
             appendLine("rules=${config.ruleLabel()}")
-            appendLine("ergebnis=REMIS")
+            appendLine("ergebnis=$outcome")
             appendLine("rest=${remainingCards(game, 0)}/${remainingCards(game, 1)}")
             appendLine("letzte Ereignisse:")
             recent.forEach(::appendLine)
             appendLine("zustand=$state")
         }
-        File(reportDir, "draw-$seed.txt").writeText(text)
+        File(reportDir, "$filePrefix-$seed.txt").writeText(text)
     }
 
     private fun summary(results: List<GameResult>, config: Config, reportDir: File): String {

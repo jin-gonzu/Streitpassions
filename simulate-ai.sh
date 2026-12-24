@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPORT_DIR="$ROOT/app/build/reports/ai-vs-ai"
 mkdir -p "$REPORT_DIR"
-rm -f "$REPORT_DIR/summary.txt" "$REPORT_DIR/results.txt" "$REPORT_DIR"/failure-*.txt "$REPORT_DIR"/draw-*.txt
+rm -f "$REPORT_DIR/summary.txt" "$REPORT_DIR/results.txt" "$REPORT_DIR"/failure-*.txt "$REPORT_DIR"/draw-*.txt "$REPORT_DIR"/limit-*.txt
 
 export AI_SIM_GAMES="${AI_SIM_GAMES:-10}"
 export AI_SIM_SEED="${AI_SIM_SEED:-1}"
