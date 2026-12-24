@@ -170,8 +170,8 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
         // 13er-Stapel-Inspektion (Issue #41): über allem außer dem End-Screen
         drawReserveInspectOverlay(canvas)
 
-        // End-Screen-Overlay (Issue #25: isGameOver() deckt das Blockade-Ende
-        // isDraw ab; eine Blockade kann im laufenden Spiel nicht bestehen).
+        // End-Screen nur nach Sieg oder angenommenem Remis;
+        // ein offenes Remis-Angebot pausiert ohne Overlay.
         drawEndScreenOverlay(canvas)
     }
 

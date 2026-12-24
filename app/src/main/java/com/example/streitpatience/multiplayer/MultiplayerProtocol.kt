@@ -34,8 +34,10 @@ object MultiplayerProtocol {
      * 4: rules-JSON v4 (GameRules.RULES_JSON_VERSION = 4, Hausregel
      * movePriorityEnforced entfernt – „Zugpriorisierung erzwingen" nicht mehr
      * Teil des Systems).
+     * 5: Dreifachwiederholung mit persistierter Zählung und Remis-Angebot
+     * (drawOfferPending) sowie entfernter automatischer Blockade-Remis-Regel.
      */
-    const val VERSION = 4
+    const val VERSION = 5
 
     const val TYPE_HELLO = "hello"
     const val TYPE_NEW_GAME = "new"

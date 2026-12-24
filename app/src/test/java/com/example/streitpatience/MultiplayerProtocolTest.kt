@@ -255,11 +255,10 @@ class MultiplayerProtocolTest {
     }
 
     @Test
-    fun `Protokoll-Version ist mit der rules-JSON-Version gekoppelt`() {
-        // Regel-Format v3 (Hausregel autoRevealReserveTop) erfordert
-        // Protokoll-Version 3: Gemischte App-Versionen werden schon am
-        // hello-Handshake abgewiesen (siehe GameRules.RULES_JSON_VERSION).
-        assertEquals(4, MultiplayerProtocol.VERSION)
+    fun `Protokoll-Version deckt den aktuellen synchronisierten Spielzustand ab`() {
+        // Version 5 enthält Wiederholungszählung und Remis-Angebot; das
+        // Regel-Format bleibt davon unabhängig bei Version 4.
+        assertEquals(5, MultiplayerProtocol.VERSION)
         assertEquals(4, GameRules.RULES_JSON_VERSION)
     }
 

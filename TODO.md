@@ -2,8 +2,6 @@
 
 ## Offen
 
-- [ ] **Unentschieden-Erkennung in der KI-Simulation** – Wenn am Ende niemand mehr einen legalen Zug machen kann, soll die Simulation das zuverlässig als Unentschieden erkennen und getrennt ausweisen. Vorerst wird dieses Szenario ignoriert; Partien, die das 150-Aktionen-Fenster ohne Sieger erreichen, gelten als neutrales `LIMIT`, nicht als Fehler. Zu prüfen ist auch, ob alle freien Aktionen (Aufdecken, Ablage wenden, Passen) in die Blockadeprüfung einfließen.
-
 - [ ] **Bug: Harte KI übersieht einfache Freistellen (Kreuz 7 allein → Herz 8)** – Beobachtung 18.12.: HARD beendet den Zug über Aufdecken/Ablage statt ♣7→♥8. Die Ausgangskonstellation ist nicht mehr rekonstruierbar, deshalb deckt AiFreistellenTest alle Varianten deterministisch ab: Reserve gefüllt (Spitze offen/verdeckt), Reserve leer + Hand verdeckt (@Ignore bis zum Fix), offene unspielbare Handkarte (MUST_PLAY-Blockade), ♣7 als 13er-Spitze, ♣7 als verdeckte Handkarte, ♣7 mit Karte darunter ohne Auszahlung (#40). Zwei Verdachtskandidaten: (A) offene Handkarte zu Zugbeginn blockiert regelkonform – die eigentliche Frage ist, wie eine offene Handkarte den Zugbeginn überlebt (vermutet: Abbruch-/Step-Limit-Pfad in GameView.aiStep), (B) Fehlerpfad in der planTurn-Restrukturierung (53667a0). Fix-Diskussion ausstehend: hasFollowUpCardForEmptyTableau() soll verdeckbare Hand-/13er-Spitzen als Folgekarte werten; zusätzlich CI-Workflow unit-tests.yml, der testDebugUnitTest bei jedem Push/PR ausführt.
   > Empfohlenes Modell: GLM 5.3 Hoch – Kern-AI (AiPlayer/Scoring) + möglicherweise GameView-Ablaufsteuerung, mehrere Stellen betroffen.
 
@@ -11,6 +9,8 @@
   > Empfohlenes Modell: GLM 5.3 Hoch – UI/Rendering-Frage (GameViewRenderer/BaseGameView) + KI-Timing, mehrere Stellen betroffen.
 
 ## Erledigt
+
+- [x] **Remis durch Dreifachwiederholung** – Die fehlerhafte automatische Blockade-zu-Remis-Zuweisung ist entfernt. `Game.kt` zählt vollständige Stellungen inklusive Karten-Offenheit, Regeln, Stopp-Status und Spieler am Zug über einen SHA-256-Schlüssel. Beim dritten Vorkommen pausiert `drawOfferPending` menschliche Partien und öffnet einen nicht abbrechbaren Dialog: **Annehmen** setzt `isDraw`, **Ablehnen** setzt die Wiederholungszählung auf 0 und lässt die Partie weiterlaufen. KI-vs-KI nimmt automatisch an. Kartenzüge, Folgen, Aufdecken, Ablage-Wenden, Reserve-Umdrehen und Passen werden erfasst; Undo und Stopp-Ruf starten am wiederhergestellten Zustand mit 1 neu. Zählung und Angebot sind in JSON, Parcel und `restoreFrom` enthalten; ältere JSON-Stände beginnen am restaurierten Zustand, ein vorhandener Sieg hat Vorrang. Multiplayer-Protokoll: Version 5. `GameRepetitionTest.kt` (18 Tests) deckt PASS-/Tableau-/Folgen-Zyklen, Reserve-Wenden, Dialog-Annahme/Ablehnung, blockierte Aktionen, JSON/Parcel/`restoreFrom`, Undo, Stopp-Ruf, Legacy-Stände und No-op-Taps ab. Volle Suite: 563 Tests grün, 1 übersprungen; Debug/Release kompilieren. Simulationen: HARD Seed 1 weiter `LIMIT`; 100 lange EASY-Partien 9 Siege/91 `LIMIT`/0 Fehler; MEDIUM-Seeds 12/13 weiter `REMIS` bei Schritt 112/65 statt `LOOP`. `LIMIT` bleibt nur das neutrale Simulationsfenster.
 
 - [x] **#52: [CI] Unit-Tests-Workflow rot** – Erledigt in 4f7bd25 („Fix: AiFreistellenTest – restSpaltenBlocken() in den zwei Reserve-Tests“): Ursache war die Test-Konstellation (es fehlte `restSpaltenBlocken()` in `testFreistellen_ReserveGefuelltTopOffen`/`...TopVerdeckt`), kein KI-Code-Fix nötig. CI seither grün (Runs #2–#7, zuletzt #7 auf b9f63b4, 22.12.). Abgehakt im Refactoring-Branch refactoring/ki-aufteilung.
 

@@ -283,12 +283,9 @@ internal class GameViewRenderer(private val view: GameView) {
      * Punktestand) und die Buttons "Neues Spiel" / "Zum Menü" über dem Brett.
      */
     fun drawEndScreen(canvas: Canvas) {
-        // Issue #25: isGameOver() (winner != null || isDraw) deckt das Blockade-Ende
-        // ab. Die zusätzliche Live-Prüfung isBlocked() ist redundant und teuer: Eine
-        // Blockade entsteht nur durch Züge selbst, und deren checkWinner() setzt
-        // isDraw – im laufenden Spiel (winner == null && !isDraw) ist isBlocked()
-        // folglich immer falsch.
-        if (!view.game.isGameOver()) return
+        // Nur Sieg oder angenommenes Remis zeigen den End-Screen;
+        // ein offenes Remis-Angebot pausiert die Partie ohne End-Screen.
+        if (!view.game.isGameOver() || view.game.drawOfferPending) return
         // Derselbe End-Screen wie im gemeinsamen End-Screen-Tap der Basis
         // (BaseGameView.handleEndScreenTap) – gezeichnet und getroffen wird
         // dieselbe Instanz.

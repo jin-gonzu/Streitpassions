@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var extraGameView: ExtraGameView
     private lateinit var extraVerticalGameView: ExtraVerticalGameView
     private var stoppDialog: AlertDialog? = null
+    private var drawDialog: AlertDialog? = null
 
     // Bluetooth-Multiplayer
     private lateinit var multiplayerManager: MultiplayerManager
@@ -80,11 +81,14 @@ class MainActivity : Activity() {
         zonesGameView.game = gameView.game
         extraGameView.game = gameView.game
         extraVerticalGameView.game = gameView.game
+        gameView.game.onDrawOffer = { showDrawOfferDialog() }
 
         // Controller: Update-Dialoge und Bluetooth-Koordination
         updateDialogs = UpdateDialogController(this, updateManager) {
             stoppDialog?.dismiss()
             stoppDialog = null
+            // Den Remis-Dialog hier nicht schließen: Solange drawOfferPending besteht,
+            // wäre die Partie ohne sichtbaren Dialog sonst vollständig gesperrt.
         }
         multiplayerController = MultiplayerController(
             activity = this,
@@ -648,7 +652,7 @@ class MainActivity : Activity() {
      */
     private fun endScreenScoreSummary(): String? {
         val g = gameView.game
-        val pending = g.isGameOver()
+        val pending = g.winner != null || g.isDraw
         val winner = g.winner
         fun statsFor(name: String, index: Int): ScoreStore.PlayerStats {
             val stats = persistence.statsFor(name)
@@ -721,6 +725,48 @@ class MainActivity : Activity() {
         null -> "?"
     }
 
+    private fun showDrawOfferDialogIfNeeded() {
+        if (gameView.game.drawOfferPending) showDrawOfferDialog()
+    }
+
+    /** Fragt nach der dritten Wiederholung explizit nach, bevor ein Remis gezählt wird. */
+    private fun showDrawOfferDialog() {
+        val game = gameView.game
+        if (!game.drawOfferPending || drawDialog?.isShowing == true) return
+        updateDialogs.dismissCurrent()
+        stoppDialog?.dismiss()
+        stoppDialog = null
+        drawDialog?.dismiss()
+        drawDialog = AlertDialog.Builder(this)
+            .setTitle("Remis?")
+            .setMessage(
+                "Dieselbe Stellung wurde zum dritten Mal erreicht.\n\n" +
+                    "Möchtest du das Remis annehmen oder weiterspielen?"
+            )
+            .setPositiveButton("Annehmen") { _, _ ->
+                game.acceptDrawOffer()
+                drawDialog = null
+                invalidateGameViews()
+                gameView.onLocalAction?.invoke()
+            }
+            .setNegativeButton("Ablehnen") { _, _ ->
+                game.declineDrawOffer()
+                drawDialog = null
+                invalidateGameViews()
+                gameView.onLocalAction?.invoke()
+                if (game.vsAi) gameView.kickAi()
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun invalidateGameViews() {
+        gameView.invalidate()
+        zonesGameView.invalidate()
+        extraGameView.invalidate()
+        extraVerticalGameView.invalidate()
+    }
+
     // ========== Spielstand-Persistenz ==========
 
     /**
@@ -743,9 +789,12 @@ class MainActivity : Activity() {
         extraGameView.invalidate()
         extraVerticalGameView.invalidate()
         gameStarted = true
-        // Nach Prozess-Tod muss die KI wieder anziehen, wenn sie am Zug ist
-        // (kickAi wird sonst nur bei Konfigurationswechseln/Rotation aufgerufen)
-        if (g.vsAi) gameView.kickAi()
+        // Offenes Remis-Angebot hat Vorrang; sonst muss die KI nach Prozess-Tod wieder anziehen.
+        if (g.drawOfferPending) {
+            showDrawOfferDialog()
+        } else if (g.vsAi) {
+            gameView.kickAi()
+        }
         return true
     }
 
@@ -800,6 +849,12 @@ class MainActivity : Activity() {
                 zonesGameView.invalidate()
                 extraGameView.invalidate()
                 extraVerticalGameView.invalidate()
+                if (gameView.game.drawOfferPending) {
+                    showDrawOfferDialog()
+                } else {
+                    drawDialog?.dismiss()
+                    drawDialog = null
+                }
             } catch (e: Exception) {
                 // Ungültiger Zustand: ignorieren, nächster Zug synchronisiert erneut
             }
@@ -899,6 +954,7 @@ class MainActivity : Activity() {
         zonesGameView.invalidate()
         extraGameView.invalidate()
         extraVerticalGameView.invalidate()
+        showDrawOfferDialogIfNeeded()
         // Versucht, eine ausstehende Installation abzuschließen
         updateManager.tryInstallPending()
     }
@@ -907,6 +963,8 @@ class MainActivity : Activity() {
         super.onDestroy()
         // Bluetooth-Sitzung sauber beenden, Dialoge und CoroutineScope bereinigen
         multiplayerController.destroy()
+        drawDialog?.dismiss()
+        drawDialog = null
         updateDialogs.dismissAll()
         // Download-Receiver und Polling des UpdateManagers freigeben
         updateManager.destroy()

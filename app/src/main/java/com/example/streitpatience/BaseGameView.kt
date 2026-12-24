@@ -83,7 +83,7 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Wird nach jedem Zug/Zugwechsel ausgeführt (z. B. KI starten). */
     var onAfterAction: (() -> Unit)? = null
 
-    /** Wird bei Partieende mit dem Gewinner gerufen (null = Unentschieden/Blockade). */
+    /** Wird bei Partieende mit dem Gewinner gerufen (null = Unentschieden). */
     var onGameEnd: ((winner: Int?) -> Unit)? = null
 
     /** Neustart-Anfrage des Multiplayer-Gasts. */
@@ -298,7 +298,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  Im Debug-Modus KI vs KI (aiVsAi) sind alle Eingaben gesperrt. */
     protected fun inputAllowed(): Boolean {
         val g = game ?: return false
-        return !g.aiVsAi &&
+        return !g.aiVsAi && !g.drawOfferPending &&
             (localPlayer == null || g.currentPlayer == localPlayer) &&
             !(g.vsAi && g.currentPlayer == 1)
     }
@@ -375,7 +375,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  KI selbst (kickAi). */
     protected fun isStoppClaimable(): Boolean {
         val g = game ?: return false
-        return !g.aiVsAi && g.winner == null && g.stoppClaimableFor != null &&
+        return !g.aiVsAi && !g.isGameOver() && g.stoppClaimableFor != null &&
             !(g.vsAi && g.stoppClaimableFor == 0)
     }
 
@@ -515,8 +515,8 @@ abstract class BaseGameView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 touchStart.set(x, y)
                 moved = false
-                // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab,
-                // die teure Live-Prüfung isBlocked() entfällt.
+                // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab;
+                // die Zählung läuft bereits in Game nach jeder Aktion.
                 val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnMenu = !gOver && !downOnBack && inspectReserve == null &&
@@ -569,7 +569,7 @@ abstract class BaseGameView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 when {
-                    // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab.
+                    // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab.
                     game?.let { it.isGameOver() } == true ->
                         handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
@@ -697,6 +697,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      */
     protected fun handleEndScreenTap(x: Float, y: Float) {
         val g = game ?: return
+        if (g.drawOfferPending) return
         fun inside(rect: RectF) =
             rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)
         when {
@@ -1186,13 +1187,12 @@ abstract class BaseGameView(context: Context) : View(context) {
 
     /**
      * End-Screen-Overlay (Issue #4): Ergebnis, Statistik und die Buttons
-     * "Neues Spiel" / "Zum Menü" über dem Brett. Issue #25: isGameOver()
-     * (winner != null || isDraw) deckt das Blockade-Ende ab; die zusätzliche
-     * Live-Prüfung isBlocked() ist redundant und teuer.
+     * "Neues Spiel" / "Zum Menü" über dem Brett. Ein offenes Remis-Angebot
+     * pausiert die Partie, zeigt aber noch keinen End-Screen.
      */
     protected fun drawEndScreenOverlay(canvas: Canvas) {
         val g = game ?: return
-        if (!g.isGameOver()) return
+        if (!g.isGameOver() || g.drawOfferPending) return
         endScreen.draw(
             canvas,
             g.winner,

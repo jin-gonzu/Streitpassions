@@ -59,6 +59,14 @@ public class Parcel {
         return (Long) buffer.get(position++);
     }
 
+    public void writeString(String value) {
+        buffer.add(value);
+    }
+
+    public String readString() {
+        return (String) buffer.get(position++);
+    }
+
     public <T extends Parcelable> void writeTypedList(List<T> value) {
         writeInt(value.size());
         for (T item : value) {

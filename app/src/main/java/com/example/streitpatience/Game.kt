@@ -5,6 +5,7 @@ import android.os.Parcelable
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import kotlin.random.Random
 
 enum class Suit(val symbol: String, val isRed: Boolean) {
@@ -87,6 +88,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     var isDraw: Boolean = false
         internal set
 
+    /** Offenes Remis-Angebot nach der dritten Wiederholung; pausiert die Partie bis zur Entscheidung. */
+    var drawOfferPending: Boolean = false
+        internal set
+
+    /** UI-Callback für das Remis-Angebot. Ohne Callback (und in KI-vs-KI) wird automatisch angenommen. */
+    var onDrawOffer: (() -> Unit)? = null
+
     /** Startzeitpunkt der Partie (System.currentTimeMillis) – Statistik im End-Screen (Issue #4). */
     var startedAtMs: Long = System.currentTimeMillis()
         internal set
@@ -136,6 +144,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     // internal, damit Unit-Tests die Historien-Felder nach einem
     // Parcel-Roundtrip einzeln prüfen können (Issue #20)
     internal val moveHistory = mutableListOf<MoveHistory>()
+
+    /** Häufigkeit der vollständigen Stellungen für die Dreifachwiederholungs-Regel. */
+    private val positionRepetitions = mutableMapOf<String, Int>()
 
     /**
      * Letzter über deserialize() wiederhergestellter Zug (Multiplayer-Sync):
@@ -213,6 +224,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         }
         // Höhere offene Dreizehner-Karte beginnt
         currentPlayer = determineStartPlayer(reserves[0].top!!, reserves[1].top!!, rng)
+        resetRepetitionHistory()
     }
 
     /**
@@ -265,7 +277,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun canMoveSequence(from: Pile, startIndex: Int, to: Pile): Boolean {
         if (!rules.sequenceMovesEnabled) return false
         if (from === to || from.type != PileType.TABLEAU || to.type != PileType.TABLEAU) return false
-        if (winner != null || !isSource(from) || !isRun(from, startIndex)) return false
+        if (isGameOver() || !isSource(from) || !isRun(from, startIndex)) return false
         // Hausregeln wie die Handkarten-Regel (MUST_PLAY) gelten auch für
         // Folgen-Züge – sonst ließe sich die Pflicht über einen Folgen-Zug
         // umgehen (siehe canMove).
@@ -309,6 +321,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         val stoppMove = computeStoppClaimableFor(from, to, preTableauMoves, preOwnMove)
         stoppClaimableFor = if (stoppMove != null) currentPlayer else null
         stoppClaimableMove = stoppMove
+        recordPositionRepetition()
         return true
     }
 
@@ -404,6 +417,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             currentPlayer = 1 - currentPlayer
             if (BuildConfig.DEBUG) GameLog.add("Spielerwechsel: Spieler $currentPlayer ist am Zug")
         }
+        recordPositionRepetition()
         return true
     }
 
@@ -417,7 +431,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * Zustand zu hinterlassen.
      */
     fun tapHand(pile: Pile) {
-        if (winner != null || pile !== hands[currentPlayer]) return
+        if (isGameOver() || pile !== hands[currentPlayer]) return
         val hand = hands[currentPlayer]
         val waste = wastes[currentPlayer]
         if (BuildConfig.DEBUG) {
@@ -445,6 +459,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                 stoppClaimableFor = if (stoppMove != null) currentPlayer else null
                 stoppClaimableMove = stoppMove
                 currentPlayer = 1 - currentPlayer
+                recordPositionRepetition()
                 return
             }
             // Ablage wenden: Historien-Eintrag (Issue #14), damit undo() das
@@ -477,6 +492,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             // Das Wenden der Ablage ist eine freie Aktion und kein eigener Zug
             // (Issue #3): Der Spieler bleibt am Zug. (Ein offener Pflichtzug
             // begründet aber den Stopp-Anspruch, s. o.)
+            recordPositionRepetition()
         } else {
             val top = hand.top ?: return
             if (!top.faceUp) {
@@ -509,6 +525,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
                     stoppClaimableMove = stoppMove
                     if (BuildConfig.DEBUG) Log.d("Game", "tapHand Reveal: Stopp-Anspruch gegen Spieler $currentPlayer (${stoppMove.second})")
                 }
+                recordPositionRepetition()
             }
         }
     }
@@ -525,7 +542,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * @return true, wenn die Karte umgedreht wurde
      */
     fun tapReserve(pile: Pile): Boolean {
-        if (winner != null || pile.type != PileType.RESERVE ||
+        if (isGameOver() || pile.type != PileType.RESERVE ||
             pile.owner != currentPlayer
         ) return false
         val top = pile.top ?: return false
@@ -557,6 +574,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             stoppClaimableMove = stoppMove
             if (BuildConfig.DEBUG) Log.d("Game", "tapReserve: Stopp-Anspruch gegen Spieler $currentPlayer (${stoppMove.second})")
         }
+        recordPositionRepetition()
         return true
     }
 
@@ -566,17 +584,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             winner = p
             isDraw = false
             endedAtMs = System.currentTimeMillis()
-        } else if (isBlocked()) {
-            // Wenn das Spiel blockiert ist, ist es unentschieden
-            winner = null
-            isDraw = true
-            endedAtMs = System.currentTimeMillis()
-        } else {
-            isDraw = false
         }
     }
 
-    /** Prüft, ob das Spiel blockiert ist (kein Spieler kann einen gültigen Zug machen). */
+    /**
+     * Diagnostische Prüfung auf fehlende Karten-/Freiaktionen (ohne PASS).
+     * Wird nicht mehr für Remis verwendet; maßgeblich ist die Dreifachwiederholung.
+     */
     fun isBlocked(): Boolean {
         if (winner != null) return false
 
@@ -594,11 +608,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     }
 
     /**
-     * Prüft für den (temporär gesetzten) aktuellen Spieler, ob irgendeine
-     * Aktion möglich ist. Nutzt bewusst canMove()/canMoveSequence(), damit
-     * auch die Hausregeln (Zugpriorisierung, Handkarten-Regel und das
-     * Verschieben von Kartenfolgen) berücksichtigt werden – ohne duplizierte
-     * Zug-Logik.
+     * Sucht Karten- und Freiaktionen für die Diagnose [isBlocked].
+     * PASS bei leerer Hand und Ablage zählt hier bewusst nicht als Kartenaktion.
+     * canMove()/canMoveSequence() berücksichtigen dabei auch die Hausregeln.
      */
     private fun hasAvailableAction(): Boolean {
         val player = currentPlayer
@@ -882,8 +894,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun claimStopp(byPlayer: Int): Boolean {
         if (!rules.stoppRuleEnabled) return false
         val offender = stoppClaimableFor ?: return false
-        // isGameOver() deckt winner != null UND isDraw ab: Nach Spielende
-        // (Sieg oder Unentschieden) darf nicht mehr gestoppt werden.
+        // isGameOver() deckt Sieg, angenommenes Remis und ein offenes
+        // Remis-Angebot ab: Währenddessen darf nicht gestoppt werden.
         if (isGameOver() || offender == byPlayer) return false
         // Letzten relevanten Eintrag des Säumigen rückgängig machen: ein
         // Reveal (Handkarte aufdecken trotz offenem Pflichtzug) oder ein
@@ -961,6 +973,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             missedTo = missed?.third
         )
         currentPlayer = byPlayer
+        resetRepetitionHistory()
         if (BuildConfig.DEBUG) GameLog.add("Stopp gerufen von Spieler $byPlayer – Spieler $byPlayer ist am Zug")
         return true
     }
@@ -973,7 +986,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * null) ruft der Gegner des Säumigen am selben Gerät.
      */
     fun stoppClaimAllowedFor(localPlayer: Int?): Boolean =
-        stoppClaimableFor != null && (localPlayer == null || stoppClaimableFor != localPlayer)
+        !isGameOver() && stoppClaimableFor != null &&
+            (localPlayer == null || stoppClaimableFor != localPlayer)
 
     /**
      * Säumiger Spieler des letzten "Stopp!"-Rufs, solange der Hinweis aktiv
@@ -999,7 +1013,9 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      */
     fun undo(): Boolean {
         if (!canUndo()) return false
-        return undoLastMove()
+        val undone = undoLastMove()
+        if (undone) resetRepetitionHistory()
+        return undone
     }
 
     /**
@@ -1014,14 +1030,15 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * werden.
      */
     fun canUndo(): Boolean =
-        moveHistory.isNotEmpty() &&
+        !drawOfferPending && moveHistory.isNotEmpty() &&
             !(vsAi && moveHistory.last().previousCurrentPlayer != 0)
 
     /**
-     * Löscht die gesamte Zug-Historie (z. B. bei neuem Spiel).
+     * Löscht die Zug-Historie und startet die Wiederholungszählung am aktuellen Zustand neu.
      */
     fun clearMoveHistory() {
         moveHistory.clear()
+        resetRepetitionHistory()
     }
 
     /**
@@ -1031,10 +1048,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      */
     fun getMoveCount(): Int = moveHistory.count { it.kind == MoveKind.MOVE }
 
-    /**
-     * Gibt zurück, ob das Spiel vorbei ist (Gewinner oder Unentschieden).
-     */
-    fun isGameOver(): Boolean = winner != null || isDraw
+    /** True bei Sieger, angenommenem Remis oder pausierendem Remis-Angebot. */
+    fun isGameOver(): Boolean = winner != null || isDraw || drawOfferPending
 
     /**
      * Vergangene Spielzeit in Sekunden; nach Partieende eingefroren
@@ -1051,7 +1066,62 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun resetGameState() {
         winner = null
         isDraw = false
+        drawOfferPending = false
         endedAtMs = 0L
+        positionRepetitions.clear()
+    }
+
+    /** Kompakter Hash der vollständigen Stellung inklusive Regeln, Stopp-Status und Spieler. */
+    private fun repetitionKey(): String {
+        val fullKey = planStateKey(this) + "|" + currentPlayer + "|" +
+            stoppClaimableFor + "|" + stoppHint
+        return MessageDigest.getInstance("SHA-256")
+            .digest(fullKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    /** Startet die Zählung am aktuellen Zustand neu (neues Spiel, Undo, Stopp-Ruf). */
+    private fun resetRepetitionHistory() {
+        drawOfferPending = false
+        positionRepetitions.clear()
+        recordPositionRepetition()
+    }
+
+    /** Zählt eine erreichte Stellung und öffnet beim dritten Vorkommen ein Remis-Angebot. */
+    private fun recordPositionRepetition() {
+        if (winner != null || isDraw || drawOfferPending) return
+        val key = repetitionKey()
+        val count = (positionRepetitions[key] ?: 0) + 1
+        positionRepetitions[key] = count
+        if (count >= 3) {
+            if (aiVsAi || onDrawOffer == null) {
+                finishDraw()
+            } else {
+                drawOfferPending = true
+                onDrawOffer?.invoke()
+            }
+        }
+    }
+
+    private fun finishDraw() {
+        drawOfferPending = false
+        isDraw = true
+        endedAtMs = System.currentTimeMillis()
+    }
+
+    /** Nimmt das offene Remis-Angebot an und beendet die Partie. */
+    fun acceptDrawOffer() {
+        if (!drawOfferPending) return
+        finishDraw()
+    }
+
+    /** Lehnt das Remis-Angebot ab; die Partie läuft mit Zählerstand 0 weiter. */
+    fun declineDrawOffer() {
+        if (!drawOfferPending) return
+        drawOfferPending = false
+        isDraw = false
+        endedAtMs = 0L
+        positionRepetitions.clear()
     }
 
     // ========== Persistenz (JSON-Serialisierung) ==========
@@ -1065,6 +1135,12 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         root.put("currentPlayer", currentPlayer)
         root.put("winner", winner ?: JSONObject.NULL)
         root.put("isDraw", isDraw)
+        root.put("drawOfferPending", drawOfferPending)
+        val repetitions = JSONArray()
+        for ((key, count) in positionRepetitions) {
+            repetitions.put(JSONObject().put("key", key).put("count", count))
+        }
+        root.put("positionRepetitions", repetitions)
         root.put("vsAi", vsAi)
         root.put("stoppClaimableFor", stoppClaimableFor ?: JSONObject.NULL)
         root.put("stoppHint", stoppHint)
@@ -1104,6 +1180,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         currentPlayer = root.getInt("currentPlayer")
         winner = if (root.isNull("winner")) null else root.getInt("winner")
         isDraw = root.getBoolean("isDraw")
+        drawOfferPending = root.optBoolean("drawOfferPending", false)
         vsAi = root.optBoolean("vsAi", false)
         stoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor")
         stoppHint = root.optBoolean("stoppHint", false)
@@ -1120,6 +1197,28 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         restorePiles(tableau, root.getJSONArray("tableau"))
         restorePiles(foundations, root.getJSONArray("foundations"))
         moveHistory.clear()
+        positionRepetitions.clear()
+        val repetitions = root.optJSONArray("positionRepetitions")
+        if (repetitions == null) {
+            // Ältere Spielstände starten die neue Zählung am restaurierten Zustand.
+            // Ein Remis nach der entfernten Blockade-Regel wird dabei nicht eingefroren.
+            // Ein vorhandener Sieger hat immer Vorrang vor einem alten Remis-Flag.
+            if (winner != null) {
+                isDraw = false
+                drawOfferPending = false
+            } else if (isDraw) {
+                isDraw = false
+                endedAtMs = 0L
+            }
+            resetRepetitionHistory()
+        } else {
+            for (i in 0 until repetitions.length()) {
+                val entry = repetitions.getJSONObject(i)
+                val key = entry.getString("key")
+                val count = entry.getInt("count")
+                if (key.isNotEmpty() && count > 0) positionRepetitions[key] = count
+            }
+        }
         // Letzter Zug für die Gegnerzug-Hervorhebung: optionales Feld; fehlt
         // es, wird eine vorherige Hervorhebung explizit zurückgesetzt.
         deserializedLastMove = root.optJSONObject("lastMove")?.let { o ->
@@ -1190,6 +1289,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Zug-Historie: Stapel werden über ihren Index in allPiles referenziert
         // (Schreiben/Lesen in MoveHistory.kt)
         writeMoveHistory(dest, moveHistory, allPiles, flags)
+        // Wiederholungszählung wird hinter der bisherigen Historie angehängt.
+        dest.writeInt(positionRepetitions.size)
+        for ((key, count) in positionRepetitions) {
+            dest.writeString(key)
+            dest.writeInt(count)
+        }
+        dest.writeInt(if (drawOfferPending) 1 else 0)
     }
 
     override fun describeContents() = 0
@@ -1232,6 +1338,13 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         // Zug-Historie über Stapel-Indizes wiederherstellen (MoveHistory.kt),
         // sodass Rückgängig auch nach dem Wiederherstellen funktioniert.
         moveHistory.addAll(readMoveHistory(src, allPiles))
+        positionRepetitions.clear()
+        repeat(src.readInt()) {
+            val key = src.readString() ?: ""
+            val count = src.readInt()
+            if (key.isNotEmpty() && count > 0) positionRepetitions[key] = count
+        }
+        drawOfferPending = src.readInt() == 1
     }
 
     /**
@@ -1247,6 +1360,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         currentPlayer = other.currentPlayer
         winner = other.winner
         isDraw = other.isDraw
+        drawOfferPending = other.drawOfferPending
         stoppClaimableFor = other.stoppClaimableFor
         stoppHint = other.stoppHint
         vsAi = other.vsAi
@@ -1263,6 +1377,8 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         }
         moveHistory.clear()
         moveHistory.addAll(remapMoveHistory(other.moveHistory, other.allPiles, allPiles))
+        positionRepetitions.clear()
+        positionRepetitions.putAll(other.positionRepetitions)
     }
 
     companion object {

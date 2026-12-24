@@ -152,10 +152,8 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
         drawReserveInspectOverlay(canvas)
 
         // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem.
-        // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw) ab – die teure
-        // Live-Prüfung isBlocked() ist redundant: Eine Blockade entsteht nur durch
-        // Züge selbst, und deren checkWinner() setzt isDraw; im laufenden Spiel
-        // (winner == null && !isDraw) ist isBlocked() folglich immer falsch.
+        // Nur Sieg oder angenommenes Remis zeigen den End-Screen;
+        // ein offenes Remis-Angebot pausiert ohne Overlay.
         drawEndScreenOverlay(canvas)
     }
 

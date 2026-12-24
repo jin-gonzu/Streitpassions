@@ -513,10 +513,8 @@ class GameView(context: Context) : BaseGameView(context) {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
                     // wird die gültige Folge ab der gegriffenen Karte (Hausregel),
                     // ansonsten nur die oberste Karte.
-                    // Issue #25: !game.isBlocked() entfällt – !game.isGameOver()
-                    // schließt die Blockade mit ein: checkWinner() pflegt isDraw
-                    // nach jedem Zug, eine frische Blockade ohne Spielende kann
-                    // im laufenden Spiel nicht bestehen.
+                    // !game.isGameOver() schließt Sieg, Remis und das offene
+                    // Remis-Angebot ein; die Zählung läuft in Game nach jeder Aktion.
                     val pile = game.allPiles
                         .takeIf { inspectPile == null && inspectReserve == null && !game.isGameOver() && inputAllowed() }
                         ?.firstOrNull { p ->
@@ -554,8 +552,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 val twoFingerTap = drag.consumeTwoFingerTap()
                 when {
                     // End-Screen (Issue #4): nur seine beiden Buttons reagieren.
-                    // Issue #25: isGameOver() deckt das Blockade-Ende (isDraw)
-                    // mit ab – checkWinner() pflegt isDraw nach jedem Zug.
+                    // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab.
                     game.isGameOver() -> handleEndScreenTap(x, y)
                     // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
                     twoFingerTap && undoAvailable() -> performUndo()
