@@ -53,7 +53,10 @@ class TcpGameConnection(
     private val onPeerJoined: (peerName: String?) -> Unit,
     private val onLobbyError: (message: String) -> Unit,
     private val onDisconnected: (String?) -> Unit,
-    private val mainPoster: (() -> Unit) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) }
+    private val mainPoster: (() -> Unit) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) },
+    /** Zeilenlimit beim Empfang: ein bösartiger Server/MITM darf den Client
+     *  nicht per endloser Zeile in OOM treiben (Server limitiert ebenso). */
+    private val maxLineChars: Int = 256 * 1024
 ) : GameConnection {
 
     companion object {
@@ -108,18 +111,36 @@ class TcpGameConnection(
         synchronized(sendLock) { sendQueue.add(MultiplayerProtocol.join(room, playerName)) }
         senderThread = Thread({ senderLoop(s) }, "tcp-send").apply { start() }
         Thread({
+            var reason: String? = null
             try {
                 val reader = BufferedReader(InputStreamReader(s.inputStream, Charsets.UTF_8))
                 while (!closed.get()) {
-                    val line = reader.readLine() ?: break
+                    val line = readLineLimited(reader, maxLineChars) ?: break
                     if (line.isBlank()) continue
                     handleLine(line)
                 }
             } catch (e: IOException) {
-                // Socket geschlossen oder Verbindung verloren – unten behandeln
+                // Socket geschlossen, Verbindung verloren oder Zeile zu lang
+                reason = e.message
             }
-            if (!closed.getAndSet(true)) mainPoster { onDisconnected(null) }
+            if (!closed.getAndSet(true)) mainPoster { onDisconnected(reason) }
         }, "tcp-read").start()
+    }
+
+    /**
+     * readLine() mit Zeichenlimit: Eine einzelne Zeile darf den Client nicht
+     * per unbegrenztem Puffer in OOM treiben (Gegenstück zum Server-Limit).
+     */
+    private fun readLineLimited(reader: BufferedReader, maxChars: Int): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = reader.read()
+            if (c == -1) return if (sb.isEmpty()) null else sb.toString()
+            if (c == '\n'.code) return sb.toString()
+            if (c == '\r'.code) continue
+            sb.append(c.toChar())
+            if (sb.length > maxChars) throw IOException("Zeile zu lang (>$maxChars Zeichen)")
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 
 /**
@@ -37,10 +38,23 @@ class RelayServer(
     private val sslContext: SSLContext? = null,
     private val roomManager: RoomManager = RoomManager(),
     private val maxLineChars: Int = 256 * 1024,
+    /** Maximal gleichzeitig offene Verbindungen (DoS-Schutz, Default für Raspberry Pi 3). */
+    private val maxConnections: Int = 64,
+    /** Max. join-Versuche pro Remote-IP innerhalb von [joinWindowMillis]. */
+    private val maxJoinsPerWindow: Int = 30,
+    private val joinWindowMillis: Long = 60_000,
+    /** Injizierbare Uhr, damit Tests das Zeitfenster deterministisch steuern können. */
+    private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = ::println
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
+
+    /** Anzahl aktuell offener Verbindungen – begrenzt durch [maxConnections]. */
+    private val activeConnections = AtomicInteger(0)
+
+    /** Zeitstempel der join-Versuche je Remote-IP (älteste zuerst). */
+    private val joinVersuche = HashMap<String, ArrayDeque<Long>>()
 
     /** Tatsächlich gebundener Port (nützlich bei port=0 in Tests); -1 vor start(). */
     @Volatile
@@ -67,6 +81,15 @@ class RelayServer(
                 if (running.get()) log("accept fehlgeschlagen: ${e.message}")
                 break
             }
+            // Connection-Cap: Ist das Limit erreicht, wird die Verbindung SOFORT
+            // geschlossen, bevor ein Handler-Thread gespawnt wird – ein Angreifer
+            // kann so weder Threads noch Memory erschöpfen.
+            if (activeConnections.get() >= maxConnections) {
+                log("Verbindung abgewiesen: Limit von $maxConnections erreicht")
+                runCatching { socket.close() }
+                continue
+            }
+            activeConnections.incrementAndGet()
             Thread({ handle(socket) }, "relay-conn").start()
         }
     }
@@ -83,6 +106,18 @@ class RelayServer(
             val first = readLineLimited(reader, maxLineChars)
             if (first == null) {
                 socket.closeQuietly()
+                return
+            }
+            // Join-Rate-Limit pro Absender-IP: Es zählt nur diese erste Zeile
+            // (join-Versuch), Relay-Nachrichten später nicht.
+            val ip = socket.inetAddress?.hostAddress ?: "?"
+            if (!joinErlaubt(ip)) {
+                val begrenzer = SocketPeer(socket, "?")
+                begrenzer.sendLine(
+                    LobbyProtocol.error(LobbyProtocol.ERR_RATE_LIMITED, "zu viele join-Versuche von $ip")
+                )
+                log("join abgelehnt: rate_limited ($ip)")
+                begrenzer.close()
                 return
             }
             val join = LobbyProtocol.parseJoin(first)
@@ -120,7 +155,23 @@ class RelayServer(
         } finally {
             peer?.let { runCatching { roomManager.leave(it) } }
             socket.closeQuietly()
+            activeConnections.decrementAndGet()
         }
+    }
+
+    /**
+     * Registriert einen join-Versuch von [ip] und prüft das Zeitfenster
+     * ([maxJoinsPerWindow] Versuche je [joinWindowMillis]).
+     * @return false, wenn das Limit überschritten ist – dann wird die
+     * Verbindung mit `rate_limited` getrennt.
+     */
+    @Synchronized
+    private fun joinErlaubt(ip: String): Boolean {
+        val t = now()
+        val fenster = joinVersuche.getOrPut(ip) { ArrayDeque() }
+        while (fenster.isNotEmpty() && t - fenster.first() >= joinWindowMillis) fenster.removeFirst()
+        fenster.addLast(t)
+        return fenster.size <= maxJoinsPerWindow
     }
 
     /**

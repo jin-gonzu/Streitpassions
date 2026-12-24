@@ -176,6 +176,116 @@ class RelayServerTest {
     }
 
     @Test
+    fun `dritte Verbindung ueber Connection-Cap wird sofort getrennt`() {
+        // Eigener Server mit maxConnections=2 (Default 64 wuerde den Test nicht pruefen)
+        val cappedServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1", maxConnections = 2, log = {}
+        )
+        val cappedThread = Thread({ cappedServer.start() }, "test-cap-server")
+        cappedThread.start()
+        val deadline = System.currentTimeMillis() + 5000
+        while (cappedServer.boundPort <= 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue("Server ist nicht gestartet", cappedServer.boundPort > 0)
+
+        try {
+            // Zwei Clients verbinden und bleiben offen (join bestaetigt die Annahme)
+            val a = TestClient("A", cappedServer.boundPort)
+            a.join("CA3B")
+            assertEquals(LobbyProtocol.ROLE_HOST, LobbyProtocol.parseJoined(a.read()!!)?.role)
+            val b = TestClient("B", cappedServer.boundPort)
+            b.join("CA3B")
+            assertEquals(LobbyProtocol.ROLE_GUEST, LobbyProtocol.parseJoined(b.read()!!)?.role)
+
+            // Dritter Client: Verbindung wird SOFORT geschlossen, ohne joined
+            val c = TestClient("C", cappedServer.boundPort)
+            c.join("ZZZ9")
+            val line = runCatching { c.read() }.getOrNull()
+            assertNull("dritte Verbindung muss ohne Antwort getrennt werden (kein joined)", line)
+
+            a.close()
+            b.close()
+            c.close()
+        } finally {
+            cappedServer.stop()
+            cappedThread.join(5000)
+        }
+    }
+
+    /** Startet einen zusaetzlichen Server mit eigener Konfiguration und wartet auf den Port. */
+    private fun starteServer(zusatzServer: RelayServer): Thread {
+        val thread = Thread({ zusatzServer.start() }, "test-server-zusatz")
+        thread.start()
+        val deadline = System.currentTimeMillis() + 5000
+        while (zusatzServer.boundPort <= 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue("Server ist nicht gestartet", zusatzServer.boundPort > 0)
+        return thread
+    }
+
+    /** Ein voller join-Zyklus: verbinden, join senden, Antwort lesen, Verbindung schliessen. */
+    private fun joinUndSchliessen(port: Int, name: String, room: String): String? {
+        val c = TestClient(name, port)
+        c.join(room)
+        val antwort = c.read()
+        c.close()
+        return antwort
+    }
+
+    @Test
+    fun `zu viele joins von derselben IP bekommen rate_limited statt joined`() {
+        val rateServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1",
+            maxJoinsPerWindow = 3, joinWindowMillis = 60_000, log = {}
+        )
+        val rateThread = starteServer(rateServer)
+        try {
+            // Drei joins im Fenster sind erlaubt, der vierte ueberschreitet das Limit
+            val antworten = (0 until 4).map { joinUndSchliessen(rateServer.boundPort, "C$it", "RATE") }
+            assertEquals("joined", org.json.JSONObject(antworten[0]!!).getString("type"))
+            assertEquals("joined", org.json.JSONObject(antworten[1]!!).getString("type"))
+            assertEquals("joined", org.json.JSONObject(antworten[2]!!).getString("type"))
+            val err = LobbyProtocol.parseError(antworten[3]!!)
+            assertEquals(LobbyProtocol.ERR_RATE_LIMITED, err?.first)
+        } finally {
+            rateServer.stop()
+            rateThread.join(5000)
+        }
+    }
+
+    @Test
+    fun `nach Ablauf des Zeitfensters ist join wieder erlaubt`() {
+        var zeit = 1_000_000L // injizierte Uhr, deterministisch steuerbar
+        val rateServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1",
+            maxJoinsPerWindow = 2, joinWindowMillis = 60_000,
+            now = { zeit }, log = {}
+        )
+        val rateThread = starteServer(rateServer)
+        try {
+            // Zwei joins im Fenster sind erlaubt
+            assertEquals(
+                "joined",
+                org.json.JSONObject(joinUndSchliessen(rateServer.boundPort, "A", "UHR2")!!).getString("type")
+            )
+            assertEquals(
+                "joined",
+                org.json.JSONObject(joinUndSchliessen(rateServer.boundPort, "B", "UHR2")!!).getString("type")
+            )
+            // Dritter join im selben Fenster: rate_limited
+            val err = LobbyProtocol.parseError(joinUndSchliessen(rateServer.boundPort, "C", "UHR2")!!)
+            assertEquals(LobbyProtocol.ERR_RATE_LIMITED, err?.first)
+            // Nach Ablauf des Zeitfensters ist join wieder erlaubt
+            zeit += 60_001
+            assertEquals(
+                "joined",
+                org.json.JSONObject(joinUndSchliessen(rateServer.boundPort, "D", "UHR2")!!).getString("type")
+            )
+        } finally {
+            rateServer.stop()
+            rateThread.join(5000)
+        }
+    }
+
+    @Test
     fun `wenn beide gehen, wird der Raum gelöscht`() {
         val a = TestClient("A", server.boundPort)
         a.join("ZZZ2")

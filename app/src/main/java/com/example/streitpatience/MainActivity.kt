@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -922,7 +923,10 @@ class MainActivity : Activity() {
         }
         multiplayerManager.onRemoteState = { gameJson ->
             try {
-                gameView.game.deserialize(gameJson)
+                // Remote-Zustand vom Gegner: strikter Modus (zusätzlich
+                // Karten-Eindeutigkeit), damit kein präparierter Stand
+                // eingeschmuggelt werden kann.
+                gameView.game.deserialize(gameJson, strict = true)
                 gameView.invalidate()
                 zonesGameView.invalidate()
                 extraGameView.invalidate()
@@ -936,6 +940,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 // Ungültiger Zustand: ignorieren, nächster Zug synchronisiert erneut
+                Log.w("MainActivity", "Ungültiger Remote-Spielzustand verworfen", e)
             }
         }
         multiplayerManager.onRestartRequested = {

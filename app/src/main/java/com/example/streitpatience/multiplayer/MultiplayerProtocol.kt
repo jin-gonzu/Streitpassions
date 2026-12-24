@@ -84,7 +84,7 @@ object MultiplayerProtocol {
 
     fun hello(deviceName: String): Message = Message(
         TYPE_HELLO,
-        JSONObject().put("version", VERSION).put("name", deviceName)
+        JSONObject().put("version", VERSION).put("name", sanitizeDisplayName(deviceName))
     )
 
     /** Vollständiger Spielzustand nach einer lokalen Aktion des Senders. */
@@ -125,7 +125,7 @@ object MultiplayerProtocol {
     /** Allererste Zeile an den Relay-Server: Raum beitreten/anlegen. */
     fun join(room: String, name: String): Message = Message(
         TYPE_JOIN,
-        JSONObject().put("room", normalizeRoomCode(room)).put("name", name)
+        JSONObject().put("room", normalizeRoomCode(room)).put("name", sanitizeDisplayName(name))
     )
 
     /** Server-Antwort join (wird serverseitig gebaut; hier nur gelesen).
@@ -185,8 +185,27 @@ object MultiplayerProtocol {
     fun isValidRoomCode(code: String): Boolean =
         code.length == ROOM_LENGTH && code.all { it in ROOM_ALPHABET }
 
+    private const val MAX_NAME_LENGTH = 24
+
+    /**
+     * Bereinigt einen Anzeigenamen: Steuerzeichen entfernen, trimmen, auf
+     * 24 Zeichen kürzen; leer ergibt "?". Schützt die UI davor, dass ein
+     * Gegenpart per überlangem oder präpariertem Namen spooft (hello-Namen
+     * gehen peer-to-peer und werden vom Server nicht gekürzt).
+     */
+    fun sanitizeDisplayName(name: String): String {
+        val cleaned = name.filter { !it.isISOControl() }.trim().take(MAX_NAME_LENGTH)
+        return cleaned.ifEmpty { "?" }
+    }
+
+    /**
+     * Zufallsquelle für Raumcodes: SecureRandom – ein vorhersagbarer
+     * java.util.Random (Zeit-Seed) würde Raumcodes erraten lassen.
+     */
+    internal val defaultCodeRandom: java.util.Random = java.security.SecureRandom()
+
     /** Zufälliger Raumcode für „Online hosten“ (Client-seitig erzeugt). */
-    fun randomRoomCode(random: java.util.Random = java.util.Random()): String =
+    fun randomRoomCode(random: java.util.Random = defaultCodeRandom): String =
         (1..ROOM_LENGTH).joinToString("") { ROOM_ALPHABET[random.nextInt(ROOM_ALPHABET.length)].toString() }
 
     // ========== Stapel-IDs ==========

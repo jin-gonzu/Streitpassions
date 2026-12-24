@@ -1187,47 +1187,176 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * Stellt den Spielzustand aus einem serialize()-String wieder her.
      * Ersetzt alle Karten; die Zug-Historie wird geleert
      * (Rückgängig ist nach der Wiederherstellung nicht möglich).
+     *
+     * Security (Online-Multiplayer): Der Zustand kommt vom Gegenpart und ist
+     * potentiell feindlich. Es wird in zwei Phasen gearbeitet: Erst wird der
+     * komplette Zustand geparst und validiert ([parseState]), erst danach
+     * committed ([commitState]). Ungültige Zustände werden mit
+     * [IllegalArgumentException] abgelehnt – das Spiel bleibt dabei
+     * garantiert unverändert, es entsteht kein halb deserialisierter Stand,
+     * der anschließend persistiert oder an den Gegner weitergesendet würde.
+     *
+     * Validiert werden: Spieler-Indizes (0..1), Karten-Ränge (1..13) und
+     * Owner (0..1), Stapel-Anzahlen (2/2/2/8/8) sowie die Stapel-Indizes im
+     * optionalen lastStopp. Karten-Eindeutigkeit wird nur im strikten Modus
+     * geprüft ([strict] = true, am Multiplayer-Empfangsrand): Der leniente
+     * Modus bleibt der Bestandsvertrag für künstliche Zustände (Tests, alte
+     * Spielstände mit Doppelkarten, siehe GameDeserializeSecurityTest).
+     *
+     * @param strict true am Empfangsrand für Remote-Zustände (Multiplayer):
+     *               zusätzlich Karten-Eindeutigkeit (Suit/Rang/Owner) erzwingen.
      */
-    fun deserialize(json: String) {
-        val root = JSONObject(json)
-        currentPlayer = root.getInt("currentPlayer")
-        winner = if (root.isNull("winner")) null else root.getInt("winner")
-        isDraw = root.getBoolean("isDraw")
-        drawOfferPending = root.optBoolean("drawOfferPending", false)
-        vsAi = root.optBoolean("vsAi", false)
-        stoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor")
-        stoppHint = root.optBoolean("stoppHint", false)
-        lastStopp = root.optJSONObject("lastStopp")?.let { st ->
-            StoppInfo(
-                offender = st.getInt("offender"),
-                caller = st.getInt("caller"),
-                playedCard = st.optJSONObject("playedCard")?.let(::cardFromJson),
-                playedFrom = st.optInt("playedFrom", -1).let { if (it >= 0) allPiles[it] else null },
-                playedTo = st.optInt("playedTo", -1).let { if (it >= 0) allPiles[it] else null },
-                missedCard = st.optJSONObject("missedCard")?.let(::cardFromJson),
-                missedFrom = st.optInt("missedFrom", -1).let { if (it >= 0) allPiles[it] else null },
-                missedTo = st.optInt("missedTo", -1).let { if (it >= 0) allPiles[it] else null }
-            )
+    fun deserialize(json: String, strict: Boolean = false) {
+        val state = try {
+            parseState(json, strict)
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Exception) {
+            // Strukturfehler (fehlende/falsch typisierte JSON-Felder) ebenfalls
+            // als Ablehnung melden – einheitlicher Vertrag für alle Aufrufer.
+            throw IllegalArgumentException("Ungültiger Spielzustand: ${e.message}", e)
         }
-        startedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
-        endedAtMs = root.optLong("endedAtMs", 0L)
-        gameSeed = if (root.has("gameSeed") && !root.isNull("gameSeed")) root.getLong("gameSeed") else null
-        // Hausregeln des Senders übernehmen (Issue #24). Fehlt das rules-Objekt
-        // (Serialisierungen älterer App-Versionen), greift der Standard
-        // (Default-GameRules), statt die lokalen Einstellungen zu behalten.
-        rules = GameRules.fromJson(root.optJSONObject("rules"))
-        restorePiles(hands, root.getJSONArray("hands"))
-        restorePiles(wastes, root.getJSONArray("wastes"))
-        restorePiles(reserves, root.getJSONArray("reserves"))
-        restorePiles(tableau, root.getJSONArray("tableau"))
-        restorePiles(foundations, root.getJSONArray("foundations"))
+        commitState(state)
+    }
+
+    /** Vollständig geparster und validierter Zustand aus [deserialize] (Phase 1). */
+    private class ParsedState(
+        val currentPlayer: Int,
+        val winner: Int?,
+        val isDraw: Boolean,
+        val drawOfferPending: Boolean,
+        val vsAi: Boolean,
+        val stoppClaimableFor: Int?,
+        val stoppHint: Boolean,
+        val lastStopp: StoppInfo?,
+        val startedAtMs: Long,
+        val endedAtMs: Long,
+        val gameSeed: Long?,
+        val rules: GameRules,
+        val handsCards: List<List<Card>>,
+        val wastesCards: List<List<Card>>,
+        val reservesCards: List<List<Card>>,
+        val tableauCards: List<List<Card>>,
+        val foundationsCards: List<List<Card>>,
+        /** null = Feld fehlt (Altformat, Kompatibilitätszweig in [commitState]). */
+        val repetitions: Map<String, Int>?,
+        val lastMove: LastMove?
+    )
+
+    /** Phase 1 von [deserialize]: komplett parsen + validieren, ohne das Spiel zu verändern. */
+    private fun parseState(json: String, strict: Boolean): ParsedState {
+        val root = JSONObject(json)
+
+        val newCurrentPlayer = root.getInt("currentPlayer")
+        require(newCurrentPlayer in 0..1) { "currentPlayer außerhalb 0..1: $newCurrentPlayer" }
+        val newWinner = if (root.isNull("winner")) null else root.getInt("winner").also {
+            require(it in 0..1) { "winner außerhalb 0..1: $it" }
+        }
+        val newIsDraw = root.getBoolean("isDraw")
+        val newDrawOfferPending = root.optBoolean("drawOfferPending", false)
+        val newVsAi = root.optBoolean("vsAi", false)
+        val newStoppClaimableFor = if (root.isNull("stoppClaimableFor")) null else root.getInt("stoppClaimableFor").also {
+            require(it in 0..1) { "stoppClaimableFor außerhalb 0..1: $it" }
+        }
+        val newStoppHint = root.optBoolean("stoppHint", false)
+        val newLastStopp = root.optJSONObject("lastStopp")?.let(::parseStoppInfo)
+        val newStartedAtMs = root.optLong("startedAtMs", System.currentTimeMillis())
+        val newEndedAtMs = root.optLong("endedAtMs", 0L)
+        val newGameSeed = if (root.has("gameSeed") && !root.isNull("gameSeed")) root.getLong("gameSeed") else null
+        val newRules = GameRules.fromJson(root.optJSONObject("rules"))
+
+        // Stapel: Anzahl muss exakt zum Spielfeld passen, Karten werden
+        // validiert geparst (Rang 1..13, Owner 0..1).
+        val handsCards = parsePiles(root.getJSONArray("hands"), hands.size, "hands")
+        val wastesCards = parsePiles(root.getJSONArray("wastes"), wastes.size, "wastes")
+        val reservesCards = parsePiles(root.getJSONArray("reserves"), reserves.size, "reserves")
+        val tableauCards = parsePiles(root.getJSONArray("tableau"), tableau.size, "tableau")
+        val foundationsCards = parsePiles(root.getJSONArray("foundations"), foundations.size, "foundations")
+
+        if (strict) {
+            // Remote-Rand (Multiplayer): Karten-Eindeutigkeit erzwingen, damit
+            // ein Gegner keine Karten herbeizaubern kann. Der leniente Modus
+            // bleibt der Bestandsvertrag für künstliche Zustände (Tests).
+            val seen = HashSet<Triple<Suit, Int, Int>>()
+            for (pile in handsCards + wastesCards + reservesCards + tableauCards + foundationsCards) {
+                for (card in pile) {
+                    require(seen.add(Triple(card.suit, card.rank, card.owner))) {
+                        "Karte doppelt im Zustand: ${card.suit.symbol}${card.rank} (Owner ${card.owner})"
+                    }
+                }
+            }
+        }
+
+        // Wiederholungszählung (optional; fehlendes Feld = Altformat).
+        val repetitionsArray = root.optJSONArray("positionRepetitions")
+        val repetitions = if (repetitionsArray == null) null else {
+            val map = mutableMapOf<String, Int>()
+            for (i in 0 until repetitionsArray.length()) {
+                val entry = repetitionsArray.getJSONObject(i)
+                val key = entry.getString("key")
+                val count = entry.getInt("count")
+                if (key.isNotEmpty() && count > 0) map[key] = count
+            }
+            map
+        }
+
+        // Letzter Zug (optional, nur UI-Hervorhebung): ungültige Referenzen
+        // werden wie bisher toleriert und zu null.
+        val lastMove = root.optJSONObject("lastMove")?.let { o ->
+            val from = allPiles.getOrNull(o.optInt("from", -1))
+            val to = allPiles.getOrNull(o.optInt("to", -1))
+            val player = o.optInt("player", -1)
+            if (from != null && to != null && player in 0..1) LastMove(from, to, player) else null
+        }
+
+        return ParsedState(
+            currentPlayer = newCurrentPlayer,
+            winner = newWinner,
+            isDraw = newIsDraw,
+            drawOfferPending = newDrawOfferPending,
+            vsAi = newVsAi,
+            stoppClaimableFor = newStoppClaimableFor,
+            stoppHint = newStoppHint,
+            lastStopp = newLastStopp,
+            startedAtMs = newStartedAtMs,
+            endedAtMs = newEndedAtMs,
+            gameSeed = newGameSeed,
+            rules = newRules,
+            handsCards = handsCards,
+            wastesCards = wastesCards,
+            reservesCards = reservesCards,
+            tableauCards = tableauCards,
+            foundationsCards = foundationsCards,
+            repetitions = repetitions,
+            lastMove = lastMove
+        )
+    }
+
+    /** Phase 2 von [deserialize]: Übernehmen des validierten Zustands. */
+    private fun commitState(s: ParsedState) {
+        currentPlayer = s.currentPlayer
+        winner = s.winner
+        isDraw = s.isDraw
+        drawOfferPending = s.drawOfferPending
+        vsAi = s.vsAi
+        stoppClaimableFor = s.stoppClaimableFor
+        stoppHint = s.stoppHint
+        lastStopp = s.lastStopp
+        startedAtMs = s.startedAtMs
+        endedAtMs = s.endedAtMs
+        gameSeed = s.gameSeed
+        rules = s.rules
+        restorePiles(hands, s.handsCards)
+        restorePiles(wastes, s.wastesCards)
+        restorePiles(reserves, s.reservesCards)
+        restorePiles(tableau, s.tableauCards)
+        restorePiles(foundations, s.foundationsCards)
         moveHistory.clear()
         positionRepetitions.clear()
-        val repetitions = root.optJSONArray("positionRepetitions")
-        if (repetitions == null) {
-            // Ältere Spielstände starten die neue Zählung am restaurierten Zustand.
-            // Ein Remis nach der entfernten Blockade-Regel wird dabei nicht eingefroren.
-            // Ein vorhandener Sieger hat immer Vorrang vor einem alten Remis-Flag.
+        if (s.repetitions == null) {
+            // Altformat ohne Zählung: neue Zählung am restaurierten Zustand
+            // starten. Ein vorhandener Sieger hat Vorrang vor einem alten
+            // Remis-Flag (unverändert gegenüber dem bisherigen Verhalten).
             if (winner != null) {
                 isDraw = false
                 drawOfferPending = false
@@ -1237,21 +1366,61 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
             }
             resetRepetitionHistory()
         } else {
-            for (i in 0 until repetitions.length()) {
-                val entry = repetitions.getJSONObject(i)
-                val key = entry.getString("key")
-                val count = entry.getInt("count")
-                if (key.isNotEmpty() && count > 0) positionRepetitions[key] = count
-            }
+            positionRepetitions.putAll(s.repetitions)
         }
-        // Letzter Zug für die Gegnerzug-Hervorhebung: optionales Feld; fehlt
-        // es, wird eine vorherige Hervorhebung explizit zurückgesetzt.
-        deserializedLastMove = root.optJSONObject("lastMove")?.let { o ->
-            val from = allPiles.getOrNull(o.optInt("from", -1))
-            val to = allPiles.getOrNull(o.optInt("to", -1))
-            val player = o.optInt("player", -1)
-            if (from != null && to != null && player in 0..1) LastMove(from, to, player) else null
+        deserializedLastMove = s.lastMove
+    }
+
+    /** Parst eine Stapel-Liste; die Anzahl muss exakt [expectedPiles] entsprechen. */
+    private fun parsePiles(array: JSONArray, expectedPiles: Int, name: String): List<List<Card>> {
+        require(array.length() == expectedPiles) {
+            "$name: $expectedPiles Stapel erwartet, ${array.length()} geliefert"
         }
+        return List(expectedPiles) { i ->
+            val cards = array.getJSONArray(i)
+            List(cards.length()) { j -> parseCardJson(cards.getJSONObject(j), faceUpOptional = false) }
+        }
+    }
+
+    /**
+     * Parst und validiert eine Karte (Rang 1..13, Owner 0..1).
+     * [faceUpOptional] = true entspricht dem früheren cardFromJson-Verhalten
+     * für lastStopp-Karten (fehlendes faceUp = false).
+     */
+    private fun parseCardJson(c: JSONObject, faceUpOptional: Boolean): Card {
+        val card = Card(
+            suit = Suit.valueOf(c.getString("suit")),
+            rank = c.getInt("rank"),
+            owner = c.getInt("owner"),
+            faceUp = if (faceUpOptional) c.optBoolean("faceUp", false) else c.getBoolean("faceUp")
+        )
+        require(card.rank in 1..13) { "Kartenrang außerhalb 1..13: ${card.rank}" }
+        require(card.owner in 0..1) { "Karten-Owner außerhalb 0..1: ${card.owner}" }
+        return card
+    }
+
+    /** Parst und validiert das optionale lastStopp-Objekt (Indizes gegen allPiles). */
+    private fun parseStoppInfo(st: JSONObject): StoppInfo {
+        val offender = st.getInt("offender")
+        val caller = st.getInt("caller")
+        require(offender in 0..1) { "lastStopp.offender außerhalb 0..1: $offender" }
+        require(caller in 0..1) { "lastStopp.caller außerhalb 0..1: $caller" }
+        fun pileRef(key: String): Pile? {
+            val index = st.optInt(key, -1)
+            if (index < 0) return null
+            return allPiles.getOrNull(index)
+                ?: throw IllegalArgumentException("lastStopp.$key außerhalb der Stapel: $index")
+        }
+        return StoppInfo(
+            offender = offender,
+            caller = caller,
+            playedCard = st.optJSONObject("playedCard")?.let { parseCardJson(it, faceUpOptional = true) },
+            playedFrom = pileRef("playedFrom"),
+            playedTo = pileRef("playedTo"),
+            missedCard = st.optJSONObject("missedCard")?.let { parseCardJson(it, faceUpOptional = true) },
+            missedFrom = pileRef("missedFrom"),
+            missedTo = pileRef("missedTo")
+        )
     }
 
     private fun cardToJson(card: Card): JSONObject = JSONObject()
@@ -1259,13 +1428,6 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         .put("rank", card.rank)
         .put("owner", card.owner)
         .put("faceUp", card.faceUp)
-
-    private fun cardFromJson(c: JSONObject): Card = Card(
-        suit = Suit.valueOf(c.getString("suit")),
-        rank = c.getInt("rank"),
-        owner = c.getInt("owner"),
-        faceUp = c.optBoolean("faceUp", false)
-    )
 
     private fun pilesToJson(piles: List<Pile>): JSONArray {
         val pilesArray = JSONArray()
@@ -1283,20 +1445,11 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         return pilesArray
     }
 
-    private fun restorePiles(piles: List<Pile>, pilesArray: JSONArray) {
+    /** Übernimmt validierte Karten in die bestehenden Stapel (Identität bleibt erhalten). */
+    private fun restorePiles(piles: List<Pile>, cards: List<List<Card>>) {
         for (i in piles.indices) {
-            val cards = pilesArray.getJSONArray(i)
-            val pile = piles[i]
-            pile.cards.clear()
-            for (j in 0 until cards.length()) {
-                val c = cards.getJSONObject(j)
-                pile.cards.add(Card(
-                    suit = Suit.valueOf(c.getString("suit")),
-                    rank = c.getInt("rank"),
-                    owner = c.getInt("owner"),
-                    faceUp = c.getBoolean("faceUp")
-                ))
-            }
+            piles[i].cards.clear()
+            piles[i].cards.addAll(cards[i])
         }
     }
 

@@ -45,6 +45,9 @@ object LobbyProtocol {
     const val ERR_ROOM_FULL = "room_full"
     const val ERR_SERVER_FULL = "server_full"
 
+    /** Zu viele join-Versuche von derselben IP im Zeitfenster des Servers. */
+    const val ERR_RATE_LIMITED = "rate_limited"
+
     /** Raumcodes: 4 Zeichen aus einem ohne Verwechslung lesbaren Alphabet (kein O/0, I/1). */
     const val ROOM_LENGTH = 4
     const val ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"

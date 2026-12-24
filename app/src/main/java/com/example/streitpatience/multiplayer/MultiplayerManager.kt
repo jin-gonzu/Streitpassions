@@ -216,7 +216,7 @@ class MultiplayerManager(
             stop(notify = false)
             return
         }
-        peerName = message.payload.optString("name").ifBlank { "?" }
+        peerName = MultiplayerProtocol.sanitizeDisplayName(message.payload.optString("name"))
         val wasPlaying = _state.value is UiState.Playing
         _state.value = UiState.Playing(peerName ?: "?", localPlayer ?: 0)
         if (!wasPlaying) {

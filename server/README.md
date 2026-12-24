@@ -120,4 +120,12 @@ Danach lauscht der Server auf `<pi3-ip>:8080`. In der App im Startmenü
 - Internet-Phase: nur TLS-Port weiterleiten, nie 8080 (Klartext) öffnen.
 - Raumcode (4 Zeichen) ist die einzige „Auth“ – für Freundschaftspartien
   ausreichend. Der Server limitiert Zeilenlänge (256 KB) und Raumzahl (1000).
+- DoS-Schutz: max. 64 gleichzeitig offene Verbindungen (`maxConnections`),
+  Überschreitung wird sofort getrennt, bevor ein Thread gespawnt wird.
+- Brute-Force-Schutz: max. 30 join-Versuche pro Absender-IP und 60 s
+  (`maxJoinsPerWindow`/`joinWindowMillis`); Überschreitung antwortet mit
+  `error`/`rate_limited` und trennt die Verbindung.
+- Keystore-Passwort nur aus `TLS_KEYSTORE_PASSWORD` oder der Datei laut
+  `TLS_KEYSTORE_PASSWORD_FILE` – niemals als Kommandozeilen-Argument
+  (in `ps` lesbar).
 - Der Server loggt nur Raum-/Verbindungsereignisse, keine Spielinhalte.

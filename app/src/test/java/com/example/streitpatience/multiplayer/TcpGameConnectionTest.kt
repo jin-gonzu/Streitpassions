@@ -192,4 +192,27 @@ class TcpGameConnectionTest {
         assertEquals("disc:null", poll(events))
         conn.close()
     }
+
+    @Test
+    fun `uebergrosse Zeile vom Server trennt die Verbindung (OOM-Schutz)`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            // 300 KB ohne Zeilenumbruch: ueberschreitet das Client-Limit (256K).
+            // Ein bösartiger Server/MITM darf den Client so nicht in OOM treiben.
+            writer.write("x".repeat(300_000) + "\n")
+            writer.flush()
+            // Server haelt die Verbindung offen; der Client muss selbst trennen
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:0:null:true", poll(events))
+        val disc = poll(events)
+        assertTrue("Erwartet disc-Event nach uebergrosser Zeile, bekam: $disc", disc.startsWith("disc:"))
+        conn.close()
+    }
 }
