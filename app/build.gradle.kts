@@ -8,7 +8,7 @@ val keystorePropertiesFile = rootProject.file("keystore.properties")
 
 android {
     namespace = "com.example.streitpatience"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.example.streitpatience"
