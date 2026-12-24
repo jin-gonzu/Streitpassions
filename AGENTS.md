@@ -982,6 +982,7 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 | [Datum] | minSdk = 26 festlegen | Mistral Vibe |
 | 2026-12-12 | Tag-Formate `vX.Y` und `vX.Y.Z` erlaubt (release.yml + Doku); Patch fehlt ⇒ 0 | Mistral Vibe |
 | 2026-12-13 | UI-Konvention präzisiert: Spielbrett = Custom View/Canvas (programmatisch), Neben-Screens (Startmenü, Settings, Splash, Dialoge) = XML-Layouts mit `findViewById`; ViewBinding bleibt deaktiviert | Mistral Vibe |
+| 2026-12-24 | Remis- und KI-Simulations-Erkenntnisse als Projekt-Notiz dokumentiert | Mistral Vibe |
 
 ---
 
@@ -992,7 +993,14 @@ keytool -genkeypair -v -keystore boulder-release.keystore \
 - **Self-Update:** ✅ Soll implementiert werden
 - **minSdk:** ✅ API 26 (Android 8.0)
 
+### Remis- und KI-Simulations-Erkenntnisse (2026-12-24)
+
+- **Remis-Regel nicht zur Ergebnis-Kosmetik abschalten:** Die dritte vollständige Stellung öffnet bei Menschen einen Dialog; Ablehnen setzt den Wiederholungszähler auf 0, KI-vs-KI nimmt automatisch an. Echte Sackgassen und vermeidbare KI-Schleifen können gemischt vorkommen.
+- **Simulationsfenster:** Standard bleibt 150 Aktionen, `easy-long.sh` derzeit 300. Bei 1000 Aktionen und 100 Seeds ergab EASY/EASY 42 Siege, 51 `REMIS`, 7 `LIMIT`. HARD/EASY in beiden Seitenversionen (200 Partien) ergab 169 HARD-Siege, 9 EASY-Siege, 20 `REMIS`, 2 `LIMIT`, 0 Fehler.
+- **Ein-Karten-Analyse:** In den zehn untersuchten Remis-Endständen von EASY (p0) gegen HARD (p1) zählt `rest` Hand + Waste + Reserve zusammen. Nur fünf HARD-Seiten hatten insgesamt eine Karte; vier lagen auf dem Waste, eine lag verdeckt auf der Hand. Bei allen fünf hatte die letzte eigene Karte auch nach dem Aufdecken kein Fortschrittsziel, nur die eigene Ablage als Parkaktion.
+- **Grenzen der Suche:** Eine begrenzte kooperative Suche bei deaktivierter Remis-Unterbrechung fand für HARD bei Seeds 12/57/60 eigene Fortschritte nach 5/7/20 Aktionen (Seed 60 sogar einen Siegpfad), bei Seeds 59/88 keinen bis Tiefe 20. Das beweist nicht, dass die aktuelle KI diese Pfade findet. Für eine belastbare Klassifikation legale Fortschrittsalternativen direkt vor `recordPositionRepetition()` protokollieren, nicht nur den Endzustand auswerten.
+
 ---
 
 *Erstellt von: Mistral Vibe*
-*Letzte Aktualisierung: 2026-12-12*
+*Letzte Aktualisierung: 2026-12-24*
