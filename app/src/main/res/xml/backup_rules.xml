@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ausschlüsse für die alte Auto-Backup-Regel von Android 5.1 bis 11. -->
+<!-- Auto Backup (Android 5.1 bis 11): bewusst KEINE Ausschlüsse –
+     alle App-Daten (SharedPreferences: Spielstand, Spielernamen,
+     Punkte) werden gesichert. Entscheidung aus Security-Audit 12/2026;
+     zum Ausschließen hier <exclude>-Regeln ergänzen. -->
 <full-backup-content />

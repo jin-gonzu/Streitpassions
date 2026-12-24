@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ausschlüsse für Cloud-Backup und Gerätetransfer ab Android 12. -->
+<!-- Cloud-Backup und Gerätetransfer (ab Android 12): bewusst KEINE
+     Ausschlüsse – alle App-Daten (SharedPreferences: Spielstand,
+     Spielernamen, Punkte) werden in das Google-Konto des Nutzers
+     gesichert bzw. bei der Geräteeinrichtung übertragen. Entscheidung
+     aus Security-Audit 12/2026; zum Ausschließen hier
+     <exclude>-Regeln ergänzen. -->
 <data-extraction-rules>
     <cloud-backup />
     <device-transfer />

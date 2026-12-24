@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # Haelt die SHA-gepinnten GitHub Actions aktuell (Security-Audit 12/2026:
+  # Actions sind auf Commit-SHAs gepinnt statt auf bewegliche Major-Tags).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  # Haelt Gradle-/Android-Dependencies aktuell.
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
