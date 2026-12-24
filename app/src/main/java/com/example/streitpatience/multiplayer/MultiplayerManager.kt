@@ -64,6 +64,12 @@ class MultiplayerManager(
     /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
     private var onlineName: String? = null
 
+    /** Anzeigename des Gegners aus dem hello-Handshake (null vor Sitzungsstart). */
+    val peerDisplayName: String? get() = peerName
+
+    /** Eigener Anzeigename der laufenden Online-Sitzung (null außerhalb). */
+    val localDisplayName: String? get() = onlineName
+
     // ========== Sitzung starten ==========
 
     /**

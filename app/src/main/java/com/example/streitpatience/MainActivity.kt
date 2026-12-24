@@ -858,6 +858,18 @@ class MainActivity : Activity() {
             zonesGameView.localPlayer = localPlayer
             extraGameView.localPlayer = localPlayer
             extraVerticalGameView.localPlayer = localPlayer
+            // Online-Namen aus dem hello-Handshake auf die Views anwenden:
+            // eigener Name auf den eigenen Spieler-Index, Gegnername auf den anderen.
+            val myName = multiplayerManager.localDisplayName
+            val otherName = multiplayerManager.peerDisplayName
+            if (myName != null && otherName != null) {
+                val redName = if (localPlayer == 0) myName else otherName
+                val blackName = if (localPlayer == 0) otherName else myName
+                gameView.setPlayerNames(redName, blackName)
+                zonesGameView.setPlayerNames(redName, blackName)
+                extraGameView.setPlayerNames(redName, blackName)
+                extraVerticalGameView.setPlayerNames(redName, blackName)
+            }
             startMenuController.startMenu.visibility = View.GONE
             gameStarted = true
             if (localPlayer == 0) {

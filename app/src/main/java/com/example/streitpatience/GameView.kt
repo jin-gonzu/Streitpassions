@@ -120,12 +120,15 @@ class GameView(context: Context) : BaseGameView(context) {
 
     /**
      * Multiplayer: 0 oder 1 = lokaler Spieler (sitzt unten), null = lokaler
-     * 2-Spieler-Modus am selben Gerät. Löst ein Neu-Layout aus.
+     * 2-Spieler-Modus am selben Gerät. Berechnet das Layout sofort neu –
+     * requestLayout() allein löst onSizeChanged nur bei echter Größenänderung
+     * aus, wodurch eine geänderte Perspektive (Zonen-Tausch) nie sichtbar würde.
      */
     override var localPlayer: Int? = null
         set(value) {
             field = value
-            requestLayout()
+            if (width > 0 && height > 0) onSizeChanged(width, height, width, height)
+            invalidate()
         }
 
     /**
