@@ -67,12 +67,11 @@
     <string name="mp_online_title_host">Online hosten</string>
     <string name="mp_online_title_join">Online beitreten</string>
     <string name="mp_online_server_label">Server</string>
-    <string name="mp_online_server_hint">host:port, z. B. 192.168.178.20:8080</string>
+    <string name="mp_online_server_hint">host:port, z. B. meine-domain.de:8443 (TLS)</string>
     <string name="mp_online_name_label">Dein Name</string>
     <string name="mp_online_name_hint">Name</string>
     <string name="mp_online_room_label">Raumcode</string>
     <string name="mp_online_room_hint">z. B. K7XQ</string>
-    <string name="mp_online_tls">TLS-Verschlüsselung (für Internet)</string>
     <string name="mp_online_create">Raum erstellen</string>
     <string name="mp_online_join_button">Beitreten</string>
     <string name="mp_online_waiting_title">Warte auf Mitspieler…</string>

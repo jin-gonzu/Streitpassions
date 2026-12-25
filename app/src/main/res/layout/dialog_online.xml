@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Online-Multiplayer-Dialog (Neben-Screen): XML-Layout gemäß UI-Konvention
      in AGENTS.md, im Onboarding-Design (runde CardWhite-Karte, Kopf mit
-     Icon-Kasten + Titel, beige Eingabefelder, Switch, Terrakotta-Primärbutton).
+     Icon-Kasten + Titel, beige Eingabefelder, Terrakotta-Primärbutton).
      Wird von MultiplayerController per findViewById befüllt: Server-Adresse,
-     Anzeigename, Raumcode, TLS-Flag. Titel, Icon und Primärbutton-Text hängen
-     am Modus (Host ♥ / Gast ♦, Spiegelung der Startmenü-Buttons). -->
+     Anzeigename, Raumcode. Titel, Icon und Primärbutton-Text hängen
+     am Modus (Host ♥ / Gast ♦, Spiegelung der Startmenü-Buttons).
+     Die Verbindung läuft immer mit TLS (kein Schalter mehr, siehe
+     MultiplayerController). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -153,32 +155,6 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
-    </LinearLayout>
-
-    <!-- TLS-Schalter: Label links, Switch rechts (Farben wie Hausregeln) -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="12dp"
-            android:text="@string/mp_online_tls"
-            android:textColor="@color/onboarding_ink"
-            android:textSize="14sp" />
-
-        <Switch
-            android:id="@+id/online_tls"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="@string/mp_online_tls"
-            android:thumbTint="@color/switch_thumb"
-            android:trackTint="@color/switch_track" />
     </LinearLayout>
 
     <!-- Button-Row: Schließen (dezent) + Primärbutton (Terrakotta) -->

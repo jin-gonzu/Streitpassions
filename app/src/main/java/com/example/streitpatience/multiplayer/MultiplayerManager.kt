@@ -34,8 +34,8 @@ import kotlinx.coroutines.flow.StateFlow
  * der das alte Socket offen hält) dürfen eine neuere Sitzung weder
  * schließen noch deren State verändern.
  *
- * Transport: TCP zum Online-Relay-Server ([TcpGameConnection],
- * [connectOnline] mit Raumcode – LAN und später TLS übers Internet).
+ * Transport: TCP mit TLS zum Online-Relay-Server ([TcpGameConnection],
+ * [connectOnline] mit Raumcode – immer verschlüsselt, kein Klartext mehr).
  */
 class MultiplayerManager(
     private val context: Context
@@ -124,13 +124,16 @@ class MultiplayerManager(
      * (Rejoin): Der Beitretende übernimmt den freien Slot und wartet in
      * [UiState.Connecting] auf Handshake + Spielstand des Verbleibenden.
      *
-     * @param host Server-Adresse (LAN-IP oder Domain)
-     * @param port Server-Port (LAN z. B. 8080, TLS z. B. 8443)
+     * @param host Server-Adresse (Domain mit TLS-Zertifikat)
+     * @param port Server-Port (TLS, z. B. 8443)
      * @param room Raumcode (4 Zeichen); legt den Raum an, falls nicht vorhanden
      * @param playerName Anzeigename für den hello-Handshake
-     * @param tls true = TLS mit Zertifikats- und Hostname-Prüfung (Internet-Phase)
+     *
+     * Die Verbindung läuft immer mit TLS (Zertifikats- und Hostname-Prüfung
+     * im Transport) – es gibt seit dem Wegfall des TLS-Schalters keinen
+     * Klartext-Modus mehr in der App.
      */
-    fun connectOnline(host: String, port: Int, room: String, playerName: String, tls: Boolean) {
+    fun connectOnline(host: String, port: Int, room: String, playerName: String) {
         stop(notify = false)
         onlineName = playerName
         val code = MultiplayerProtocol.normalizeRoomCode(room)
@@ -144,7 +147,7 @@ class MultiplayerManager(
             port = port,
             room = code,
             playerName = playerName,
-            tls = tls,
+            tls = true,
             onJoined = { slot, peer, roomHost ->
                 if (session.isCurrent(conn)) {
                     localPlayer = slot

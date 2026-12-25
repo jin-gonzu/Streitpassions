@@ -7,18 +7,21 @@ import java.net.URLEncoder
 
 /**
  * Inhalt eines geparsten Join-Links (Deep Link „Partie teilen“):
- * Server-Adresse, Raumcode und TLS-Flag für den vorbefüllten Online-Dialog.
+ * Server-Adresse und Raumcode für den vorbefüllten Online-Dialog.
+ * Die Verbindung läuft immer mit TLS – ein TLS-Flag gibt es nicht mehr.
  */
-data class JoinLinkData(val host: String, val port: Int, val room: String, val tls: Boolean)
+data class JoinLinkData(val host: String, val port: Int, val room: String)
 
 /**
  * Baut und parst die Join-Links der Funktion „Partie teilen“.
  *
- * Format: `https://<linkHost>/join?server=<host>:<port>&room=<CODE>[&tls=1]`
+ * Format: `https://<linkHost>/join?server=<host>:<port>&room=<CODE>`
  * – der Link-Host ist die per App Link verknüpfte Domain (BuildConfig.
  * JOIN_LINK_HOST / Manifest-Placeholder `joinLinkHost`, siehe
  * app/build.gradle.kts), NICHT der Spiel-Server; Server-Adresse und Raumcode
- * stehen in den Query-Parametern.
+ * stehen in den Query-Parametern. Frühere Links mit optionalem `&tls=1`
+ * (aus der Zeit mit TLS-Schalter) werden beim Parsen weiterhin akzeptiert,
+ * das Flag wird ignoriert – TLS ist seitdem immer aktiv.
  *
  * Bewusst reine JVM-Logik (java.net.URI statt android.net.Uri), damit sie in
  * [JoinLinkTest] ohne Android-Framework testbar bleibt. Das Parsen validiert
@@ -30,13 +33,12 @@ object JoinLink {
     /** Pfad der Join-Links; muss zum intent-filter im Manifest passen. */
     const val PATH = "/join"
 
-    /** Baut einen teilbaren Join-Link für eine gehostete Partie. */
-    fun build(linkHost: String, serverHost: String, serverPort: Int, room: String, tls: Boolean): String {
+    /** Baut einen teilbaren Join-Link für eine gehostete Partie (immer TLS). */
+    fun build(linkHost: String, serverHost: String, serverPort: Int, room: String): String {
         val query = StringBuilder("server=")
             .append(encode("$serverHost:$serverPort"))
             .append("&room=")
             .append(encode(MultiplayerProtocol.normalizeRoomCode(room)))
-        if (tls) query.append("&tls=1")
         return "https://$linkHost$PATH?$query"
     }
 
@@ -64,8 +66,9 @@ object JoinLink {
             ?.let { MultiplayerProtocol.normalizeRoomCode(it) }
             ?: return null
         if (!MultiplayerProtocol.isValidRoomCode(room)) return null
-        val tls = params["tls"] == "1" || params["tls"]?.equals("true", ignoreCase = true) == true
-        return JoinLinkData(server.first, server.second, room, tls)
+        // Ein altes "tls"-Flag (aus Links der Zeit mit TLS-Schalter) wird
+        // bewusst ignoriert: Die Verbindung läuft seit jeher immer mit TLS.
+        return JoinLinkData(server.first, server.second, room)
     }
 
     /** Query-String in eine Map zerlegen; null bei kaputter Kodierung. */

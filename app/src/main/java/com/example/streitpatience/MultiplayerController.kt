@@ -8,7 +8,6 @@ import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,9 +17,11 @@ import com.example.streitpatience.multiplayer.MultiplayerProtocol
 
 /**
  * Multiplayer-Koordination der MainActivity (ausgelagert): zeigt den
- * Online-Dialog (Server-Adresse, Name, Raumcode, TLS) über den
+ * Online-Dialog (Server-Adresse, Name, Raumcode) über den
  * Relay-Server (server/-Modul) – [startOnlineHost]/[startOnlineJoin] –,
  * die Verbindungs-/Fehler-Dialoge und beendet Sitzungen sauber.
+ * Die Verbindung läuft immer mit TLS (Zertifikats- und Hostname-Prüfung
+ * im Transport); es gibt keinen Klartext-Modus mehr in der App.
  *
  * Die Verdrahtung zwischen Verbindung und Spielzustand (Synchronisation,
  * Neustart, localPlayer auf den Layout-Views) bleibt über den
@@ -41,7 +42,6 @@ internal class MultiplayerController(
     // teilen“). Der Raumcode kommt aus dem UiState, nicht von hier.
     private var onlineHost: String? = null
     private var onlinePort: Int = OnlineSettings.DEFAULT_PORT
-    private var onlineTls: Boolean = false
 
     /** Online-Dialog im Host-Modus: Raumcode wird vorbelegt/erzeugt. */
     fun startOnlineHost() = showOnlineDialog(hostMode = true)
@@ -60,7 +60,7 @@ internal class MultiplayerController(
      * Online-Dialog im Onboarding-Design (runde CardWhite-Karte wie im
      * [OnboardingDialogController]): Kopf mit Icon-Kasten (Host ♥ / Gast ♦,
      * Spiegelung der Startmenü-Buttons) und modusabhängigem Titel, beige
-     * Eingabefelder, TLS-Switch, Terrakotta-Primärbutton. Abbrechbar per
+     * Eingabefelder, Terrakotta-Primärbutton. Abbrechbar per
      * Tippen neben den Dialog oder Zurück-Taste.
      * Host-Modus: Raumcode wird zufällig vorbelegt („Raum erstellen“).
      * Eingaben werden in [OnlineSettings] persistiert; bei Fehleingabe bleibt
@@ -82,18 +82,15 @@ internal class MultiplayerController(
         val serverInput = dialog.findViewById<EditText>(R.id.online_server)
         val nameInput = dialog.findViewById<EditText>(R.id.online_name)
         val roomInput = dialog.findViewById<EditText>(R.id.online_room)
-        val tlsBox = dialog.findViewById<CompoundButton>(R.id.online_tls)
         serverInput.setText(settings.loadServer())
         nameInput.setText(settings.loadName())
-        tlsBox.isChecked = settings.loadTls()
         if (hostMode) roomInput.setText(MultiplayerProtocol.randomRoomCode())
-        // Join-Link („Partie teilen“): Server, Raumcode und TLS aus dem Link
+        // Join-Link („Partie teilen“): Server und Raumcode aus dem Link
         // vorbelegen – überschreibt die gespeicherten Einstellungen nur in
         // den Feldern, persistiert wird erst beim Bestätigen.
         if (prefill != null) {
             serverInput.setText("${prefill.host}:${prefill.port}")
             roomInput.setText(prefill.room)
-            tlsBox.isChecked = prefill.tls
         }
 
         // Kopf und Primärbutton spiegeln den Modus (Host ♥ / Gast ♦)
@@ -123,15 +120,14 @@ internal class MultiplayerController(
                 return@setOnClickListener
             }
             val name = nameInput.text.toString().trim().ifEmpty { "Spieler" }
-            settings.save(serverInput.text.toString().trim(), name, tlsBox.isChecked)
+            settings.save(serverInput.text.toString().trim(), name)
             dialog.dismiss()
             if (mpDialog === dialog) mpDialog = null
             // Parameter merken, damit die Warte-Dialoge einen Join-Link
             // zum Teilen bauen können
             onlineHost = server.first
             onlinePort = server.second
-            onlineTls = tlsBox.isChecked
-            manager.connectOnline(server.first, server.second, room, name, tlsBox.isChecked)
+            manager.connectOnline(server.first, server.second, room, name)
         }
 
         // Referenz aufräumen, auch wenn der Dialog abgebrochen wird
@@ -245,7 +241,7 @@ internal class MultiplayerController(
      * Verbindungsparameter einer laufenden Online-Sitzung bekannt sind. */
     private fun buildShareLink(room: String): String? {
         val host = onlineHost ?: return null
-        return JoinLink.build(BuildConfig.JOIN_LINK_HOST, host, onlinePort, room, onlineTls)
+        return JoinLink.build(BuildConfig.JOIN_LINK_HOST, host, onlinePort, room)
     }
 
     /** Öffnet das Android-Share-Sheet, um einen Text (Join-Link) zu verschicken. */

@@ -3,8 +3,8 @@
 Die App-Version mit diesem Feature kann gehostete Online-Partien als Link
 teilen (Share-Button im Warte-Dialog → WhatsApp, Signal, SMS …). Tippt der
 Empfänger auf den Link, öffnet sich die App direkt mit vorbefülltem
-Online-Dialog (Server, Raumcode, TLS) – er bestätigt nur noch mit seinem
-Namen.
+Online-Dialog (Server, Raumcode) – er bestätigt nur noch mit seinem
+Namen. Die Verbindung läuft immer mit TLS.
 
 Technisch ist das ein **Android App Link**: `https://<link-domain>/join?...`.
 Damit Android den Link der App zuordnet statt den Browser zu öffnen, muss die
@@ -15,8 +15,12 @@ Einsatz noch aussteht** – im Code ist alles vorbereitet.
 ## Link-Format
 
 ```
-https://<link-domain>/join?server=<host>:<port>&room=<CODE>[&tls=1]
+https://<link-domain>/join?server=<host>:<port>&room=<CODE>
 ```
+
+Frühere Links mit optionalem `&tls=1` (aus der Zeit mit TLS-Schalter in der
+App) werden beim Parsen weiterhin akzeptiert – das Flag wird ignoriert, da
+die App seitdem immer mit TLS verbindet.
 
 - `<link-domain>` ist **nicht** der Spiel-Server, sondern eine beliebige
   HTTPS-Domain, die du kontrollierst (siehe unten). Server-Adresse und

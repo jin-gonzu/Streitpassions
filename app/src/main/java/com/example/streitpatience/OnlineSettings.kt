@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * Persistiert die Online-Multiplayer-Einstellungen (Server-Adresse, Name,
- * TLS-Flag) in SharedPreferences – Vorbelegung für den Online-Dialog.
- * Analoger Aufbau wie [GameSettings].
+ * Persistiert die Online-Multiplayer-Einstellungen (Server-Adresse, Name)
+ * in SharedPreferences – Vorbelegung für den Online-Dialog.
+ * Analoger Aufbau wie [GameSettings]. Die Verbindung läuft seit dem
+ * Wegfall des TLS-Schalters immer mit TLS; ein Flag wird nicht mehr
+ * persistiert (ein alter "tls"-Eintrag in den Prefs ist wirkungslos).
  */
 class OnlineSettings internal constructor(private val prefs: SharedPreferences) {
 
@@ -16,13 +18,11 @@ class OnlineSettings internal constructor(private val prefs: SharedPreferences) 
 
     fun loadServer(): String = prefs.getString(KEY_SERVER, "") ?: ""
     fun loadName(): String = prefs.getString(KEY_NAME, "") ?: ""
-    fun loadTls(): Boolean = prefs.getBoolean(KEY_TLS, false)
 
-    fun save(server: String, name: String, tls: Boolean) {
+    fun save(server: String, name: String) {
         prefs.edit()
             .putString(KEY_SERVER, server)
             .putString(KEY_NAME, name)
-            .putBoolean(KEY_TLS, tls)
             .apply()
     }
 
@@ -30,9 +30,10 @@ class OnlineSettings internal constructor(private val prefs: SharedPreferences) 
         private const val PREFS_NAME = "streitpatience_online"
         private const val KEY_SERVER = "server"
         private const val KEY_NAME = "name"
-        private const val KEY_TLS = "tls"
 
-        const val DEFAULT_PORT = 8080
+        /** Default-Port ohne explizite Angabe: 8443 (TLS-Konvention, da die
+         *  Verbindung immer mit TLS läuft; 8080 war die Klartext-Konvention). */
+        const val DEFAULT_PORT = 8443
 
         /**
          * Parst eine Server-Eingabe der Form `host` oder `host:port`

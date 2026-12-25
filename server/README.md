@@ -82,9 +82,13 @@ Danach lauscht der Server auf `<pi3-ip>:8080`. In der App im Startmenü
 `z. B. 192.168.178.20:8080` eintragen. Statische IP für den Pi 3 im Router
 (DHCP-Reservierung) vergeben, damit die Adresse stabil bleibt.
 
-**Wichtig:** Klartext ist nur in Debug-Builds und ausschließlich zu lokalen/
-privaten/link-local Adressen erlaubt. Release-Builds erfordern TLS; für eine
-produktive LAN-Nutzung daher den folgenden TLS-Abschnitt verwenden.
+**Wichtig:** Die App verbindet seit dem Wegfall des TLS-Schalters **immer
+mit TLS** – der Klartext-Schnellstart oben funktioniert mit aktuellen
+App-Versionen nicht mehr (der TLS-Handshake gegen einen Klartext-Server
+schlägt fehl). Für die Nutzung mit der App daher den folgenden
+TLS-Abschnitt verwenden. (Klartext bleibt nur als Transport-Option in
+Debug-Builds zu lokalen Adressen bestehen, wird von der App aber nicht
+mehr angeboten.)
 
 ## TLS + Portweiterleitung (Release/Internet)
 
@@ -113,17 +117,19 @@ produktive LAN-Nutzung daher den folgenden TLS-Abschnitt verwenden.
    ```
    und `ExecStart=/opt/streitpatience-server/bin/server --port 8443`.
 5. **Portweiterleitung** im Router: TCP 8443 → Pi 3:8443.
-6. In der App Server `streitpatience.duckdns.org:8443` eintragen und
-   **TLS-Verschlüsselung** aktivieren. Android vertraut Let's Encrypt
+6. In der App Server `streitpatience.duckdns.org:8443` eintragen – die
+   App verbindet immer mit TLS (es gibt keinen Schalter mehr). Android
+   vertraut Let's Encrypt
    (ISRG Root X1) ab Android 7.1.1 – minSdk 26 ist also fein.
    Zertifikat-Erneuerung (certbot renew) ggf. automatisieren und den
    Service danach neu starten (`ExecStartPost`/Cron + `systemctl restart`).
 
 ## Sicherheit
 
-- Release: TLS ist Pflicht. Debug: Klartext nur zu Loopback-, privaten,
-  site-local-, link-local- und IPv6-ULA-Zielen; öffentliche Ziele werden
-  bereits vor dem Connect abgelehnt.
+- App: verbindet immer mit TLS (kein Klartext-Schalter mehr). Transport:
+  Release-Builds lehnen Klartext generell ab; Debug-Builds erlauben ihn
+  nur zu Loopback-, privaten, site-local-, link-local- und IPv6-ULA-Zielen –
+  öffentliche Ziele werden bereits vor dem Connect abgelehnt.
 - Internet: nur TLS-Port weiterleiten, nie 8080 (Klartext) öffnen.
 - Relay-Allowlist: Nur `hello`/`new`/`state`/`bye`/`stopp` werden weitergeleitet;
   reservierte Lobby-Typen, unbekannte Typen und fehlerhaftes JSON verwirft der Server.

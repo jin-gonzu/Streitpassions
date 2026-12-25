@@ -14,10 +14,10 @@ class JoinLinkTest {
     private val linkHost = "join.example.org"
 
     @Test
-    fun `build und parse sind roundtrip-fähig (mit TLS)`() {
-        val link = JoinLink.build(linkHost, "example.org", 8443, "K7XQ", tls = true)
+    fun `build und parse sind roundtrip-fähig`() {
+        val link = JoinLink.build(linkHost, "example.org", 8443, "K7XQ")
         assertEquals(
-            "https://join.example.org/join?server=example.org%3A8443&room=K7XQ&tls=1",
+            "https://join.example.org/join?server=example.org%3A8443&room=K7XQ",
             link
         )
         val data = JoinLink.parse(link)
@@ -25,23 +25,27 @@ class JoinLinkTest {
         assertEquals("example.org", data!!.host)
         assertEquals(8443, data.port)
         assertEquals("K7XQ", data.room)
-        assertTrue(data.tls)
     }
 
     @Test
-    fun `build und parse sind roundtrip-fähig (ohne TLS, LAN-IP)`() {
-        val link = JoinLink.build(linkHost, "192.168.178.20", 8080, "J5YD", tls = false)
+    fun `build enthält kein TLS-Flag (TLS ist immer aktiv)`() {
+        val link = JoinLink.build(linkHost, "example.org", 8443, "K7XQ")
+        assertFalse(link.contains("tls"))
+    }
+
+    @Test
+    fun `build und parse sind roundtrip-fähig (LAN-IP als Server)`() {
+        val link = JoinLink.build(linkHost, "192.168.178.20", 8443, "J5YD")
         val data = JoinLink.parse(link)
         assertNotNull(data)
         assertEquals("192.168.178.20", data!!.host)
-        assertEquals(8080, data.port)
+        assertEquals(8443, data.port)
         assertEquals("J5YD", data.room)
-        assertFalse(data.tls)
     }
 
     @Test
     fun `build normalisiert den Raumcode`() {
-        val link = JoinLink.build(linkHost, "example.org", 8080, "k7xq", tls = false)
+        val link = JoinLink.build(linkHost, "example.org", 8443, "k7xq")
         assertTrue(link.contains("room=K7XQ"))
         assertEquals("K7XQ", JoinLink.parse(link)!!.room)
     }
@@ -52,14 +56,19 @@ class JoinLinkTest {
         assertNotNull(data)
         assertEquals("example.org", data!!.host)
         assertEquals(OnlineSettings.DEFAULT_PORT, data.port)
-        assertFalse(data.tls)
     }
 
     @Test
-    fun `parse akzeptiert tls=true als Alternative zu tls=1`() {
-        val data = JoinLink.parse("https://join.example.org/join?server=example.org:8443&room=K7XQ&tls=true")
-        assertNotNull(data)
-        assertTrue(data!!.tls)
+    fun `parse akzeptiert alte Links mit tls-Flag (wird ignoriert)`() {
+        // Rückwärtskompatibilität: Links aus der Zeit mit TLS-Schalter
+        // (&tls=1 bzw. &tls=true) müssen weiter funktionieren – TLS ist
+        // seit dem Wegfall des Schalters ohnehin immer aktiv.
+        val mitEins = JoinLink.parse("https://join.example.org/join?server=example.org:8443&room=K7XQ&tls=1")
+        assertNotNull(mitEins)
+        assertEquals("K7XQ", mitEins!!.room)
+        val mitTrue = JoinLink.parse("https://join.example.org/join?server=example.org:8443&room=K7XQ&tls=true")
+        assertNotNull(mitTrue)
+        assertEquals("example.org", mitTrue!!.host)
     }
 
     @Test
