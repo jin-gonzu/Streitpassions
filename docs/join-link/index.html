@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Streitpatience – Partie beitreten</title>
+  <!--
+    Fallback-Seite für Join-Links („Partie teilen“), wenn die App noch nicht
+    installiert ist: Der https-Link öffnet im Browser statt in der App.
+    Diese Seite unter https://<link-domain>/join (und ggf. /) veröffentlichen.
+    Setup-Anleitung: docs/join-link/README.md
+  -->
+  <style>
+    body { font-family: sans-serif; background: #185c3c; color: #fff;
+           display: flex; justify-content: center; padding: 24px; }
+    main { max-width: 420px; background: #fdf6ec; color: #33261a;
+           border-radius: 16px; padding: 24px; }
+    h1 { font-size: 20px; margin-top: 0; }
+    .btn { display: block; text-align: center; background: #c05b3a; color: #fff;
+           text-decoration: none; border-radius: 10px; padding: 12px;
+           margin: 12px 0; font-size: 16px; border: none; width: 100%;
+           cursor: pointer; }
+    .secondary { background: none; color: #8a7a68; font-size: 14px; }
+    .hint { font-size: 13px; color: #8a7a68; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>♥ Streitpatience</h1>
+  <p>Du wurdest zu einer Partie eingeladen.</p>
+
+  <a id="openApp" class="btn" href="#">App öffnen und beitreten</a>
+
+  <p class="hint">Klappt das nicht? Installiere zuerst die App, danach
+    funktioniert der Button:</p>
+  <a class="btn secondary"
+     href="https://github.com/jin-gonzu/Streitpassions/releases/latest">
+     App herunterladen (GitHub Releases)
+  </a>
+
+  <p class="hint">Nach der Installation dieses Einladungslink einfach noch
+    einmal antippen.</p>
+</main>
+<script>
+  // Den empfangenen Join-Link als intent:-URL an die App weiterreichen.
+  // Funktioniert in Chrome auf Android; andere Browser zeigen ggf. nichts.
+  (function () {
+    var link = location.href;
+    var intentUrl = link.replace(/^https?:\/\//, 'intent://')
+      + '#Intent;scheme=https;package=com.example.streitpatience;end';
+    document.getElementById('openApp').href = intentUrl;
+  })();
+</script>
+</body>
+</html>

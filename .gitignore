@@ -44,6 +44,8 @@ output.json
 
 # Test results
 *.html
+# Ausnahme: statische Fallback-Seite der Join-Links (Feature „Partie teilen“)
+!docs/join-link/*.html
 
 # Coverage reports
 coverage/
