@@ -38,6 +38,20 @@ class SplashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Join-Link (App Link „Partie teilen“): ohne Splash-Verzögerung an die
+        // MainActivity durchreichen – sie öffnet den vorbefüllten Online-Dialog.
+        // CLEAR_TOP|SINGLE_TOP verhindert einen zweiten MainActivity-Stack,
+        // wenn die App bereits läuft (dann kommt onNewIntent zum Zug).
+        val link = intent?.dataString
+        if (intent?.action == Intent.ACTION_VIEW && !link.isNullOrEmpty()) {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_JOIN_LINK, link)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
+            finish()
+            return
+        }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER

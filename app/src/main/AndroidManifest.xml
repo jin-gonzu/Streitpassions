@@ -26,6 +26,21 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Join-Link („Partie teilen“): https-App-Link auf die in
+                 app/build.gradle.kts konfigurierte Domain (joinLinkHost).
+                 autoVerify verknüpft die Domain über assetlinks.json mit
+                 dieser App; der Link öffnet den vorbefüllten Online-Dialog.
+                 Pfad muss zu JoinLink.PATH passen. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${joinLinkHost}"
+                    android:pathPrefix="/join" />
+            </intent-filter>
         </activity>
 
         <!-- Main Activity - HOCHFORMAT (AGENTS.md-Vorgabe, Issue #16) -->

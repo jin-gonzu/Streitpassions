@@ -76,13 +76,18 @@
     <string name="mp_online_create">Raum erstellen</string>
     <string name="mp_online_join_button">Beitreten</string>
     <string name="mp_online_waiting_title">Warte auf Mitspieler…</string>
-    <string name="mp_online_waiting_hint">Den Code dem Mitspieler geben – der trägt ihn bei „Online beitreten“ ein.</string>
+    <string name="mp_online_waiting_hint">Den Link teilen oder den Code nennen – der Mitspieler trägt ihn bei „Online beitreten“ ein.</string>
     <string name="mp_online_room_invalid">Raumcode: genau 4 Zeichen (A–Z ohne O/I, 2–9)</string>
     <string name="mp_online_server_invalid">Server-Adresse ungültig (host oder host:port)</string>
     <string name="mp_reconnect_title">Verbindung verloren</string>
     <string name="mp_reconnect_hint">Der Raum bleibt offen. Du oder ein Ersatzspieler kann mit diesem Code wieder beitreten – die Partie wird an der aktuellen Stellung fortgesetzt.</string>
     <string name="mp_reconnect_continue">Warten</string>
     <string name="mp_reconnect_quit">Spiel verlassen</string>
+
+    <!-- Join-Link / „Partie teilen“ (App Link, siehe JoinLink.kt) -->
+    <string name="mp_share_button">Link teilen</string>
+    <string name="mp_share_chooser_title">Partie teilen über …</string>
+    <string name="mp_join_link_invalid">Der Link ist ungültig oder unvollständig – bitte Server und Raumcode manuell eingeben.</string>
 
     <!-- Errors -->
     <string name="update_error_host">Server nicht erreichbar</string>

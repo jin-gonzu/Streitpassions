@@ -3,6 +3,7 @@ package com.example.streitpatience
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -15,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
+import android.widget.Toast
 import com.example.streitpatience.multiplayer.MultiplayerManager
 import com.example.streitpatience.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -268,6 +270,32 @@ class MainActivity : Activity() {
                 multiplayerController.handleState(state)
             }
         }
+
+        // Join-Link (App Link), falls die App über „Partie teilen“ geöffnet wurde
+        handleJoinLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleJoinLink(intent)
+    }
+
+    /**
+     * Behandelt einen Join-Link aus [SplashActivity] (App Link „Partie
+     * teilen“): validiert ihn und öffnet den Online-Dialog im Gast-Modus mit
+     * vorbefüllten Server-Daten und Raumcode – der Nutzer bestätigt nur noch
+     * mit seinem Namen. Ungültige Links werden mit einem Hinweis abgelehnt.
+     */
+    private fun handleJoinLink(intent: Intent?) {
+        val link = intent?.getStringExtra(EXTRA_JOIN_LINK) ?: return
+        intent.removeExtra(EXTRA_JOIN_LINK) // jeden Link nur einmal behandeln
+        val data = JoinLink.parse(link)
+        if (data == null) {
+            Toast.makeText(this, getString(R.string.mp_join_link_invalid), Toast.LENGTH_LONG).show()
+            return
+        }
+        multiplayerController.startOnlineJoin(data)
     }
 
     /** True, solange das Startmenü nicht sichtbar ist (Partie im Vordergrund). */
@@ -1049,6 +1077,10 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        // Extra für den Join-Link (App Link „Partie teilen“), den
+        // SplashActivity an diese Activity durchreicht
+        const val EXTRA_JOIN_LINK = "joinLink"
+
         // Keys des savedInstanceState-Bundles (nicht SharedPreferences;
         // persistente Prefs-Keys liegen in GameStateStore)
         private const val KEY_GAME_STATE = "gameState"

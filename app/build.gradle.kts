@@ -6,6 +6,13 @@ plugins {
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 
+// Domain für die Join-Links (App Links, Feature „Partie teilen“).
+// TODO Vor produktiver Nutzung ersetzen: Die Domain muss HTTPS ausliefern
+// und unter /.well-known/assetlinks.json die Verknüpfung zu dieser App
+// deklarieren (Vorlage und Anleitung: docs/join-link/README.md).
+// Derselbe Wert speist den Manifest-Placeholder und BuildConfig.JOIN_LINK_HOST.
+val joinLinkHost = "join.streitpatience.example.org"
+
 android {
     namespace = "com.example.streitpatience"
     compileSdk = 37
@@ -17,6 +24,8 @@ android {
         // Version wird per CI oder lokal überschrieben
         versionCode = (findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 10000
         versionName = (findProperty("VERSION_NAME") as String?) ?: "1.0.0"
+        manifestPlaceholders["joinLinkHost"] = joinLinkHost
+        buildConfigField("String", "JOIN_LINK_HOST", "\"$joinLinkHost\"")
     }
 
     buildFeatures {
