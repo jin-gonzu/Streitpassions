@@ -7,11 +7,11 @@ plugins {
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 
 // Domain für die Join-Links (App Links, Feature „Partie teilen“).
-// TODO Vor produktiver Nutzung ersetzen: Die Domain muss HTTPS ausliefern
-// und unter /.well-known/assetlinks.json die Verknüpfung zu dieser App
-// deklarieren (Vorlage und Anleitung: docs/join-link/README.md).
+// GitHub Pages (Repo jin-gonzu.github.io) liefert unter
+// /.well-known/assetlinks.json die Verknüpfung zu dieser App und unter
+// /join die Fallback-Seite (Setup: docs/join-link/README.md).
 // Derselbe Wert speist den Manifest-Placeholder und BuildConfig.JOIN_LINK_HOST.
-val joinLinkHost = "join.streitpatience.example.org"
+val joinLinkHost = "jin-gonzu.github.io"
 
 android {
     namespace = "com.example.streitpatience"

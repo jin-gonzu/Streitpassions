@@ -9,8 +9,12 @@ Namen. Die Verbindung läuft immer mit TLS.
 Technisch ist das ein **Android App Link**: `https://<link-domain>/join?...`.
 Damit Android den Link der App zuordnet statt den Browser zu öffnen, muss die
 Domain die App über eine Datei `/.well-known/assetlinks.json` verknüpfen.
-**Diese Verknüpfung ist der einzige manuelle Schritt, der vor dem produktiven
-Einsatz noch aussteht** – im Code ist alles vorbereitet.
+**Stand 2026-12-25: eingerichtet und produktiv.** Link-Domain ist
+`jin-gonzu.github.io` (GitHub Pages, Repo `jin-gonzu.github.io`); die
+`assetlinks.json` (Fingerprint gegen die Release-APK v1.5.0 verifiziert) und
+die Fallback-Seite unter `/join` sind veröffentlicht, `joinLinkHost` in
+`app/build.gradle.kts` ist umgestellt. Die Schritte unten dokumentieren den
+einmaligen Einrichtungspfad.
 
 ## Link-Format
 
@@ -32,16 +36,20 @@ die App seitdem immer mit TLS verbindet.
 
 1. **Domain wählen.** Beispiel: `join.deine-domain.de`. Sie muss per HTTPS
    erreichbar sein. Optionen:
-   - **GitHub Pages** (einfachste Variante, kein Server-Umbau): ein
-     öffentliches Repo mit den Dateien aus diesem Ordner, Pages aktivieren,
-     unter `https://<user>.github.io/<repo>/` erreichbar. Eigene Domain per
-     CNAME möglich.
+   - **GitHub Pages** (gewählte Variante, kein Server-Umbau): öffentliches
+     Repo **`jin-gonzu.github.io`** – der Spezialname ist nötig, damit die
+     Seite an der Root läuft (`https://jin-gonzu.github.io/join`); ein normal
+     benanntes Project-Repo läge unter `/<repo>/` und passt nicht zum Pfad
+     `/join`. Pages aktivieren (Source: Branch `main`, Ordner `/ (root)`),
+     eine leere Datei `.nojekyll` ins Repo-Root legen (sonst liefert Pages
+     `/.well-known/` nicht aus, Jekyll ignoriert Punkt-Verzeichnisse).
+     Eigene Domain per CNAME möglich.
    - **Eigener Server** (z. B. der Raspberry Pi mit dem Relay-Server): ein
      kleiner HTTP-Server oder Reverse-Proxy, der `/.well-known/assetlinks.json`
      und `/join` ausliefert.
 2. **Domain im Code eintragen.** In `app/build.gradle.kts` die Variable
-   `joinLinkHost` von `join.streitpatience.example.org` auf die echte Domain
-   ändern. Der Wert speist automatisch den Manifest-Placeholder
+   `joinLinkHost` auf die echte Domain setzen (erledigt 2026-12-25:
+   `jin-gonzu.github.io`). Der Wert speist automatisch den Manifest-Placeholder
    (`AndroidManifest.xml`, intent-filter mit `autoVerify="true"`) und
    `BuildConfig.JOIN_LINK_HOST` (Link-Bau im `MultiplayerController`).
 3. **SHA256-Fingerprint des Release-Keystores ermitteln:**
@@ -51,9 +59,10 @@ die App seitdem immer mit TLS verbindet.
    # Ausgabe: SHA256: AA:BB:CC:...
    ```
 
-4. **`assetlinks.json` anpassen und veröffentlichen.** Den Platzhalter in
-   `docs/join-link/assetlinks.json` durch den Fingerprint aus Schritt 3
-   ersetzen (Doppelpunkte können bleiben oder entfernt werden) und die Datei
+4. **`assetlinks.json` anpassen und veröffentlichen.** Den Fingerprint aus
+   Schritt 3 in `docs/join-link/assetlinks.json` eintragen (Doppelpunkte
+   können bleiben oder entfernt werden; dort steht seit 2026-12-25 der echte,
+   gegen die Release-APK verifizierte Fingerprint) und die Datei
    unter `https://<link-domain>/.well-known/assetlinks.json` erreichbar
    machen. Inhalt muss mit `application/json` ausgeliefert werden.
 5. **Fallback-Seite veröffentlichen.** `docs/join-link/index.html` unter
@@ -82,5 +91,8 @@ die App seitdem immer mit TLS verbindet.
   2-Spieler-Partien unter Bekannten akzeptabel; der Server hat zusätzlich
   Join-Rate-Limits. Der Empfänger bestätigt den Beitritt bewusst im Dialog
   (kein stiller Auto-Join).
+- **GitHub Pages:** Ohne die leere Datei `.nojekyll` im Repo-Root liefert
+  Pages `/.well-known/assetlinks.json` mit 404 aus (Jekyll ignoriert
+  Verzeichnisse, die mit einem Punkt beginnen).
 - Die Raumcode-Eingabe von Hand funktioniert weiterhin wie bisher – der Link
   ist eine Abkürzung, kein Ersatz.
