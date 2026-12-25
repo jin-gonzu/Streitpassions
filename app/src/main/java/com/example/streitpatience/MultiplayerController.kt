@@ -204,6 +204,7 @@ internal class MultiplayerController(
         val shareButton = dialog.findViewById<Button>(R.id.mp_info_btn_share)
         if (shareLink != null) {
             shareButton.visibility = View.VISIBLE
+            shareButton.setText(R.string.mp_share_button)
             shareButton.setOnClickListener { shareText(shareLink) }
         }
 
