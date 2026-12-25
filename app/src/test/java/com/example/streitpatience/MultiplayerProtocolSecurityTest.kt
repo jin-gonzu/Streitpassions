@@ -51,4 +51,38 @@ class MultiplayerProtocolSecurityTest {
         assertEquals("?", MultiplayerProtocol.sanitizeDisplayName("   "))
         assertEquals("?", MultiplayerProtocol.sanitizeDisplayName(""))
     }
+
+    @Test
+    fun `peerNameOf liefert null bei fehlendem Peer`() {
+        val joined = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode()
+        )
+        assertNull(MultiplayerProtocol.peerNameOf(joined))
+        val peerLeft = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerLeft("ABCD", null, true).encode()
+        )
+        assertNull(MultiplayerProtocol.peerNameOf(peerLeft))
+        val peerJoined = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerJoined("ABCD", null).encode()
+        )
+        assertNull(MultiplayerProtocol.peerNameOf(peerJoined))
+    }
+
+    @Test
+    fun `peerNameOf bereinigt vorhandene Peer-Namen (Laenge)`() {
+        val msg = MultiplayerProtocol.decode(
+            MultiplayerProtocol.joined(
+                "ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "  " + "x".repeat(50)
+            ).encode()
+        )
+        assertEquals("x".repeat(24), MultiplayerProtocol.peerNameOf(msg))
+    }
+
+    @Test
+    fun `peerNameOf entfernt Steuerzeichen aus Peer-Namen`() {
+        val msg = MultiplayerProtocol.decode(
+            MultiplayerProtocol.peerJoined("ABCD", "a\u0000b\u0007\n").encode()
+        )
+        assertEquals("ab", MultiplayerProtocol.peerNameOf(msg))
+    }
 }

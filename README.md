@@ -17,6 +17,7 @@
 - 2-Spieler-Streitpatience mit vollständiger Spiel-Logik (`Game.kt`) und Unit-Tests (`GameTest.kt`)
 - **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
 - **Online-Multiplayer** für zwei Geräte über einen Relay-Server (Host/Gast mit Raumcode, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`, `TcpGameConnection`; Server: `server/`-Modul)
+- **Multiplayer-Härtung:** Release ausschließlich mit TLS; Debug-Cleartext nur zu lokalen Adressen. Der Relay-Server lässt nur Spiel-Nachrichten zu und begrenzt Puffer, Lesefristen und Outbound-Queues.
 - **Vier Spielfeld-Layouts** (klassisch, Zonen, Extra, Extra senkrecht) mit konsistenten Aktions-Buttons (Issue #29)
 - **13er-Stapel inspizieren** (Issue #41): Tap auf einen 13er-Stapel (Reserve) öffnet in allen Layouts eine Ansicht mit Kartenanzahl, allen aufgedeckten Karten (oberste zuerst) und den Gegner-Karten; ein Tap schließt sie, der Spielzustand bleibt unverändert
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben

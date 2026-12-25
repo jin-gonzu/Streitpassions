@@ -75,6 +75,7 @@ Spielregeln, `Game.kt`, UI oder andere KI-Stufen nicht im Rahmen einer einzelnen
 - Ohne UI-Callback und in KI-vs-KI wird das Angebot automatisch angenommen.
 - Zählung und Angebot sind in JSON, Parcel und `restoreFrom()` enthalten. Ein vorhandener Sieg hat Vorrang.
 - Aktueller Stand: Online-Multiplayer (TCP) mit `MultiplayerProtocol.VERSION = 7` und `GameRules.RULES_JSON_VERSION = 4`. Raum bleibt bei Verbindungsverlust offen (Lobby-Nachrichten `peer_left`/`peer_joined`, Rejoin mit freiem Spieler-Slot); Raum-Host-Rolle (Code sehen, Neustart-Recht) ist entkoppelt vom Spieler-Index.
+- Multiplayer-Security: Der Server relayed nur `hello`/`new`/`state`/`bye`/`stopp`; reservierte Lobby-Typen und fehlerhaftes JSON werden verworfen. Release erfordert TLS, Debug-Cleartext ist auf lokale Adressen beschränkt. Absolute Fristen: 15 s für den Join und 30 min je weiterer Zeile. Gepuffert wird vor der ersten vollen Besetzung nur `hello` (16 Ki Zeichen/Raum, 256 Ki global); Outbound-Queues sind auf 32 Zeilen und 1 MiB pro Peer begrenzt.
 
 ---
 
@@ -233,6 +234,7 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-24 | Security-Härtung Online-Multiplayer (TDD, rot-grün): `Game.deserialize` zweiphasig mit Validierung (Spieler-Indizes, Rang 1–13, Owner 0–1, Stapelzahlen, lastStopp-Indizes) plus striktem Modus am MP-Empfangsrand (Karten-Eindeutigkeit); Client-Zeilenlimit (OOM-Schutz) in `TcpGameConnection`; `SecureRandom`-Raumcodes und Namens-Sanitizing in `MultiplayerProtocol`; Server: Connection-Cap (64), Join-Rate-Limit pro IP (30/60 s, `rate_limited`), Keystore-Passwort nur via Env/Datei (`ServerConfig`) | Mistral Vibe |
 | 2026-12-24 | Online-Dialog abbrechbar gemacht: Tippen neben den Dialog oder Zurück-Taste schließen ihn; `OnDismissListener` räumt die `mpDialog`-Referenz auf; Warte-/Fehlerdialoge bleiben bewusst nicht abbrechbar | Mistral Vibe |
 | 2026-12-24 | Multiplayer-Info-Dialoge (Warten/Verbinden/Reconnect/Fehler) ins Onboarding-Design gehoben: gemeinsames Layout `dialog_mp_info.xml` + `showInfoDialog`-Helper statt Stock-AlertDialogs, Raumcode als großer Code-Kasten, Terrakotta-Primärbuttons; Button-Semantik unverändert | Mistral Vibe |
+| 2026-12-25 | Multiplayer-Schnellpaket nach Security-Test: serverseitige Relay-Allowlist und Client-Lobby-Zustandsmaschine, Hello-only-Puffer mit globalen Limits, absolute Lesefristen, byte-begrenzte asynchrone Outbound-Queues, Rate-Limit-Cleanup und Namensfilter; Release nur TLS, Debug-Cleartext nur lokal | Mistral Vibe |
 
 ---
 
@@ -268,4 +270,4 @@ integriert in `master` mit `9e9b628`; Experiment- und Revert-Commits der Mess-Se
 
 ---
 
-*Letzte Aktualisierung: 2026-12-24*
+*Letzte Aktualisierung: 2026-12-25*

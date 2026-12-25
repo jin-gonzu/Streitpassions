@@ -1,5 +1,6 @@
 package com.example.streitpatience.multiplayer
 
+import com.example.streitpatience.BuildConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,10 +61,15 @@ class TcpGameConnectionTest {
         w.flush()
     }
 
-    private fun newClient(events: LinkedBlockingQueue<String>): TcpGameConnection =
+    private fun newClient(
+        events: LinkedBlockingQueue<String>,
+        host: String = "127.0.0.1",
+        port: Int = server.localPort,
+        debugBuild: Boolean = BuildConfig.DEBUG
+    ): TcpGameConnection =
         TcpGameConnection(
-            host = "127.0.0.1",
-            port = server.localPort,
+            host = host,
+            port = port,
             room = "ABCD",
             playerName = "Max",
             tls = false,
@@ -73,7 +79,8 @@ class TcpGameConnectionTest {
             onPeerJoined = { peer -> events.add("peerJoined:$peer") },
             onLobbyError = { events.add("lobbyError:$it") },
             onDisconnected = { events.add("disc:$it") },
-            mainPoster = { it() }
+            mainPoster = { it() },
+            debugBuild = debugBuild
         )
 
     private fun poll(events: LinkedBlockingQueue<String>): String =
@@ -213,6 +220,148 @@ class TcpGameConnectionTest {
         assertEquals("joined:0:null:true", poll(events))
         val disc = poll(events)
         assertTrue("Erwartet disc-Event nach uebergrosser Zeile, bekam: $disc", disc.startsWith("disc:"))
+        conn.close()
+    }
+
+    @Test
+    fun `doppelte joined-Nachrichten nach dem Join werden ignoriert`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "Host").encode() + "\n")
+            writer.flush()
+            // Spaete/doppelte joined mit anderem Slot und Namen: darf nichts ausloesen
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, "Angriff").encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.hello("Peer").encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:1:Host:false", poll(events))
+        assertEquals("msg:hello", poll(events))
+        assertTrue(events.isEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `joined fuer einen fremden Raum wird ignoriert`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            // joined fuer einen anderen Raum darf den Join nicht abschliessen
+            writer.write(MultiplayerProtocol.joined("WXYZ", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "Host").encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:1:Host:false", poll(events))
+        assertTrue(events.isEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `error nach erfolgreichem Join wird ignoriert`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            // Spaeter (injizierter) error darf keine Lobby-Fehler-UI ausloesen
+            writer.write(MultiplayerProtocol.lobbyError("room_full", "Spaeter Fehler").encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.hello("Peer").encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:0:null:true", poll(events))
+        assertEquals("msg:hello", poll(events))
+        assertTrue(events.isEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `peer_left und peer_joined vor dem Join werden ignoriert`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            writer.write(MultiplayerProtocol.peerLeft("ABCD", "Gast", true).encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.peerJoined("ABCD", "Ersatz").encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:0:null:true", poll(events))
+        assertTrue(events.isEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `cleartext zu oeffentlichem Ziel wird vor dem Connect abgelehnt`() {
+        // 8.8.8.8 ist eine Literal-IP (kein DNS noetig); die Cleartext-Policy
+        // lehnt VOR dem eigentlichen Connect ab – es werden keine Pakete
+        // gesendet, der Test braucht kein Netz.
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events, host = "8.8.8.8", port = 53)
+        conn.connect()
+
+        val disc = poll(events)
+        assertTrue("Erwartet disc-Event, bekam: $disc", disc.startsWith("disc:"))
+        assertTrue("Erwartet Cleartext-Hinweis, bekam: $disc", disc.contains("Cleartext"))
+        conn.close()
+    }
+
+    @Test
+    fun `Spielnachrichten vor dem Join werden ignoriert`() {
+        startServer { reader, writer ->
+            serverLines.add(reader.readLine()) // join
+            // hello/state VOR der joined-Antwort: darf nicht an onMessage gehen
+            writer.write(MultiplayerProtocol.hello("Angreifer").encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.state("{\"game\":1}").encode() + "\n")
+            writer.flush()
+            writer.write(MultiplayerProtocol.joined("ABCD", MultiplayerProtocol.ROLE_HOST, 0, null).encode() + "\n")
+            writer.flush()
+            // erst nach dem Join wird das Spiel-Protokoll durchgereicht
+            writer.write(MultiplayerProtocol.hello("Peer").encode() + "\n")
+            writer.flush()
+            try { while (reader.readLine() != null) {} } catch (e: Exception) {}
+        }
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events)
+        conn.connect()
+
+        assertEquals("joined:0:null:true", poll(events))
+        assertEquals("msg:hello", poll(events))
+        assertTrue(events.isEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `cleartext wird in Release-Builds generell abgelehnt (nur TLS)`() {
+        // debugBuild=false simuliert den Release-Build: tls=false wird auch
+        // fuer Loopback vor jeder Aufloesung/Verbindung abgelehnt.
+        val events = LinkedBlockingQueue<String>()
+        val conn = newClient(events, debugBuild = false)
+        conn.connect()
+
+        val disc = poll(events)
+        assertTrue("Erwartet disc-Event, bekam: $disc", disc.startsWith("disc:"))
+        assertTrue("Erwartet Release-Hinweis, bekam: $disc", disc.contains("Release"))
         conn.close()
     }
 }

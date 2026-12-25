@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LAN-Phase des Online-Multiplayers: Klartext-TCP zum Relay-Server im
-     lokalen Netz erlauben (Android blockiert Cleartext sonst ab API 28).
-     Sobald der Server per TLS erreichbar ist (server/README.md,
-     Internet-Phase), hier cleartextTrafficPermitted auf "false" stellen. -->
+<!-- Cleartext ist in Release-Builds generell gesperrt (TLS Pflicht);
+     TcpGameConnection lehnt tls=false in Release-Builds zusätzlich bereits
+     im Code ab (resolveTarget, nur TLS). LAN-Entwicklung ohne TLS läuft nur
+     in Debug-Builds über das Overlay
+     app/src/debug/res/xml/network_security_config.xml; dort begrenzt die
+     Laufzeit-Policy CleartextTargetPolicy Cleartext-Ziele (tls=false) im
+     Transport auf Loopback/private/site-local/link-local/ULA-Adressen –
+     öffentliche Cleartext-Ziele werden schon vor dem Connect abgelehnt. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

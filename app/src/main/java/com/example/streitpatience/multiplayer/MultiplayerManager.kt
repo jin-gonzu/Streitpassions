@@ -28,6 +28,12 @@ import kotlinx.coroutines.flow.StateFlow
  * hello-Handshake sendet der Verbleibende seinen aktuellen Spielstand an
  * den Neuankömmling, die Partie wird an der aktuellen Stellung fortgesetzt.
  *
+ * Sitzungsgenauigkeit: Alle Callbacks werden über [MultiplayerSessionGuard]
+ * anhand der Verbindungs-Identität (`===`) geprüft – Callbacks einer alten
+ * Verbindung (z. B. spätes error/disconnect von einem bösartigen Server,
+ * der das alte Socket offen hält) dürfen eine neuere Sitzung weder
+ * schließen noch deren State verändern.
+ *
  * Transport: TCP zum Online-Relay-Server ([TcpGameConnection],
  * [connectOnline] mit Raumcode – LAN und später TLS übers Internet).
  */
@@ -84,7 +90,14 @@ class MultiplayerManager(
      *  Ausführung auf dem Gerät des Säumigen – dort existiert die Zug-Historie. */
     var onStoppReceived: ((caller: Int) -> Unit)? = null
 
-    private var connection: GameConnection? = null
+    /** Sitzungsguard: einziger Eigentümer der aktuellen Verbindung. Callbacks
+     *  alter Verbindungen werden anhand der Identität (`===`) verworfen –
+     *  sie dürfen eine neuere Sitzung weder schließen noch deren State
+     *  verändern (spätes error/disconnect von A darf Sitzung B nicht treffen). */
+    private val session = MultiplayerSessionGuard()
+
+    /** Aktuelle Verbindung (null = keine Sitzung); gepflegt über [session]. */
+    private val connection: GameConnection? get() = session.current
     private var peerName: String? = null
     /** Anzeigename für den Online-Modus (aus dem Online-Dialog). */
     private var onlineName: String? = null
@@ -122,38 +135,54 @@ class MultiplayerManager(
         onlineName = playerName
         val code = MultiplayerProtocol.normalizeRoomCode(room)
         roomCode = code
-        val conn = TcpGameConnection(
+        // Die Callbacks prüfen über [session] die Identität ihrer Verbindung:
+        // Callbacks einer alten Verbindung werden verworfen, bevor sie die
+        // neue Sitzung schließen oder deren State verändern könnten.
+        lateinit var conn: TcpGameConnection
+        conn = TcpGameConnection(
             host = host,
             port = port,
             room = code,
             playerName = playerName,
             tls = tls,
             onJoined = { slot, peer, roomHost ->
-                localPlayer = slot
-                isRoomHost = roomHost
-                peerName = peer
-                _state.value = if (roomHost) {
-                    UiState.OnlineWaiting(code)
-                } else {
-                    UiState.Connecting(peer ?: "$host:$port")
+                if (session.isCurrent(conn)) {
+                    localPlayer = slot
+                    isRoomHost = roomHost
+                    peerName = peer
+                    _state.value = if (roomHost) {
+                        UiState.OnlineWaiting(code)
+                    } else {
+                        UiState.Connecting(peer ?: "$host:$port")
+                    }
+                    // hello an den Gegenpart (der Server puffert/relayed es)
+                    conn.send(MultiplayerProtocol.hello(playerName))
                 }
-                // hello an den Gegenpart (der Server puffert/relayed es)
-                connection?.send(MultiplayerProtocol.hello(playerName))
             },
-            onMessage = { handleMessage(it) },
-            onPeerLeft = { _, roomHost -> handlePeerGone(roomHost) },
-            onPeerJoined = { handlePeerJoined() },
+            onMessage = { msg ->
+                if (session.isCurrent(conn)) handleMessage(msg)
+            },
+            onPeerLeft = { _, roomHost ->
+                if (session.isCurrent(conn)) handlePeerGone(roomHost)
+            },
+            onPeerJoined = {
+                if (session.isCurrent(conn)) handlePeerJoined()
+            },
             onLobbyError = { msg ->
-                Log.w(TAG, "Lobby-Fehler vom Server: $msg")
-                connection = null
-                localPlayer = null
-                isRoomHost = false
-                roomCode = null
-                _state.value = UiState.Error(msg)
+                // Der Guard schließt die meldende Verbindung vor dem Nullen
+                // (closed unterdrückt ein späten onDisconnected an der Quelle)
+                // und lässt nur die aktuelle Sitzung den Fehler anzeigen.
+                if (session.lobbyError(conn)) {
+                    Log.w(TAG, "Lobby-Fehler vom Server: $msg")
+                    localPlayer = null
+                    isRoomHost = false
+                    roomCode = null
+                    _state.value = UiState.Error(msg)
+                }
             },
-            onDisconnected = { handleDisconnected(it) }
+            onDisconnected = { reason -> handleDisconnected(conn, reason) }
         )
-        connection = conn
+        session.begin(conn)
         _state.value = UiState.Connecting("$host:$port")
         conn.connect()
     }
@@ -279,11 +308,10 @@ class MultiplayerManager(
     // ========== Verbindung abbauen ==========
 
     fun stop(notify: Boolean = true) {
-        connection?.let {
+        session.end()?.let {
             if (it.isConnected) runCatching { it.send(MultiplayerProtocol.bye()) }
             it.close()
         }
-        connection = null
         localPlayer = null
         isRoomHost = false
         peerName = null
@@ -292,11 +320,13 @@ class MultiplayerManager(
         if (notify) _state.value = UiState.Idle
     }
 
-    private fun handleDisconnected(reason: String?) {
-        if (localPlayer == null && connection == null) return // bereits gestoppt
+    private fun handleDisconnected(conn: GameConnection, reason: String?) {
+        // Nur die aktuelle Sitzung darf reagieren: Ein spätes onDisconnected
+        // einer alten Verbindung darf die neue Sitzung weder schließen noch
+        // deren State verändern (der Guard verwirft es anhand der Identität).
+        if (!session.disconnected(conn)) return
         Log.w(TAG, "Verbindung verloren: $reason")
-        connection?.close()
-        connection = null
+        conn.close()
         localPlayer = null
         isRoomHost = false
         roomCode = null

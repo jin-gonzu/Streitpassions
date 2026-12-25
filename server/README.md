@@ -6,7 +6,8 @@ Android-Abhängigkeiten – läuft auf dem dedizierten **Raspberry Pi 3**.
 
 Der Server versteht keine Spiellogik: Er verwaltet Räume (4-stelliger Code),
 teilt die Rollen `host`/`guest` (Raum-Host) und die Spieler-Slots 0/1 zu und
-leitet danach alle Nachrichten 1:1 an den Gegenpart weiter (dumb relay).
+leitet danach nur validierte Spiel-Nachrichten 1:1 an den Gegenpart weiter.
+Reservierte Lobby-Nachrichten dürfen ausschließlich vom Server stammen.
 Raum-Host-Rolle und Spieler-Slot sind entkoppelt: Verliert der Host die
 Verbindung, wird der Gast Raum-Host, behält aber seinen Slot (Farbe).
 Das Spiel-Protokoll (`hello`/`new`/`state`/`bye`/`stopp`) bleibt in der App,
@@ -21,7 +22,7 @@ siehe `app/.../multiplayer/MultiplayerProtocol.kt`.
 | Server → Client | `{"type":"peer_left","payload":{"room":"ABCD","peer":"Max","host":true}}` | Gegenpart hat den Raum verlassen; der Raum bleibt offen, der Empfänger ist (neu) Raum-Host |
 | Server → Client | `{"type":"peer_joined","payload":{"room":"ABCD","peer":"Max"}}` | ein (Ersatz-)Spieler hat den frei gewordenen Platz übernommen |
 | Server → Client | `{"type":"error","payload":{"code":"room_full","message":"..."}}` | Beitritt abgelehnt; danach close |
-| danach beide Richtungen | beliebige Zeilen | werden 1:1 an den Gegenpart relayed (gepuffert, solange der Raum noch nie voll war) |
+| danach beide Richtungen | `hello`/`new`/`state`/`bye`/`stopp` | valide Spiel-Nachrichten werden 1:1 relayed; andere Typen und fehlerhaftes JSON werden verworfen. Vor der ersten vollen Besetzung wird nur `hello` gepuffert |
 
 Raumcode: 4 Zeichen aus `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (ohne O/0/I/1).
 Verlässt ein Spieler den Raum, bleibt er mit dem Verbleibenden **offen**:
@@ -37,7 +38,7 @@ einen Ersatzspieler warten, der mit demselben Code den freien Slot übernimmt
 ./gradlew :server:test          # Unit- + Loopback-Tests
 ```
 
-## Setup auf dem Raspberry Pi 3 (LAN-Phase, Klartext)
+## Setup auf dem Raspberry Pi 3 (LAN-Debug-Phase, Klartext)
 
 ```bash
 # 1) Java 17 (JRE reicht) installieren
@@ -81,7 +82,11 @@ Danach lauscht der Server auf `<pi3-ip>:8080`. In der App im Startmenü
 `z. B. 192.168.178.20:8080` eintragen. Statische IP für den Pi 3 im Router
 (DHCP-Reservierung) vergeben, damit die Adresse stabil bleibt.
 
-## Internet-Phase (später): TLS + Portweiterleitung
+**Wichtig:** Klartext ist nur in Debug-Builds und ausschließlich zu lokalen/
+privaten/link-local Adressen erlaubt. Release-Builds erfordern TLS; für eine
+produktive LAN-Nutzung daher den folgenden TLS-Abschnitt verwenden.
+
+## TLS + Portweiterleitung (Release/Internet)
 
 1. **DuckDNS** (kostenlos, z. B. `streitpatience.duckdns.org`) einrichten und
    im Router auf die IP des Pi 3 zeigen lassen (DuckDNS-Client auf dem Pi 3
@@ -116,15 +121,26 @@ Danach lauscht der Server auf `<pi3-ip>:8080`. In der App im Startmenü
 
 ## Sicherheit
 
-- LAN-Phase: Klartext nur im eigenen Netz, Server lauscht auf LAN-IP.
-- Internet-Phase: nur TLS-Port weiterleiten, nie 8080 (Klartext) öffnen.
+- Release: TLS ist Pflicht. Debug: Klartext nur zu Loopback-, privaten,
+  site-local-, link-local- und IPv6-ULA-Zielen; öffentliche Ziele werden
+  bereits vor dem Connect abgelehnt.
+- Internet: nur TLS-Port weiterleiten, nie 8080 (Klartext) öffnen.
+- Relay-Allowlist: Nur `hello`/`new`/`state`/`bye`/`stopp` werden weitergeleitet;
+  reservierte Lobby-Typen, unbekannte Typen und fehlerhaftes JSON verwirft der Server.
 - Raumcode (4 Zeichen) ist die einzige „Auth“ – für Freundschaftspartien
-  ausreichend. Der Server limitiert Zeilenlänge (256 KB) und Raumzahl (1000).
+  ausreichend. Der Server limitiert Zeilenlänge (256 Ki Zeichen) und Raumzahl (1000).
+- Puffer: Vor der ersten vollen Besetzung wird nur `hello` gepuffert, maximal
+  100 Zeilen und 16 Ki Zeichen pro Raum sowie 256 Ki Zeichen über alle Räume.
+- Lesefristen: absolut 15 s für die Join-Zeile und 30 min für jede weitere
+  Zeile; `SO_TIMEOUT` dient nur als Aufwach-Slice von einer Sekunde.
 - DoS-Schutz: max. 64 gleichzeitig offene Verbindungen (`maxConnections`),
-  Überschreitung wird sofort getrennt, bevor ein Thread gespawnt wird.
+  Überschreitung wird sofort getrennt, bevor ein Handler-Thread gespawnt wird.
+- Outbound: max. 32 Zeilen und 1 MiB wartende Bytes pro Peer; Writer und
+  Closer laufen asynchron, volle Queues oder Schreibfehler trennen den Peer.
 - Brute-Force-Schutz: max. 30 join-Versuche pro Absender-IP und 60 s
   (`maxJoinsPerWindow`/`joinWindowMillis`); Überschreitung antwortet mit
-  `error`/`rate_limited` und trennt die Verbindung.
+  `error`/`rate_limited` und trennt die Verbindung. Abgelaufene IP-Einträge
+  werden zeitgesteuert entfernt.
 - Keystore-Passwort nur aus `TLS_KEYSTORE_PASSWORD` oder der Datei laut
   `TLS_KEYSTORE_PASSWORD_FILE` – niemals als Kommandozeilen-Argument
   (in `ps` lesbar).

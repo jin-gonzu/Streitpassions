@@ -3,9 +3,11 @@ package com.example.streitpatience.multiplayer
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.streitpatience.BuildConfig
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
@@ -32,10 +34,25 @@ import javax.net.ssl.SSLSocketFactory
  * [onMessage] durchgereicht; der Server relayed sie nur an den Gegenpart
  * im selben Raum.
  *
+ * Lobby-Zustandsmaschine (Defense-in-Depth gegen einen bösartigen Server/
+ * MITM, die serverseitige Allowlist bleibt zwingend erforderlich):
+ * Die erste valide `joined`-Antwort wird nur einmal und nur für den
+ * konfigurierten Raum akzeptiert; doppelte, späte oder fremde
+ * `joined`-Nachrichten werden ignoriert. `error` gilt nur vor dem
+ * erfolgreichen Join als Lobby-Fehler und wird danach ignoriert.
+ * `peer_left`/`peer_joined` vor dem Join werden ignoriert. Auch das
+ * Spiel-Protokoll (hello/new/state/bye/stopp) wird vor der ersten
+ * akzeptierten `joined`-Antwort ignoriert und erst danach an [onMessage]
+ * durchgereicht.
+ *
  * TLS: bei tls=true wird nach dem TCP-Connect die Zertifikatskette gegen die
  * System-CAs geprüft und der Hostname verifiziert (z. B. Let's Encrypt via
- * DuckDNS, siehe server/README.md). Im LAN reicht tls=false (Klartext,
- * erlaubt über network_security_config.xml).
+ * DuckDNS, siehe server/README.md). Bei tls=false (Cleartext, nur LAN)
+ * gilt: Release-Builds ([debugBuild] = false) lehnen tls=false generell ab
+ * (nur TLS, vgl. network_security_config.xml); Debug-Builds lassen über
+ * [CleartextTargetPolicy] ausschließlich lokale/private Ziele zu (Loopback,
+ * site-local, link-local, IPv6-ULA) – öffentliche Cleartext-Ziele werden
+ * bereits vor dem Connect abgelehnt.
  *
  * @param mainPoster Auslieferung der Callbacks (Main-Thread); in Unit-Tests direkt ausführbar injizierbar.
  */
@@ -56,7 +73,12 @@ class TcpGameConnection(
     private val mainPoster: (() -> Unit) -> Unit = { r -> Handler(Looper.getMainLooper()).post(r) },
     /** Zeilenlimit beim Empfang: ein bösartiger Server/MITM darf den Client
      *  nicht per endloser Zeile in OOM treiben (Server limitiert ebenso). */
-    private val maxLineChars: Int = 256 * 1024
+    private val maxLineChars: Int = 256 * 1024,
+    /** true in Debug-Builds: Release-Builds lassen tls=false generell nicht
+     *  zu (nur TLS, siehe network_security_config.xml); Debug-Builds erlauben
+     *  Cleartext nur für lokale/private Ziele ([CleartextTargetPolicy]).
+     *  Injizierbar für Unit-Tests. */
+    private val debugBuild: Boolean = BuildConfig.DEBUG
 ) : GameConnection {
 
     companion object {
@@ -66,6 +88,11 @@ class TcpGameConnection(
     }
 
     private val closed = AtomicBoolean(false)
+    /** Lobby-Zustand: true ab der ersten akzeptierten `joined`-Antwort.
+     *  Wird ausschließlich vom Lese-Thread in [handleLine] gelesen/gesetzt. */
+    private val joinAccepted = AtomicBoolean(false)
+    /** Konfigurierter Raum (normalisiert) – `joined` nur für diesen akzeptieren. */
+    private val normalizedRoom = MultiplayerProtocol.normalizeRoomCode(room)
     private var socket: Socket? = null
     private val sendQueue = LinkedBlockingQueue<MultiplayerProtocol.Message>()
     private var senderThread: Thread? = null
@@ -73,23 +100,50 @@ class TcpGameConnection(
 
     override val isConnected: Boolean get() = !closed.get() && socket?.isConnected == true
 
-    /** Baut die Verbindung im Hintergrund auf; Fehler landen in onDisconnected. */
+    /** Baut die Verbindung im Hintergrund auf; Fehler landen in onDisconnected.
+     *  Ziel-Auflösung und Policy-Prüfung laufen vor der Socket-Erzeugung (kein
+     *  Socket-Leck bei Auflösungs-/Policy-Fehlern); ein bereits erzeugter
+     *  Socket wird im Fehlerfall sicher geschlossen. */
     fun connect() {
         Thread({
+            var pendingSocket: Socket? = null
             try {
+                val target = resolveTarget()
                 val s = if (tls) {
                     SSLSocketFactory.getDefault().createSocket()
                 } else {
                     SocketFactory.getDefault().createSocket()
                 }
-                s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+                pendingSocket = s
+                s.connect(InetSocketAddress(target, port), CONNECT_TIMEOUT_MS)
                 if (tls) verifyTls(s)
                 mainPoster { setUp(s) }
+                pendingSocket = null // Socket verantwortungsvoll an setUp übergeben
             } catch (e: Exception) {
+                runCatching { pendingSocket?.close() }
                 Log.w(TAG, "TCP-Verbindung zu $host:$port fehlgeschlagen", e)
                 mainPoster { onDisconnected(e.message) }
             }
         }, "tcp-connect").start()
+    }
+
+    /**
+     * Löst das Ziel einmalig auf und gibt die Adresse für den Connect zurück
+     * (verhindert eine zweite, ggf. abweichende Auflösung). Cleartext
+     * (tls=false) ist in Release-Builds generell unzulässig (nur TLS) und im
+     * Debug-Build auf lokale/private Ziele begrenzt ([CleartextTargetPolicy]) –
+     * öffentliche Ziele werden vor dem Connect abgelehnt.
+     */
+    private fun resolveTarget(): InetAddress {
+        if (!tls && !debugBuild) {
+            throw IOException("Cleartext (tls=false) ist in Release-Builds nicht erlaubt – bitte TLS aktivieren")
+        }
+        val addresses = InetAddress.getAllByName(host)
+        if (addresses.isEmpty()) throw IOException("Host nicht auflösbar: $host")
+        if (!tls && addresses.any { !CleartextTargetPolicy.isCleartextPermitted(it) }) {
+            throw IOException("Cleartext (tls=false) nur zu lokalen/private Zielen erlaubt: $host")
+        }
+        return addresses[0]
     }
 
     /** TLS: Handshake + Hostname-Verifikation gegen das Sitzungszertifikat. */
@@ -145,9 +199,10 @@ class TcpGameConnection(
 
     /**
      * Wertet eine empfangene Zeile aus: Lobby-Nachrichten (`joined`/`error`/
-     * `peer_left`/`peer_joined`) werden hier behandelt, alles andere ist
-     * Spiel-Protokoll und geht an [onMessage] (der Relay-Server liest es
-     * nicht mit).
+     * `peer_left`/`peer_joined`) werden hier nach der Lobby-Zustandsmaschine
+     * behandelt (siehe Klassen-Doku); Spiel-Protokoll geht erst nach der
+     * ersten akzeptierten `joined`-Antwort an [onMessage] (der Relay-Server
+     * liest es nicht mit).
      */
     private fun handleLine(line: String) {
         val msg = try {
@@ -158,10 +213,17 @@ class TcpGameConnection(
         }
         when (msg.type) {
             MultiplayerProtocol.TYPE_JOINED -> {
+                if (joinAccepted.get()) return // doppelte/späte joined ignorieren
+                val msgRoom = MultiplayerProtocol.normalizeRoomCode(msg.payload.optString("room"))
+                if (msgRoom != normalizedRoom) {
+                    Log.w(TAG, "joined für fremden Raum ignoriert: $msgRoom")
+                    return
+                }
                 val slot = MultiplayerProtocol.slotOf(msg)
                 if (slot == null) {
                     mainPoster { onLobbyError("Ungültige joined-Antwort vom Server") }
                 } else {
+                    joinAccepted.set(true)
                     mainPoster {
                         onJoined(
                             slot,
@@ -172,6 +234,7 @@ class TcpGameConnection(
                 }
             }
             MultiplayerProtocol.TYPE_PEER_LEFT -> {
+                if (!joinAccepted.get()) return // vor dem Join ignorieren
                 mainPoster {
                     onPeerLeft(
                         MultiplayerProtocol.peerNameOf(msg),
@@ -180,16 +243,21 @@ class TcpGameConnection(
                 }
             }
             MultiplayerProtocol.TYPE_PEER_JOINED -> {
+                if (!joinAccepted.get()) return // vor dem Join ignorieren
                 mainPoster { onPeerJoined(MultiplayerProtocol.peerNameOf(msg)) }
             }
             MultiplayerProtocol.TYPE_ERROR -> {
+                if (joinAccepted.get()) return // nach erfolgreichem Join ignorieren
                 mainPoster {
                     onLobbyError(
                         MultiplayerProtocol.errorMessageOf(msg) ?: "Beitritt vom Server abgelehnt"
                     )
                 }
             }
-            else -> mainPoster { onMessage(msg) }
+            else -> {
+                if (!joinAccepted.get()) return // Spielnachrichten vor dem Join ignorieren
+                mainPoster { onMessage(msg) }
+            }
         }
     }
 

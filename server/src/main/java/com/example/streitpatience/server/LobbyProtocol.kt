@@ -8,10 +8,10 @@ import org.json.JSONObject
  * `{"type":"...","payload":{...}}`, eine Nachricht pro Zeile ('\n').
  *
  * Der Server versteht ausschließlich diese Lobby-Nachrichten. Sobald ein
- * Raum zwei Mitglieder hat, leitet er alle weiteren Zeilen nur noch 1:1 an
- * den jeweiligen Gegenpart weiter (dumb relay) – die Spiel-Nachrichten
- * (`hello`/`new`/`state`/`bye` aus MultiplayerProtocol der App) liest er
- * nicht mit.
+ * Raum zwei Mitglieder hat, leitet er nur noch valide Spiel-Nachrichten
+ * 1:1 an den jeweiligen Gegenpart weiter ([relayableGameType]) – Lobby-
+ * Typen, unbekannte Typen und fehlerhaftes JSON erreicht den Gegenpart
+ * nie (sonst könnte ein Client gefälschte Lobby-Nachrichten spoofen).
  *
  * - `join`        : Client -> Server, allererste Zeile nach Verbindungsaufbau
  *                   (Raumcode + Anzeigename). Legt den Raum an, falls nötig.
@@ -47,6 +47,39 @@ object LobbyProtocol {
 
     /** Zu viele join-Versuche von derselben IP im Zeitfenster des Servers. */
     const val ERR_RATE_LIMITED = "rate_limited"
+
+    // Spiel-Nachrichtentypen des App-Protokolls (MultiplayerProtocol, dort
+    // TYPE_HELLO/TYPE_NEW_GAME/TYPE_STATE/TYPE_BYE/TYPE_STOPP). Der Server
+    // kennt die App-Abhängigkeit bewusst nicht und spiegelt nur die Namen –
+    // Protokollversion und Nachrichtenformat bleiben unverändert.
+    const val GAME_HELLO = "hello"
+    const val GAME_NEW = "new"
+    const val GAME_STATE = "state"
+    const val GAME_BYE = "bye"
+    const val GAME_STOPP = "stopp"
+
+    /** Typen, die das Relay nach dem Join an den Gegenpart weiterleiten darf. */
+    private val relayableTypes =
+        setOf(GAME_HELLO, GAME_NEW, GAME_STATE, GAME_BYE, GAME_STOPP)
+
+    /**
+     * Relay-Policy: Nur valide JSON-Objekte mit einem Spiel-Typ aus
+     * [relayableTypes] dürfen an den Gegenpart gelangen. Reservierte
+     * Lobby-Typen (`join`/`joined`/`peer_left`/`peer_joined`/`error`),
+     * unbekannte/fehlende Typen und fehlerhaftes JSON werden verworfen.
+     * Greift zentral in `RoomManager.relay`, damit sie kein Aufrufer
+     * (auch kein Unit-Test) umgehen kann; vom Server selbst erzeugte
+     * Lobby-Antworten laufen außerhalb des Relays weiter unbeeinflusst.
+     *
+     * @return der Typ der Nachricht, wenn sie relaybar ist, sonst null.
+     */
+    fun relayableGameType(line: String): String? = try {
+        val type = JSONObject(line).optString("type")
+        if (type in relayableTypes) type else null
+    } catch (e: Exception) {
+        null
+    }
+
 
     /** Raumcodes: 4 Zeichen aus einem ohne Verwechslung lesbaren Alphabet (kein O/0, I/1). */
     const val ROOM_LENGTH = 4
@@ -135,13 +168,23 @@ object LobbyProtocol {
             if (payload == null || room == null || !isValidRoomCode(room)) {
                 null
             } else {
-                val name = payload.optString("name").trim().take(MAX_NAME_LENGTH).ifEmpty { "?" }
-                Join(room, name)
+                Join(room, sanitizeName(payload.optString("name")))
             }
         }
     } catch (e: Exception) {
         null
     }
+
+    /**
+     * Bereinigt einen Anzeigenamen wie die App
+     * (`MultiplayerProtocol.sanitizeDisplayName`): ISO-Steuerzeichen
+     * entfernen, trimmen, auf [MAX_NAME_LENGTH] Zeichen kürzen; leer
+     * ergibt "?". Verhindert, dass ein präparierter Name (z. B. mit
+     * Control-Zeichen) vom Server unverändert an den Gegenpart gelangt.
+     */
+    private fun sanitizeName(name: String): String =
+        name.filter { !it.isISOControl() }.trim().take(MAX_NAME_LENGTH).ifEmpty { "?" }
+
 
     /** Liest role/slot/peer aus einer `joined`-Zeile (für Tests und Debugging). */
     fun parseJoined(line: String): JoinedInfo? = try {

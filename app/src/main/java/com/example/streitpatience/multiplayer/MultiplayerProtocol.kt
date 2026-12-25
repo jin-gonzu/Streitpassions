@@ -172,9 +172,11 @@ object MultiplayerProtocol {
     fun peerLeftHostOf(message: Message): Boolean =
         message.payload.optBoolean("host", false)
 
-    /** Anzeigename des Gegenparts aus einer `joined`-Nachricht (falls vorhanden). */
+    /** Anzeigename des Gegenparts aus einer Lobby-Nachricht: fehlender Peer
+     *  liefert null, vorhandene Namen werden mit [sanitizeDisplayName]
+     *  bereinigt (Server-Angaben sind nicht vertrauenswürdig). */
     fun peerNameOf(message: Message): String? =
-        message.payload.optString("peer").ifEmpty { null }
+        message.payload.optString("peer").ifEmpty { null }?.let { sanitizeDisplayName(it) }
 
     /** Fehlermeldung aus einer `error`-Nachricht. */
     fun errorMessageOf(message: Message): String? =

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NUR Debug-Builds (Source-Set app/src/debug): Cleartext für die
+     LAN-Entwicklung gegen den Relay-Server im lokalen Netz erlauben – die
+     Main-Config (app/src/main/res/xml/) sperrt Cleartext generell.
+     Bewusst OHNE feste IPs oder Hostnamen eintragen (keine Domain-Einträge,
+     die produktive Ziele festlegen würden). Die Laufzeit-Policy
+     CleartextTargetPolicy blockiert öffentliche Cleartext-Ziele zusätzlich
+     auf Code-Ebene, auch im Debug-Build. Release-Builds nutzen weiterhin
+     die Main-Config mit cleartextTrafficPermitted="false" und lehnen
+     tls=false zusätzlich im Code generell ab (nur TLS). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

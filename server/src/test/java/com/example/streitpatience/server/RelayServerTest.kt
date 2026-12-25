@@ -286,6 +286,69 @@ class RelayServerTest {
     }
 
     @Test
+    fun `reservierte Typen, unbekannte Typen und fehlerhaftes JSON werden nicht relayt`() {
+        val a = TestClient("A", server.boundPort)
+        a.join("SEC7")
+        a.read()
+        val b = TestClient("B", server.boundPort)
+        b.join("SEC7")
+        b.read()
+
+        // Alle reservierten Lobby-Typen (geforkt), ein unbekannter Typ und
+        // fehlerhaftes JSON – in beide Richtungen
+        val verboten = listOf(
+            LobbyProtocol.join("SEC7", "Fake"),
+            LobbyProtocol.joined("SEC7", LobbyProtocol.ROLE_HOST, 0, "Fake"),
+            LobbyProtocol.peerLeft("SEC7", "B", host = true),
+            LobbyProtocol.peerJoined("SEC7", "Fake"),
+            LobbyProtocol.error("room_full", "fake"),
+            """{"type":"ganz_neu","payload":{}}""",
+            "kein json",
+            """{"type":"""
+        )
+        for (line in verboten) a.send(line)
+        for (line in verboten) b.send(line)
+
+        // Keine der verbotenen Zeilen darf angekommen sein: Die naechste
+        // empfangene Zeile ist wieder eine valide Spielnachricht.
+        a.send("""{"type":"state","payload":{"game":"{}"}}""")
+        assertEquals("state", org.json.JSONObject(b.read()!!).getString("type"))
+        b.send("""{"type":"stopp","payload":{}}""")
+        assertEquals("stopp", org.json.JSONObject(a.read()!!).getString("type"))
+
+        a.close()
+        b.close()
+    }
+
+    @Test
+    fun `Cleanup entfernt abgelaufene join-Versuche auch inaktiver IPs periodisch`() {
+        var zeit = 0L // injizierte Uhr, deterministisch steuerbar
+        // Kein start() noetig: joinErlaubt ist internal direkt testbar
+        val rateServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1",
+            maxJoinsPerWindow = 2, joinWindowMillis = 60_000,
+            now = { zeit }, log = {}
+        )
+        // Zwei IPs melden sich im ersten Fenster an
+        assertTrue(rateServer.joinErlaubt("1.1.1.1"))
+        assertTrue(rateServer.joinErlaubt("2.2.2.2"))
+        assertEquals(2, rateServer.joinRateIps())
+        assertEquals(0, rateServer.joinCleanupRuns) // im Fenster kein Cleanup
+        // Innerhalb des Fensters weiterer Join: weiterhin kein Cleanup-Lauf
+        assertTrue(rateServer.joinErlaubt("1.1.1.1"))
+        assertEquals(0, rateServer.joinCleanupRuns)
+        // Fenster abgelaufen: naechster Join loest genau EINEN Cleanup-Lauf
+        // aus, der die abgelaufenen (inaktiven) IPs entfernt
+        zeit += 60_001
+        assertTrue(rateServer.joinErlaubt("3.3.3.3"))
+        assertEquals(1, rateServer.joinCleanupRuns)
+        assertEquals(1, rateServer.joinRateIps()) // nur die aktive IP bleibt
+        // Weitere Joins im selben Fenster: kein zweiter Cleanup
+        assertTrue(rateServer.joinErlaubt("3.3.3.3"))
+        assertEquals(1, rateServer.joinCleanupRuns)
+    }
+
+    @Test
     fun `wenn beide gehen, wird der Raum gelöscht`() {
         val a = TestClient("A", server.boundPort)
         a.join("ZZZ2")
@@ -307,5 +370,61 @@ class RelayServerTest {
         val cJoined = LobbyProtocol.parseJoined(c.read()!!)
         assertEquals(LobbyProtocol.JoinedInfo(LobbyProtocol.ROLE_HOST, 0, null), cJoined)
         c.close()
+    }
+
+    // --- Socket-Read-Timeouts (S3) -------------------------------------------
+
+    @Test
+    fun `Verbindung ohne erste Zeile wird nach dem Join-Timeout getrennt`() {
+        // Winziges Join-Timeout injizieren (Default 15 s wuerde den Test aufhaengen)
+        val timeoutServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1", joinTimeoutMillis = 400, log = {}
+        )
+        val timeoutThread = starteServer(timeoutServer)
+        try {
+            // Verbindung aufbauen, aber KEIN join senden
+            val c = TestClient("A", timeoutServer.boundPort)
+            c.socket.soTimeout = 5000 // Test-Oberegrenze statt Endlos-Blockade
+            assertNull(
+                "nach dem Join-Timeout muss EOF (keine Antwort) kommen",
+                runCatching { c.read() }.getOrNull()
+            )
+            c.close()
+        } finally {
+            timeoutServer.stop()
+            timeoutThread.join(5000)
+        }
+    }
+
+    @Test
+    fun `stille Sitzung wird nach dem Idle-Timeout getrennt und der Raum aufgeraeumt`() {
+        // Winziges Idle-Timeout injizieren (Default 30 min unangetastet)
+        val timeoutServer = RelayServer(
+            port = 0, bindAddress = "127.0.0.1", idleTimeoutMillis = 400, log = {}
+        )
+        val timeoutThread = starteServer(timeoutServer)
+        try {
+            val a = TestClient("A", timeoutServer.boundPort)
+            a.join("TME9")
+            assertEquals(LobbyProtocol.ROLE_HOST, LobbyProtocol.parseJoined(a.read()!!)?.role)
+            a.socket.soTimeout = 5000 // Test-Oberegrenze statt Endlos-Blockade
+            // Danach nichts mehr senden: Idle-Timeout trennt die Sitzung
+            assertNull(
+                "nach dem Idle-Timeout muss EOF kommen",
+                runCatching { a.read() }.getOrNull()
+            )
+            a.close()
+            // Server bleibt intakt und raeumt den Raum auf: Ein neuer Beitritt
+            // mit demselben Code ist wieder Erstbeitritt (Rolle host).
+            Thread.sleep(300) // bestehendes Muster: Server-Verarbeitung abwarten
+            val b = TestClient("B", timeoutServer.boundPort)
+            b.join("TME9")
+            val bJoined = LobbyProtocol.parseJoined(b.read()!!)
+            assertEquals(LobbyProtocol.JoinedInfo(LobbyProtocol.ROLE_HOST, 0, null), bJoined)
+            b.close()
+        } finally {
+            timeoutServer.stop()
+            timeoutThread.join(5000)
+        }
     }
 }

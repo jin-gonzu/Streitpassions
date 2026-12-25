@@ -43,6 +43,35 @@ class LobbyProtocolTest {
     }
 
     @Test
+    fun `parseJoin filtert ISO-Control-Zeichen aus dem Namen wie die App`() {
+        // Escaped Control-Zeichen (\u0000, \n) sind valides JSON und kommen
+        // durch den Parser - sie muessen wie in MultiplayerProtocol.sanitizeDisplayName
+        // herausgefiltert werden, bevor der Name peers/Anzeigen erreicht.
+        assertEquals(
+            "MaxB",
+            LobbyProtocol.parseJoin(LobbyProtocol.join("ABCD", "Ma\u0000x\u0001B"))?.name
+        )
+        assertEquals("AB", LobbyProtocol.parseJoin(LobbyProtocol.join("ABCD", "A\nB"))?.name)
+        assertEquals("AB", LobbyProtocol.parseJoin(LobbyProtocol.join("ABCD", "A\tB"))?.name)
+        // Nur Control-Zeichen/Leerzeichen -> Default "?"
+        assertEquals("?", LobbyProtocol.parseJoin(LobbyProtocol.join("ABCD", "\u0000 \n"))?.name)
+        // Filter vor dem Kuerzen: 25 Zeichen inkl. NUL ergeben 24 sichtbare
+        assertEquals(
+            24,
+            LobbyProtocol.parseJoin(LobbyProtocol.join("ABCD", "x".repeat(24) + "\u0000y"))?.name?.length
+        )
+    }
+
+    @Test
+    fun `rohes JSON mit NUL oder LF im Namen wird als Ganzes abgelehnt`() {
+        // Literal (nicht escaped) Steuerzeichen im String sind kein valides
+        // JSON: org.json wirft, parseJoin liefert null -> der Client wird per
+        // bad_join abgewiesen, der Name erreicht den Server nie.
+        assertNull(LobbyProtocol.parseJoin("{\"type\":\"join\",\"payload\":{\"room\":\"ABCD\",\"name\":\"A\u0000B\"}}"))
+        assertNull(LobbyProtocol.parseJoin("{\"type\":\"join\",\"payload\":{\"room\":\"ABCD\",\"name\":\"A\nB\"}}"))
+    }
+
+    @Test
     fun `joined roundtrip liefert Rolle, Slot und Peer`() {
         val withPeer = LobbyProtocol.parseJoined(LobbyProtocol.joined("ABCD", LobbyProtocol.ROLE_GUEST, 1, "Max"))
         assertEquals(LobbyProtocol.JoinedInfo(LobbyProtocol.ROLE_GUEST, 1, "Max"), withPeer)
