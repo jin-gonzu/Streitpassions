@@ -74,6 +74,11 @@ internal class GameViewRenderer(private val view: GameView) {
 
     /** Zeichnet die Karten aller Stapel; gezogene/snappende Karten werden ausgelassen. */
     fun drawPileCards(canvas: Canvas) {
+        // Count-Chips werden gesammelt und erst NACH allen Karten über
+        // drawCountChips gezeichnet: Dort werden sie gemeinsam pro Spielerzone
+        // layoutet, damit kein Chip über das Zonen-Panel hinausragt und sich
+        // keine Chips überlappen (Bugfix, Details siehe drawCountChips).
+        val chipRequests = mutableListOf<CountChipRequest>()
         for (pile in view.game.allPiles) {
             val pos = view.positions.getValue(pile)
             val hasCountLabel = pile.type == PileType.HAND ||
@@ -84,9 +89,7 @@ internal class GameViewRenderer(private val view: GameView) {
             if (count <= 0) {
                 // Auch leere Spieler-Stapel bleiben durch Beschriftung und Zähler erkennbar.
                 if (pile.cards.isEmpty() && hasCountLabel) {
-                    val u = view.cardW / CARD_W
-                    drawCountChip(canvas, pile, pos.x + view.cardW / 2,
-                        pos.y + view.cardH + 9f * u)
+                    chipRequests += CountChipRequest(pile, pos.x + view.cardW / 2, pos.y + view.cardH)
                 }
                 continue
             }
@@ -100,39 +103,198 @@ internal class GameViewRenderer(private val view: GameView) {
             } else {
                 drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
                 if (hasCountLabel) {
-                    // Chip UNTER dem Stapel (nicht überlappend): y = Unterkante + halbe Chip-Höhe + Gap
-                    val u = view.cardW / CARD_W
-                    drawCountChip(canvas, pile, pos.x + view.cardW / 2,
-                        pos.y + view.cardH + 9f * u)
+                    chipRequests += CountChipRequest(pile, pos.x + view.cardW / 2, pos.y + view.cardH)
                 }
             }
         }
+        drawCountChips(canvas, chipRequests)
     }
 
-    /** Count-Chip mit Kartenzahl und Stapelname, auch für leere Spieler-Stapel. */
-    private fun drawCountChip(canvas: Canvas, pile: Pile, centerX: Float, y: Float) {
+    // Count-Chip-Metriken in Karten-Einheiten (cardU = cardW / CARD_W) – zentral,
+    // damit die Breitenmessung in drawCountChips und das Zeichnen in
+    // drawCountChip nicht auseinanderlaufen. Die Schrift ist bewusst einen Tick
+    // kleiner (7u statt 8u), damit der Chip zwischen Kartenunterkante und
+    // Panelrand Platz hat (Bugfix: vorher ragte er über die Panel-Kante).
+    private val chipTextSize: Float get() = 7f * cardU
+    private val chipPad: Float get() = 3f * cardU
+    private val chipHeight: Float get() = chipTextSize * 1.5f
+
+    /** Auftrag für einen Count-Chip: Stapel, gewünschte Chip-Mitte (x) und
+    *  Unterkante des Stapels – der Chip soll zentriert darunter sitzen. */
+    private data class CountChipRequest(val pile: Pile, val centerX: Float, val cardBottomY: Float)
+
+    /** Ein Count-Chip im Zonen-Layout: Text, gewünschte Stapelmitte, halbe
+    *  Breite (gemessen) und die vom Layout gesetzte Position. */
+    private data class CountChip(
+        val text: String,
+        val desiredCenterX: Float,
+        val cardBottomY: Float,
+        val halfWidth: Float,
+        var centerX: Float = desiredCenterX,
+        var centerY: Float = cardBottomY
+    )
+
+    /** Text des Count-Chips: Anzahl + Stapelname (z. B. „35 Hand“), auch für
+    *  leere Stapel – das Design aus ui-first-slice bleibt erhalten. */
+    private fun countChipText(pile: Pile): String {
         val label = when (pile.type) {
             PileType.HAND -> view.context.getString(R.string.pile_label_hand)
             PileType.WASTE -> view.context.getString(R.string.pile_label_waste)
             PileType.RESERVE -> view.context.getString(R.string.pile_label_reserve)
-            else -> return
+            else -> return pile.cards.size.toString()
         }
-        val u = view.cardW / CARD_W
-        val text = view.context.getString(R.string.pile_count_label, pile.cards.size, label)
+        return view.context.getString(R.string.pile_count_label, pile.cards.size, label)
+    }
+
+    /** Spielerzone (0/1), zu der [pile] gehört, oder null. */
+    private fun zonePlayerOf(pile: Pile): Int? {
+        val g = view.game
+        for (p in 0..1) {
+            if (pile === g.hands[p] || pile === g.wastes[p] || pile === g.reserves[p]) return p
+        }
+        return null
+    }
+
+    /** Panel-Rechteck einer Spielerzone – exakt dieselbe Geometrie wie in
+    *  [drawZonePanels] (zoneRect + boardTop, 4u-Inset bezogen auf die
+    *  View-Breite), damit die Count-Chips garantiert innerhalb des sichtbaren
+    *  Panels bleiben. */
+    private fun zonePanelRect(player: Int): RectF? {
+        val layout = view.boardLayout ?: return null
+        val inset = 4f * (view.width / REF_W)
+        val zr = layout.zoneRect(player)
+        return RectF(
+            zr.left + inset, zr.top + view.boardTop + inset,
+            zr.right - inset, zr.bottom + view.boardTop - inset
+        )
+    }
+
+    /**
+    * Zeichnet die Count-Chips (Anzahl + Stapelname, auch für leere Stapel)
+    * aller Spieler-Stapel – gemeinsam PRO SPIELERZONE layoutet (Bugfix: vorher
+    * wurde jeder Chip einzeln unter seinem Stapel gezeichnet; die Chips
+    * hingen über die Kante des Zonen-Panels, und die von Ablage und Hand
+    * überlappten einander, weil ihre Stapel-Zentren nur etwa eine Kartenbreite
+    * auseinander liegen, die Chips aber breiter sind).
+    *
+    * Lösung pro Zone (Details in [layoutZoneChips]):
+    * - Panel-Geometrie exakt wie [drawZonePanels] ([zonePanelRect]); jeder
+    *   Chip wird komplett INNERHALB des Panels positioniert (vertikal und
+    *   horizontal geclampt, mit Abstand zum Rand).
+    * - Benachbarte Chips halten einen Mindestabstand; reicht der Platz an den
+    *   Stapel-Zentren nicht, werden die Chips innerhalb des Panels
+    *   auseinander geschoben (erst nach rechts, bei Überlauf am rechten Rand
+    *   zurück nach links).
+    * - Reicht selbst das nicht (sehr schmale Views), wird als Fallback nur
+    *   die Anzahl ohne Stapelname gezeigt.
+    */
+    private fun drawCountChips(canvas: Canvas, requests: List<CountChipRequest>) {
+        if (requests.isEmpty()) return
+        val margin = 1.5f * (view.width / REF_W) // Abstand Chip -> Panelrand
+        val minGap = 3f * cardU                  // Mindestabstand benachbarter Chips
+
+        // Paint für die Breitenmessung wie in [drawCountChip] konfigurieren
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.MONOSPACE
-        paint.textSize = 8f * u
-        val pad = 4f * u
-        val chipH = paint.textSize * 1.5f
+        paint.textSize = chipTextSize
+
+        for ((player, zoneRequests) in requests.groupBy { zonePlayerOf(it.pile) }) {
+            val panel = player?.let { zonePanelRect(it) }
+            if (panel == null) {
+                // Defensive: ohne Zone/Panel wie bisher ungeclampt zeichnen
+                for (req in zoneRequests) {
+                    drawCountChip(canvas, countChipText(req.pile), req.centerX,
+                        req.cardBottomY + 7.5f * cardU)
+                }
+                continue
+            }
+            var chips = zoneRequests.map { req ->
+                val text = countChipText(req.pile)
+                CountChip(text, req.centerX, req.cardBottomY, paint.measureText(text) / 2f + chipPad)
+            }.sortedBy { it.desiredCenterX }
+            if (!layoutZoneChips(chips, panel, margin, minGap)) {
+                // Fallback (sehr schmale Views): nur die Anzahl ohne Stapelname
+                chips = zoneRequests.map { req ->
+                    val text = req.pile.cards.size.toString()
+                    CountChip(text, req.centerX, req.cardBottomY, paint.measureText(text) / 2f + chipPad)
+                }.sortedBy { it.desiredCenterX }
+                layoutZoneChips(chips, panel, margin, minGap)
+            }
+            for (chip in chips) drawCountChip(canvas, chip.text, chip.centerX, chip.centerY)
+        }
+        paint.typeface = null
+    }
+
+    /**
+    * Layoutet die Chips EINER Spielerzone innerhalb [panel] (Bugfix, siehe
+    * [drawCountChips]): vertikal wie bisher unter den Karten, aber komplett
+    * im Panel geclampt; horizontal mit Mindestabstand [minGap] – werden die
+    * Chips an ihren Stapel-Zentren zu eng, schiebt ein Vorwärts-Pass sie nach
+    * rechts auseinander und bei Überlauf am rechten Panelrand ein
+    * Rückwärts-Pass sie nach links zurück. Gibt false zurück, wenn auch das
+    * Auseinanderschieben nicht reicht (dann kürzt der Aufrufer den Text).
+    */
+    private fun layoutZoneChips(
+        chips: List<CountChip>, panel: RectF, margin: Float, minGap: Float
+    ): Boolean {
+        if (chips.isEmpty()) return true
+        val halfH = chipHeight / 2f
+        // Vertikal: gewünschte Position unter dem Stapel, ins Panel geclampt
+        val minY = panel.top + margin + halfH
+        val maxY = panel.bottom - margin - halfH
+        for (chip in chips) {
+            val desiredY = chip.cardBottomY + 7.5f * cardU
+            chip.centerY = if (minY <= maxY) desiredY.coerceIn(minY, maxY) else panel.centerY()
+        }
+        // Horizontal erst einzeln ins Panel clampen
+        for (chip in chips) {
+            val minX = panel.left + margin + chip.halfWidth
+            val maxX = panel.right - margin - chip.halfWidth
+            chip.centerX = if (minX <= maxX) chip.desiredCenterX.coerceIn(minX, maxX) else panel.centerX()
+        }
+        // Mindestabstand: vorwärts nach rechts schieben
+        for (i in 1 until chips.size) {
+            val prev = chips[i - 1]
+            val minX = prev.centerX + prev.halfWidth + minGap + chips[i].halfWidth
+            if (chips[i].centerX < minX) chips[i].centerX = minX
+        }
+        // Überlauf am rechten Rand: rückwärts nach links zurückschieben
+        val last = chips.last()
+        if (last.centerX + last.halfWidth > panel.right - margin) {
+            last.centerX = panel.right - margin - last.halfWidth
+            for (i in chips.size - 2 downTo 0) {
+                val next = chips[i + 1]
+                val maxX = next.centerX - next.halfWidth - minGap - chips[i].halfWidth
+                if (chips[i].centerX > maxX) chips[i].centerX = maxX
+            }
+        }
+        // Passt alles mit Mindestabstand ins Panel?
+        if (chips.first().centerX - chips.first().halfWidth < panel.left + margin) return false
+        for (i in 1 until chips.size) {
+            val gap = chips[i].centerX - chips[i].halfWidth -
+                (chips[i - 1].centerX + chips[i - 1].halfWidth)
+            if (gap < minGap - 0.5f) return false
+        }
+        return true
+    }
+
+    /** Count-Chip mit Kartenzahl und Stapelname, auch für leere Spieler-Stapel.
+    *  [centerX]/[centerY] kommen aus dem Zonen-Layout ([drawCountChips]). */
+    private fun drawCountChip(canvas: Canvas, text: String, centerX: Float, centerY: Float) {
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = Typeface.MONOSPACE
+        paint.textSize = chipTextSize
+        val halfW = paint.measureText(text) / 2f + chipPad
         val rect = RectF(
-            centerX - paint.measureText(text) / 2f - pad, y - chipH / 2f,
-            centerX + paint.measureText(text) / 2f + pad, y + chipH / 2f
+            centerX - halfW, centerY - chipHeight / 2f,
+            centerX + halfW, centerY + chipHeight / 2f
         )
         paint.color = view.context.getColor(R.color.board_count_chip_bg)
         canvas.drawRoundRect(rect, 999f, 999f, paint)
         paint.color = Color.argb(230, 255, 255, 255)
-        canvas.drawText(text, centerX, y - (paint.descent() + paint.ascent()) / 2f, paint)
+        canvas.drawText(text, centerX, centerY - (paint.descent() + paint.ascent()) / 2f, paint)
         paint.typeface = null
     }
 
@@ -145,16 +307,11 @@ internal class GameViewRenderer(private val view: GameView) {
      *  Die Zone des Spielers am Zug bekommt zusätzlich einen 1.5u-Rand in
      *  board_zone_active_stroke; die inaktive Zone bleibt ohne Rand. */
     fun drawZonePanels(canvas: Canvas) {
-        val layout = view.boardLayout ?: return
         val u = view.width / REF_W
-        val inset = 4f * u
         val radius = 14f * u
         for (player in 0..1) {
-            val zr = layout.zoneRect(player)
-            val rect = RectF(
-                zr.left + inset, zr.top + view.boardTop + inset,
-                zr.right - inset, zr.bottom + view.boardTop - inset
-            )
+            // Dieselbe Panel-Geometrie wie für die Count-Chips ([zonePanelRect])
+            val rect = zonePanelRect(player) ?: return
             paint.style = Paint.Style.FILL
             paint.color = view.context.getColor(R.color.board_zone_panel)
             canvas.drawRoundRect(rect, radius, radius, paint)
