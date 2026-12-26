@@ -12,8 +12,8 @@
 
     <!-- UI -->
     <color name="accent_orange">#FA500F</color>  <!-- Akzent: Reserve-Badge, Gegner-Kennzeichnung, Reserve-Platzhalter -->
-    <color name="highlight_valid">#66BB6A</color>  <!-- Gültiges Ziel (gedämpftes Grün) -->
-    <color name="highlight_opponent_move">#2196F3</color>  <!-- Letzter Gegnerzug (blau; Alpha im View) -->
+    <color name="highlight_valid">#A5D6A7</color>  <!-- Gültiges Ziel (helles Grün, Issue #79: Kontrast) -->
+    <color name="highlight_opponent_move">#90CAF9</color>  <!-- Letzter Gegnerzug (hellblau; Alpha im View, Issue #79: Kontrast) -->
 
     <!-- Klopfen-Pille („Stopp!“-Ruf): eigenes Terrakotta des Spielfeld-Redesigns -->
     <color name="knock_terracotta">#B3541E</color>  <!-- Klopfen-Pille (BaseGameView + GameViewRenderer) -->
@@ -22,7 +22,7 @@
     <color name="board_zone_panel">#38000000</color>  <!-- Zonen-Panels (Gegner oben, Spieler unten) -->
     <color name="board_zone_active_stroke">#8CFFD166</color>  <!-- Rand der Zone des Spielers am Zug -->
     <color name="board_socket">#40000000</color>  <!-- Foundation-Sockel -->
-    <color name="board_count_chip_bg">#40FFFFFF</color>  <!-- Count-Chip unter HAND/RESERVE -->
+    <color name="board_count_chip_bg">#B3000000</color>  <!-- Count-Chip unter HAND/RESERVE (dunkel, 70 % Schwarz; Issue #79: Kontrast für kleinen Text) -->
 
     <!-- Onboarding-Dialog (Design-Vorlage des Users) -->
     <color name="onboarding_card_white">#FFFDF8</color>  <!-- Karten-Hintergrund -->

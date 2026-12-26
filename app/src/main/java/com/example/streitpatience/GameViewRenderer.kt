@@ -293,7 +293,7 @@ internal class GameViewRenderer(private val view: GameView) {
         )
         paint.color = view.context.getColor(R.color.board_count_chip_bg)
         canvas.drawRoundRect(rect, 999f, 999f, paint)
-        paint.color = Color.argb(230, 255, 255, 255)
+        paint.color = Color.WHITE // Issue #79: 100 % Weiß auf dunklem Chip (Kontrast >10:1)
         canvas.drawText(text, centerX, centerY - (paint.descent() + paint.ascent()) / 2f, paint)
         paint.typeface = null
     }
@@ -598,11 +598,11 @@ internal class GameViewRenderer(private val view: GameView) {
         for (pile in listOf(move.first, move.second)) {
             val rect = view.opponentMoveRect(pile) ?: continue
             paint.style = Paint.Style.FILL
-            paint.color = BaseGameView.withAlpha(color, 70)
+            paint.color = BaseGameView.withAlpha(color, 50) // Issue #79: Füllung dezenter
             canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.5f * u
-            paint.color = BaseGameView.withAlpha(color, 230)
+            paint.color = BaseGameView.withAlpha(color, 255) // Issue #79: Rand voll deckend
             canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
         }
     }
