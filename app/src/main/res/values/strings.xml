@@ -53,6 +53,8 @@
     <string name="menu_button">Menü</string>
     <!-- Issue #66: Hausregeln-Button im Startmenü -->
     <string name="menu_house_rules">Hausregeln</string>
+    <!-- Issue #71: Einstellungen-Button im Startmenü -->
+    <string name="menu_settings">Einstellungen</string>
     <!-- Issue #67: Regeln-Button im Startmenü (dezenter Text-Button) -->
     <string name="menu_rules_button">Spielregeln</string>
 
@@ -116,18 +118,8 @@
     <string name="settings_auto_reveal_reserve">13er-Karte automatisch umdrehen</string>
     <string name="settings_auto_reveal_desc">Nach jedem Zug vom 13er-Stapel wird die neue oberste Karte sofort sichtbar. Aus: Sie bleibt verdeckt und wird erst aufgedeckt, wenn du sie nimmst.</string>
 
-    <!-- Layout-Auswahl -->
-    <string name="settings_section_layout">Spielbrett-Layout</string>
     <string name="settings_section_cards">Karten</string>
     <string name="settings_section_ai">KI</string>
-    <string name="settings_layout_classic">Klassisch</string>
-    <string name="settings_layout_classic_sub">4 Reihen, Ass-Stapel Mitte</string>
-    <string name="settings_layout_zones">Zonen</string>
-    <string name="settings_layout_zones_sub">3 Bänder: KI / Mitte / du</string>
-    <string name="settings_layout_extra">Extra</string>
-    <string name="settings_layout_extra_sub">4 Blöcke, Häuser Mitte</string>
-    <string name="settings_layout_extra_vertical">Extra - Senkrecht</string>
-    <string name="settings_layout_extra_vertical_sub">Blöcke untereinander</string>
     <string name="settings_card_style_title">Kartengrafik</string>
     <string name="settings_card_style_sub">Modern per Canvas oder klassische PNGs</string>
     <string name="card_style_modern_short">Modern</string>

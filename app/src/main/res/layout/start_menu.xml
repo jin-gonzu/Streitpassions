@@ -346,24 +346,51 @@
             android:textColor="#FFFFFFFF" />
     </LinearLayout>
 
-    <!-- Hausregeln (Issue #66): öffnet den Hausregeln-Dialog direkt im
-         Startmenü (gleiche Karte wie im Spiel-Menü über ⋮). Sekundär-Button
-         in voller Breite unter der Online-Reihe (bg_menu_secondary). -->
-    <Button
-        android:id="@+id/menu_house_rules"
+    <!-- Hausregeln (Issue #66) und Einstellungen (Issue #71): öffnen die
+         jeweiligen Dialoge direkt im Startmenü (gleiche Karten wie im
+         Spiel-Menü über ⋮). Sekundär-Reihe in einer Zeile wie die
+         Online-Buttons (bg_menu_secondary). -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginTop="12dp"
-        android:background="@drawable/bg_menu_secondary"
-        android:stateListAnimator="@null"
-        android:gravity="center"
-        android:minWidth="0dp"
-        android:minHeight="0dp"
-        android:padding="0dp"
-        android:textAllCaps="false"
-        android:text="@string/menu_house_rules"
-        android:textSize="14sp"
-        android:textColor="#FFFFFFFF" />
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/menu_house_rules"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_menu_secondary"
+            android:stateListAnimator="@null"
+            android:gravity="center"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:textAllCaps="false"
+            android:text="@string/menu_house_rules"
+            android:textSize="14sp"
+            android:textColor="#FFFFFFFF" />
+
+        <Button
+            android:id="@+id/menu_settings"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_menu_secondary"
+            android:stateListAnimator="@null"
+            android:gravity="center"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:textAllCaps="false"
+            android:text="@string/menu_settings"
+            android:textSize="14sp"
+            android:textColor="#FFFFFFFF" />
+    </LinearLayout>
 
     <!-- Spielregeln (Issue #67): öffnet den Regeln-Dialog direkt im
          Startmenü (gleiche Karte wie im Spiel-Menü über ⋮). Dezenter

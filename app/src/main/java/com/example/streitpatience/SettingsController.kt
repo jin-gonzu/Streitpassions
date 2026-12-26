@@ -2,7 +2,6 @@ package com.example.streitpatience
 
 import android.content.Context
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -13,60 +12,33 @@ import androidx.core.content.ContextCompat
  * Hausregeln-Dialog). XML-View-basiert, Zugriff per findViewById (AGENTS.md).
  *
  * - Kopf (Zurück-Pfeil, Titel, Herz-Icon) liefert die Dialog-Karte.
- * - Layout: 2x2-Kacheln mit Mini-Skizze; Antippen speichert sofort
- *   ([LayoutSettings.save]) und meldet [onLayoutChanged] (sofortiges
- *   Umschalten des Spielfelds), aktive Kachel weiß + Terrakotta-Rand + ✓.
  * - Kartenstil: Modern|Klassisch-Segment; Antippen speichert sofort und
  *   meldet [onCardStyleChanged].
  * - KI-Tempo: Schnell|Normal|Langsam-Segment; Antippen speichert sofort
  *   und meldet [onAiSpeedChanged].
  * - Hilfe-Switch: speichert sofort und meldet [onMoveHintsChanged].
  * - Debug-Log als Text-Link (nur Debug sichtbar).
+ *
+ * Issue #71: Die Layout-Auswahl (2x2-Kacheln) ist vorerst aus dem UI
+ * entfernt – es gilt nur noch das klassische Layout. Die Layout-Klassen
+ * bleiben im Code, die komplette Entfernung folgt in einem gesonderten Issue.
  */
 internal class SettingsController(
     private val context: Context,
     root: View,
-    private val onLayoutChanged: (LayoutMode) -> Unit,
     private val onCardStyleChanged: (CardStyle) -> Unit,
     private val onMoveHintsChanged: (Boolean) -> Unit,
     private val onAiSpeedChanged: (AiSpeed) -> Unit
 ) {
 
     private val layoutSettings = LayoutSettings(context)
-    private var selectedLayout: LayoutMode = layoutSettings.load()
     private var selectedCardStyle: CardStyle = layoutSettings.loadCardStyle()
 
-    /** Kachel, Name-TextView, Unterzeilen-TextView, Modus, Name-String-Res. */
-    private data class LayoutTile(
-        val root: View,
-        val name: TextView,
-        val sub: TextView,
-        val mode: LayoutMode,
-        val nameRes: Int
-    )
-
-    private val layoutTiles: List<LayoutTile>
     private val cardStyleOptions: List<Pair<TextView, CardStyle>>
     private val aiSpeedOptions: List<Pair<TextView, AiSpeed>>
     private var selectedAiSpeed: AiSpeed = layoutSettings.loadAiSpeed()
 
     init {
-        layoutTiles = listOf(
-            tile(root, R.id.settings_layout_classic, R.id.settings_layout_classic_name, LayoutMode.CLASSIC, R.string.settings_layout_classic),
-            tile(root, R.id.settings_layout_zones, R.id.settings_layout_zones_name, LayoutMode.ZONES, R.string.settings_layout_zones),
-            tile(root, R.id.settings_layout_extra, R.id.settings_layout_extra_name, LayoutMode.EXTRA, R.string.settings_layout_extra),
-            tile(root, R.id.settings_layout_extra_vertical, R.id.settings_layout_extra_vertical_name, LayoutMode.EXTRA_VERTICAL, R.string.settings_layout_extra_vertical)
-        )
-        for (tile in layoutTiles) {
-            tile.root.setOnClickListener {
-                selectedLayout = tile.mode
-                layoutSettings.save(tile.mode)   // sofort übernehmen
-                applyLayoutSelection()
-                onLayoutChanged(tile.mode)
-            }
-        }
-        applyLayoutSelection()
-
         cardStyleOptions = listOf(
             root.findViewById<TextView>(R.id.settings_card_modern) to CardStyle.MODERN,
             root.findViewById<TextView>(R.id.settings_card_classic) to CardStyle.CLASSIC
@@ -111,45 +83,6 @@ internal class SettingsController(
             debugLink.paintFlags = debugLink.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
             debugLink.setOnClickListener { exportLog() }
         }
-    }
-
-    private fun tile(root: View, id: Int, nameId: Int, mode: LayoutMode, nameRes: Int): LayoutTile {
-        val kachel = root.findViewById<View>(id) as ViewGroup
-        return LayoutTile(
-            kachel,
-            root.findViewById(nameId),
-            kachel.getChildAt(2) as TextView,
-            mode, nameRes
-        )
-    }
-
-    /** Aktive Kachel: weiß + Terrakotta-Rand + Elevation + ✓ (Terrakotta); Rest heller Kasten. */
-    private fun applyLayoutSelection() {
-        val ink = ContextCompat.getColor(context, R.color.onboarding_ink)
-        val inkSoft = ContextCompat.getColor(context, R.color.onboarding_ink_soft)
-        val terracotta = ContextCompat.getColor(context, R.color.onboarding_terracotta)
-        for (tile in layoutTiles) {
-            val active = tile.mode == selectedLayout
-            tile.root.background = ContextCompat.getDrawable(
-                context, if (active) R.drawable.bg_settings_tile_active else R.drawable.bg_settings_tile
-            )
-            tile.root.elevation = if (active) 4f * context.resources.displayMetrics.density else 0f
-            tile.name.text = if (active) labelWithCheck(tile.nameRes, terracotta) else context.getString(tile.nameRes)
-            tile.name.setTextColor(ink)
-            tile.sub.setTextColor(inkSoft)
-        }
-    }
-
-    /** Name + " ✓" mit Terrakotta-Haken (aktive Layout-Kachel). */
-    private fun labelWithCheck(nameRes: Int, terracotta: Int): CharSequence {
-        val label = context.getString(nameRes)
-        val spanned = android.text.SpannableStringBuilder(label + " ✓")
-        spanned.setSpan(
-            android.text.style.ForegroundColorSpan(terracotta),
-            label.length, spanned.length,
-            android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        return spanned
     }
 
     /** Aktive Kartenstil-Pille: Terrakotta mit weißem Text; inaktiv transparent. */

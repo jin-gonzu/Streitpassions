@@ -167,13 +167,14 @@ class MainActivity : Activity() {
         extraGameView.onKnockClick = { claimStoppFromKnock(extraGameView.localPlayer) }
         extraVerticalGameView.onKnockClick = { claimStoppFromKnock(extraVerticalGameView.localPlayer) }
 
-        // Gespeicherte Punkte, letzte Spielernamen, Layout-Auswahl und
+        // Gespeicherte Punkte, letzte Spielernamen und
         // KI-Schwierigkeit (Issue #17) laden
         persistence.loadScores()
         val savedNames = persistence.loadPlayerNames()
         playerRed = savedNames.red
         playerBlack = savedNames.black
-        layoutMode = LayoutSettings(this).load()
+        // Issue #71: vorerst nur klassisches Layout; komplette Layout-Entfernung in gesondertem Issue
+        layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
         applyMoveHints()
         val savedAiDifficulty = persistence.loadAiDifficulty()
@@ -191,6 +192,7 @@ class MainActivity : Activity() {
             onOnlineHost = { multiplayerController.startOnlineHost() },
             onOnlineJoin = { multiplayerController.startOnlineJoin() },
             onHouseRules = { showHouseRulesDialog() },
+            onSettings = { showSettingsDialog() },
             onRules = { showRulesDialog() },
             onAiVsAi = { startAiVsAi() }
         )
@@ -580,8 +582,9 @@ class MainActivity : Activity() {
     /**
      * Einstellungs-Karte über dem laufenden Spiel: gemeinsame Dialog-Karte,
      * Inhalt aus `settings_content.xml` ([SettingsController]). Änderungen
-     * (Layout, Kartenstil, Hilfe, KI-Tempo) werden sofort gespeichert und
-     * live auf die Views angewendet.
+     * (Kartenstil, Hilfe, KI-Tempo) werden sofort gespeichert und
+     * live auf die Views angewendet. Issue #71: auch aus dem Startmenü
+     * erreichbar (dort ohne laufende Partie).
      */
     private fun showSettingsDialog() {
         showCardDialog(
@@ -594,14 +597,6 @@ class MainActivity : Activity() {
             SettingsController(
                 this,
                 settingsRoot,
-                onLayoutChanged = { mode ->
-                    layoutMode = mode
-                    applyLayoutMode()
-                    gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
-                },
                 onCardStyleChanged = {
                     applyCardStyles()
                     gameView.invalidate()
@@ -1159,8 +1154,8 @@ class MainActivity : Activity() {
         ) {
             gameView.game.rules = GameSettings(this).load()
         }
-        // Layout-Auswahl übernehmen (Umschaltung zwischen Klassisch, Zonen und Extra)
-        layoutMode = LayoutSettings(this).load()
+        // Issue #71: vorerst nur klassisches Layout; komplette Layout-Entfernung in gesondertem Issue
+        layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
         applyLayoutMode()
         gameView.invalidate()
