@@ -425,15 +425,17 @@ class MainActivity : Activity() {
     /**
      * Sicherheits-Dialog „Spiel beenden?“ des Zurück-Pfeils in der TopBar
      * (Design-Skizze des Users): runde CardWhite-Karte (28dp), Titel bold in
-     * Ink, Hinweis in InkSoft; „Beenden“ (Terracotta) verlässt die Partie
-     * OHNE sie zu sichern (gameStarted = false, Checkpoint sofort verworfen,
-     * siehe Dialog-Text), „Weiterspielen“ (outlined) schließt nur den Dialog.
+     * Ink, Hinweis in InkSoft. Issue #81: Die sichere Aktion „Weiterspielen“
+     * ist der Terracotta-Primary-Button, das destruktive „Beenden“ (verlässt
+     * die Partie OHNE sie zu sichern, gameStarted = false, Checkpoint sofort
+     * verworfen, siehe Dialog-Text) ist outlined mit destruktiver Textfarbe.
      */
     private fun showExitConfirmDialog() {
         showConfirmDialog(
             titleRes = R.string.exit_confirm_title,
             messageRes = R.string.exit_confirm_message,
             confirmRes = R.string.exit_confirm_quit,
+            destructiveConfirm = true,
             onConfirm = {
                 // Laufende Partie nicht weiter sichern (Meldung im Dialog):
                 // Checkpoint sofort verwerfen, damit die beendete Partie bei
@@ -461,6 +463,7 @@ class MainActivity : Activity() {
         titleRes: Int,
         messageRes: Int,
         confirmRes: Int,
+        destructiveConfirm: Boolean = false,
         onConfirm: () -> Unit
     ) {
         val dialog = Dialog(this)
@@ -471,12 +474,24 @@ class MainActivity : Activity() {
 
         dialog.findViewById<TextView>(R.id.exit_confirm_title).setText(titleRes)
         dialog.findViewById<TextView>(R.id.exit_confirm_message).setText(messageRes)
-        dialog.findViewById<Button>(R.id.exit_confirm_quit).setText(confirmRes)
-        dialog.findViewById<Button>(R.id.exit_confirm_quit).setOnClickListener {
+        val quitButton = dialog.findViewById<Button>(R.id.exit_confirm_quit)
+        val stayButton = dialog.findViewById<Button>(R.id.exit_confirm_stay)
+        quitButton.setText(confirmRes)
+        if (destructiveConfirm) {
+            // Issue #81: Nur der Exit-Dialog tauscht die Styles – die sichere
+            // Aktion wird Primary, die destruktive bleibt outlined mit
+            // destruktiver Textfarbe. Andere Nutzer des Layouts (Remis,
+            // Hinweis, „Neues Spiel“) behalten die XML-Styles.
+            stayButton.background = getDrawable(R.drawable.bg_onboarding_btn_primary)
+            stayButton.setTextColor(getColor(R.color.onboarding_card_white))
+            quitButton.background = getDrawable(R.drawable.bg_onboarding_btn_outlined)
+            quitButton.setTextColor(getColor(R.color.onboarding_destructive))
+        }
+        quitButton.setOnClickListener {
             dialog.dismiss()
             onConfirm()
         }
-        dialog.findViewById<Button>(R.id.exit_confirm_stay).setOnClickListener {
+        stayButton.setOnClickListener {
             dialog.dismiss()
         }
         dialog.show()

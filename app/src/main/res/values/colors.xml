@@ -27,6 +27,7 @@
     <!-- Onboarding-Dialog (Design-Vorlage des Users) -->
     <color name="onboarding_card_white">#FFFDF8</color>  <!-- Karten-Hintergrund -->
     <color name="onboarding_terracotta">#B3541E</color>  <!-- Primär-Button, Icon, Badge-Text -->
+    <color name="onboarding_destructive">#B3261E</color>  <!-- Destruktive Aktion, z. B. „Beenden“ im Exit-Dialog (Issue #81) -->
 
     <!-- TopBar im Spiel (Design-Skizze des Users, wie Onboarding-Farben) -->
     <color name="hud_turn_dot_opponent">#FFD166</color>  <!-- Punkt der Zug-Pille im Gegnerzug -->
