@@ -239,6 +239,7 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-25 | Fix: „Link teilen“-Button im Warte-Dialog war unsichtbar (Text nie gesetzt, nur `tools:text` im Layout) – `showInfoDialog` setzt jetzt `R.string.mp_share_button` | Mistral Vibe |
 | 2026-12-25 | TLS-Pflicht in der App: TLS-Schalter aus `dialog_online.xml` entfernt, `OnlineSettings` ohne TLS-Flag, `MultiplayerManager.connectOnline` ohne tls-Parameter (immer TLS), Join-Link ohne `&tls=1` (alte Links mit Flag werden weiter geparst, Flag ignoriert), Default-Port 8443 statt 8080, Server-Hinweis auf TLS-Beispiel umgestellt. Transport (`TcpGameConnection` mit tls-Parameter, `CleartextTargetPolicy`, Debug-Overlay) und Server bewusst unverändert (Entscheidung: nur App-Ebene) | Mistral Vibe |
 | 2026-12-25 | Join-Link produktiv geschaltet: Link-Domain `jin-gonzu.github.io` (GitHub Pages, Repo `jin-gonzu.github.io`, Source `main`/`(root)`, HTTPS erzwungen) mit veröffentlichter `assetlinks.json` (SHA256-Fingerprint gegen Release-APK v1.5.0 verifiziert) und Fallback-Seite unter `/join`; leere `.nojekyll`-Datei im Pages-Repo nötig (Jekyll ignoriert `.well-known`); `joinLinkHost` in `app/build.gradle.kts` umgestellt, `compileDebugKotlin` + `JoinLinkTest` grün | Mistral Vibe |
+| 2026-12-26 | UI/UX-Review-Batch (Issues #66–#72, Branch `ui-ux-review`): #69 EndScreen-Gewinner in Gold mit Spieler-Farb-Chip; #72 Update-Dialoge mit GitHub/SHA-256-Hinweis; #68 Stopp-/Remis-Dialoge ins Card-Design migriert (neues `dialog_stopp.xml`, Remis nutzt `dialog_exit_confirm.xml` wieder, alle Texte in `strings.xml`); #66 Hausregeln-Abfrage erst nach der ersten Partie (neues `hasPlayedGame`-Flag, Info-Dialog `showRulesHintDialog`, Onboarding abbrechbar) plus Hausregeln-Button im Startmenü; #67 Regeln-Ansicht (`showRulesDialog` + `rules_content.xml`) im ⋮-Menü und als Text-Button im Startmenü; #71 Layout-Auswahl aus dem UI entfernt (`layoutMode` fest `CLASSIC`, Einstellungen-Kacheln/Sketch-Layouts/Strings entfernt – komplette Layout-Entfernung in Issue #73) plus Einstellungen-Button im Startmenü (Zweier-Reihe mit Hausregeln); #70 EndScreen-Textgrößen auf `sp` umgestellt (`computeTextSizes` mit Clamping + Panel-Guard, `EndScreenTest` erweitert) und TalkBack-Knoten für Canvas-Buttons (`CanvasButtonA11yHelper`/`ExploreByTouchHelper` in `BaseGameView`, gemeinsame `perform*`-Aktionspfade für Touch und Accessibility). Verifikation: 672 Unit-Tests grün, `lintDebug` ohne Fehler/neue Warnungen, `assembleDebug` grün. Offene #65-Restpakete als Einzel-Issues angelegt | Mistral Vibe |
 
 ---
 
@@ -274,4 +275,4 @@ integriert in `master` mit `9e9b628`; Experiment- und Revert-Commits der Mess-Se
 
 ---
 
-*Letzte Aktualisierung: 2026-12-25*
+*Letzte Aktualisierung: 2026-12-26*
