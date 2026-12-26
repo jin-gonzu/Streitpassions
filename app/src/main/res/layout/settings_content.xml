@@ -109,54 +109,53 @@
         android:textSize="10.5sp"
         android:textStyle="bold" />
 
-    <!-- KI-Geschwindigkeit-Zeile im Stil der Hausregel-Zeilen: Titel fett,
-         Beschreibung links, 3 Optionen untereinander rechts -->
+    <!-- KI-Geschwindigkeit: Label ÜBER dem Segment, Segment horizontal über
+         die volle Breite darunter. Bewusste Abweichung vom Zeilen-Muster
+         (Label links, Segment rechts) des Kartengrafik-Segments: Drei
+         110dp-Items wären auf einem 1080x2400-Screen (Dialog ~92 % Breite,
+         Inhalt ~283dp) schon allein breiter als der ganze Inhalt; auch
+         reduzierte Item-Breiten liessen der Label-Spalte daneben keinen
+         Platz. So teilen sich die drei Segmente die volle Breite gleichmäßig
+         (layout_weight) – große Touch-Flächen, ausgewogenes Bild. IDs und
+         selected-Logik in SettingsController bleiben unverändert. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:orientation="vertical"
         android:paddingTop="12dp"
         android:paddingBottom="12dp">
 
-        <LinearLayout
-            android:layout_width="0dp"
+        <TextView
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="12dp"
-            android:orientation="vertical">
+            android:text="@string/settings_ai_speed_title"
+            android:textColor="@color/onboarding_ink"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_ai_speed_title"
-                android:textColor="@color/onboarding_ink"
-                android:textSize="14.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:lineSpacingExtra="2dp"
-                android:text="@string/settings_ai_speed_sub"
-                android:textColor="@color/onboarding_ink_soft"
-                android:textSize="12.5sp" />
-        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:lineSpacingExtra="2dp"
+            android:text="@string/settings_ai_speed_sub"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="12.5sp" />
 
         <LinearLayout
             android:id="@+id/settings_ai_speed_segment"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:orientation="vertical"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal"
             android:background="@drawable/bg_cardstyle_segment"
             android:padding="3dp">
 
             <TextView
                 android:id="@+id/settings_ai_speed_fast"
-                android:layout_width="110dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_fast"
@@ -165,7 +164,8 @@
 
             <TextView
                 android:id="@+id/settings_ai_speed_normal"
-                android:layout_width="110dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_normal"
@@ -174,7 +174,8 @@
 
             <TextView
                 android:id="@+id/settings_ai_speed_slow"
-                android:layout_width="110dp"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_slow"
