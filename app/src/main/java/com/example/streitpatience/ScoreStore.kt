@@ -91,10 +91,16 @@ class ScoreStore {
         const val DEFAULT_RED = "Rot"
         const val DEFAULT_BLACK = "Schwarz"
 
-        /** Leere Namen fallen auf den Standardnamen zurück, sonst wird getrimmt. */
+        /** Namenslimit (Issue #77): 16 Zeichen – gilt fuer Eingabefelder
+         *  (android:maxLength) und hier als Defense in Depth auch fuer
+         *  geladene/online Namen. */
+        const val MAX_NAME_LENGTH = 16
+
+        /** Leere Namen fallen auf den Standardnamen zurück, sonst wird getrimmt
+         *  und auf [MAX_NAME_LENGTH] Zeichen gekürzt (Issue #77). */
         fun normalize(name: String, fallback: String): String {
             val trimmed = name.trim()
-            return if (trimmed.isEmpty()) fallback else trimmed
+            return if (trimmed.isEmpty()) fallback else trimmed.take(MAX_NAME_LENGTH)
         }
     }
 }

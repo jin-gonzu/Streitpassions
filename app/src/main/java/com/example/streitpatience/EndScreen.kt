@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
 import java.util.Locale
 import kotlin.math.max
 
@@ -25,7 +27,14 @@ class EndScreen(private val context: Context) {
     /** Touch-Fläche des Buttons "Zum Menü" (nach dem letzten draw gültig). */
     val menuRect = RectF()
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Rechteck des Ergebnistextes inkl. Farb-Chip (nach dem letzten draw
+     *  gültig) – Bounds für den TalkBack-Knoten, der den VOLLEN Ergebnistext
+     *  ansagt (Issue #77/#70). */
+    val resultRect = RectF()
+
+    // TextPaint statt Paint, damit TextUtils.ellipsize (Issue #77) direkt
+    // damit arbeiten kann; TextPaint ist eine Paint-Unterklasse.
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
     /**
      * Zeichnet das Overlay über die ganze View-Fläche.
@@ -97,16 +106,33 @@ class EndScreen(private val context: Context) {
         y = drawTextLine(canvas, title, cx, y, titleSize, Color.WHITE, bold = true)
         y += gap
         val resultTopY = y
-        y = drawTextLine(canvas, result, cx, y, resultSize, resultColor, bold = true)
+        // Issue #77: Ergebnistext (mit Gewinnername) auf die verfügbare
+        // Panel-Breite ellipsisieren – Sicherheitsnetz für lange Spielernamen.
+        // Bei Sieg muss links noch Platz für den Farb-Chip aus #69 bleiben,
+        // damit auch er im Panel bleibt; der Chip positioniert sich über
+        // measureText des GEKÜRZTEN Textes und folgt so automatisch.
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = resultSize
+        paint.isFakeBoldText = true
+        val chipRadius = resultSize * 0.30f
+        val chipSpace = if (winner != null) chipRadius * 2f + 12f * density else 0f
+        val resultShown = TextUtils.ellipsize(
+            result, paint, panelW - 2f * pad - chipSpace, TextUtils.TruncateAt.END
+        ).toString()
+        val textWidth = paint.measureText(resultShown)
+        paint.isFakeBoldText = false
+        y = drawTextLine(canvas, resultShown, cx, y, resultSize, resultColor, bold = true)
+        // Bounds des Ergebnistextes inkl. Chip für den TalkBack-Knoten (#77)
+        resultRect.set(
+            cx - textWidth / 2f - chipSpace, resultTopY,
+            cx + textWidth / 2f, resultTopY + resultSize * 1.4f
+        )
         if (winner != null) {
             // Farb-Chip links neben dem Gewinner-Text (Issue #69)
             paint.style = Paint.Style.FILL
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = resultSize
-            paint.isFakeBoldText = true
-            val textWidth = paint.measureText(result)
-            paint.isFakeBoldText = false
-            val chipRadius = resultSize * 0.30f
             val chipCx = cx - textWidth / 2f - chipRadius - 8f * density
             val chipCy = resultTopY + resultSize * 0.65f
             paint.style = Paint.Style.FILL

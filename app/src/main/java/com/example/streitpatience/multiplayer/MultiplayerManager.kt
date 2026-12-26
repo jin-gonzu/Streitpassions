@@ -135,7 +135,10 @@ class MultiplayerManager(
      */
     fun connectOnline(host: String, port: Int, room: String, playerName: String) {
         stop(notify = false)
-        onlineName = playerName
+        // Issue #77: Eigener Online-Name ebenfalls bereinigt/kappen – er läuft
+        // über localDisplayName sonst UNbereinigt in die Views (der hello-
+        // Versand bereinigt nur die Kopie in der Nachricht).
+        onlineName = MultiplayerProtocol.sanitizeDisplayName(playerName)
         val code = MultiplayerProtocol.normalizeRoomCode(room)
         roomCode = code
         // Die Callbacks prüfen über [session] die Identität ihrer Verbindung:

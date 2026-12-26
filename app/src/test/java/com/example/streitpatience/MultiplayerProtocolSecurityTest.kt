@@ -30,15 +30,15 @@ class MultiplayerProtocolSecurityTest {
     }
 
     @Test
-    fun `join sendet bereinigten Namen (max 24 Zeichen)`() {
+    fun `join sendet bereinigten Namen (max 16 Zeichen)`() {
         val msg = MultiplayerProtocol.decode(MultiplayerProtocol.join("ABCD", "x".repeat(50)).encode())
         val name = msg.payload.getString("name")
-        assertTrue("Name nicht gekuerzt: ${name.length} Zeichen", name.length <= 24)
+        assertTrue("Name nicht gekuerzt: ${name.length} Zeichen", name.length <= 16)
     }
 
     @Test
-    fun `sanitizeDisplayName kuerzt auf 24 Zeichen`() {
-        assertEquals(24, MultiplayerProtocol.sanitizeDisplayName("a".repeat(100)).length)
+    fun `sanitizeDisplayName kuerzt auf 16 Zeichen`() {
+        assertEquals(16, MultiplayerProtocol.sanitizeDisplayName("a".repeat(100)).length)
     }
 
     @Test
@@ -75,7 +75,7 @@ class MultiplayerProtocolSecurityTest {
                 "ABCD", MultiplayerProtocol.ROLE_GUEST, 1, "  " + "x".repeat(50)
             ).encode()
         )
-        assertEquals("x".repeat(24), MultiplayerProtocol.peerNameOf(msg))
+        assertEquals("x".repeat(16), MultiplayerProtocol.peerNameOf(msg))
     }
 
     @Test

@@ -157,4 +157,26 @@ class ScoreStoreTest {
     fun testNormalize_KeepsCase() {
         assertEquals("anNA", ScoreStore.normalize("anNA", "Rot"))
     }
+
+    @Test
+    fun testNormalize_CapsAt16Chars() {
+        assertEquals(16, ScoreStore.normalize("a".repeat(100), "Rot").length)
+        assertEquals("abcdefghijklmnop", ScoreStore.normalize("abcdefghijklmnopqrstuvwxyz", "Rot"))
+    }
+
+    @Test
+    fun testNormalize_ShortNamesStayUnchanged() {
+        assertEquals("Anna", ScoreStore.normalize("Anna", "Rot"))
+        assertEquals(16, ScoreStore.normalize("abcdefghijklmnop", "Rot").length)
+    }
+
+    @Test
+    fun testRecordGame_LongNames_AreCappedConsistently() {
+        // Issue #77: recordGame und statsFor normalisieren beide – ein langer
+        // Name wird überall auf 16 Zeichen gekappt und bleibt auffindbar.
+        val longName = "abcdefghijklmnopqrstuvwxyz"
+        store.recordGame(longName, "Ben", 0)
+        assertEquals(1, store.statsFor(longName).wins)
+        assertEquals(1, store.statsFor("abcdefghijklmnop").wins)
+    }
 }

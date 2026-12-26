@@ -63,6 +63,12 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  gemeinsamen [paint] unberuehrt. */
     private val hudTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
+    /** Text-Paint fuer Ellipsize-Messungen in Overlays (Issue #77: Titel der
+     *  Reserve-Inspektion) – wie [hudTextPaint] ein eigenes Exemplar, damit
+     *  [TextUtils.ellipsize] den Zustand des gemeinsamen [paint] nicht
+     *  veraendert. */
+    private val overlayTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt; null = keins). */
     protected open val game: Game? = null
 
@@ -219,6 +225,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         private const val A11Y_BACK = 3
         private const val A11Y_OPEN_MENU = 4
         private const val A11Y_UNDO = 5
+        private const val A11Y_RESULT = 6
 
         // Issue #70: sichtbarer Knoten-Satz des TalkBack-Providers
         private const val A11Y_SET_NONE = 0
@@ -496,10 +503,16 @@ abstract class BaseGameView(context: Context) : View(context) {
         }
 
         // Titel: Besitzer + Gesamtanzahl (Akzeptanzkriterium „Anzahl der Karten“)
-        centerText(
-            "13er-Stapel ${playerNames[inspection.owner]} – ${inspection.totalCount} Karten",
-            h * 0.08f, 14f * u, Color.WHITE
-        )
+        // Issue #77: auf die View-Breite ellipsisieren (Sicherheitsnetz für
+        // lange Spielernamen) – gemessen mit derselben Schriftgröße und
+        // Typeface, die centerText gleich zum Zeichnen setzt.
+        val titleFull = "13er-Stapel ${playerNames[inspection.owner]} – ${inspection.totalCount} Karten"
+        overlayTextPaint.textSize = 14f * u
+        overlayTextPaint.typeface = paint.typeface
+        val titleShown = TextUtils.ellipsize(
+            titleFull, overlayTextPaint, w * 0.94f, TextUtils.TruncateAt.END
+        ).toString()
+        centerText(titleShown, h * 0.08f, 14f * u, Color.WHITE)
 
         // Nur aufgedeckte Karten, oberste zuerst – verdeckte Karten nur als
         // Anzahl im Footer (nie als Grid, Regelfrage-Entscheidung siehe
@@ -861,6 +874,18 @@ abstract class BaseGameView(context: Context) : View(context) {
     private val a11yLastNewGameRect = RectF()
     private val a11yLastEndMenuRect = RectF()
     private val a11yLastUndoRect = RectF()
+    private val a11yLastResultRect = RectF()
+    private var a11yLastResultText = ""
+
+    /** Voller Ergebnistext des End-Screens (Issue #77): „… gewinnt!“ bzw.
+     *  „Unentschieden!“ mit VOLLEM Spielernamen – Inhalt des nicht-klickbaren
+     *  TalkBack-Knotens [A11Y_RESULT], damit die durch Ellipsize gekürzte
+     *  Anzeige die volle Information behält. */
+    private fun endScreenResultText(): String {
+        val g = game ?: return ""
+        val winner = g.winner ?: return context.getString(R.string.end_draw)
+        return context.getString(R.string.end_wins, playerNames[winner])
+    }
 
     /**
      * Invalidiert den TalkBack-Provider, wenn sich der sichtbare Knoten-Satz
@@ -870,12 +895,15 @@ abstract class BaseGameView(context: Context) : View(context) {
      */
     private fun invalidateA11yNodesIfChanged() {
         val set = a11yVisibleSet()
+        val resultText = if (set == A11Y_SET_END_SCREEN) endScreenResultText() else ""
         if (set == a11yLastSet &&
             backRect.sameRect(a11yLastBackRect) &&
             menuRect.sameRect(a11yLastMenuRect) &&
             endScreen.newGameRect.sameRect(a11yLastNewGameRect) &&
             endScreen.menuRect.sameRect(a11yLastEndMenuRect) &&
-            undoRect.sameRect(a11yLastUndoRect)
+            undoRect.sameRect(a11yLastUndoRect) &&
+            endScreen.resultRect.sameRect(a11yLastResultRect) &&
+            resultText == a11yLastResultText
         ) return
         a11yLastSet = set
         a11yLastBackRect.set(backRect)
@@ -883,6 +911,8 @@ abstract class BaseGameView(context: Context) : View(context) {
         a11yLastNewGameRect.set(endScreen.newGameRect)
         a11yLastEndMenuRect.set(endScreen.menuRect)
         a11yLastUndoRect.set(undoRect)
+        a11yLastResultRect.set(endScreen.resultRect)
+        a11yLastResultText = resultText
         a11yHelper.invalidateRoot()
     }
 
@@ -893,7 +923,8 @@ abstract class BaseGameView(context: Context) : View(context) {
 
     /**
      * Virtuelle TalkBack-Knoten für die Canvas-Buttons (Issue #70/#80): End-Screen
-     * ("Neues Spiel"/"Zum Menü"), TopBar ("Zurück"/"Menü öffnen") und – nur gegen
+     * ("Neues Spiel"/"Zum Menü") plus – nicht klickbar – der volle Ergebnistext
+     * (Issue #77, [A11Y_RESULT]), TopBar ("Zurück"/"Menü öffnen") und – nur gegen
      * die KI – der Undo-Button der Aktionsleiste. ACTION_CLICK
      * führt exakt dieselbe Logik wie der Touch-Pfad aus
      * ([performEndScreenNewGame], [performEndScreenToMenu], [performTopBarBack],
@@ -907,6 +938,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                 A11Y_SET_END_SCREEN -> when {
                     endScreen.newGameRect.contains(x, y) -> A11Y_NEW_GAME
                     endScreen.menuRect.contains(x, y) -> A11Y_TO_MENU
+                    endScreen.resultRect.contains(x, y) -> A11Y_RESULT
                     else -> INVALID_ID
                 }
                 A11Y_SET_TOPBAR -> when {
@@ -923,6 +955,10 @@ abstract class BaseGameView(context: Context) : View(context) {
                 A11Y_SET_END_SCREEN -> {
                     virtualViewIds.add(A11Y_NEW_GAME)
                     virtualViewIds.add(A11Y_TO_MENU)
+                    // Issue #77: voller Ergebnistext (Anzeige ist per Ellipsize
+                    // ggf. gekuerzt) – Knoten erst, wenn der End-Screen gezeichnet
+                    // wurde und seine Bounds kennt
+                    if (!endScreen.resultRect.isEmpty) virtualViewIds.add(A11Y_RESULT)
                 }
                 A11Y_SET_TOPBAR -> {
                     virtualViewIds.add(A11Y_BACK)
@@ -942,6 +978,18 @@ abstract class BaseGameView(context: Context) : View(context) {
             virtualViewId: Int,
             node: AccessibilityNodeInfoCompat
         ) {
+            if (virtualViewId == A11Y_RESULT) {
+                // Issue #77: NICHT-klickbarer Knoten, der bei sichtbarem
+                // EndScreen den VOLLEN Ergebnistext ansagt (die Anzeige ist
+                // per Ellipsize auf die Panel-Breite gekuerzt).
+                node.contentDescription = endScreenResultText()
+                node.className = "android.widget.TextView"
+                node.isClickable = false
+                val bounds = Rect()
+                endScreen.resultRect.round(bounds)
+                node.setBoundsInParent(bounds)
+                return
+            }
             val (label, rect) = when (virtualViewId) {
                 A11Y_NEW_GAME ->
                     context.getString(R.string.a11y_new_game) to endScreen.newGameRect
