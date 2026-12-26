@@ -81,7 +81,7 @@
         <Button
             android:id="@+id/onboarding_btn_defaults"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="@drawable/bg_onboarding_btn_outlined"
             android:stateListAnimator="@null"
@@ -93,7 +93,7 @@
         <Button
             android:id="@+id/onboarding_btn_start"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_onboarding_btn_primary"
