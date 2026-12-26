@@ -70,7 +70,7 @@
             <TextView
                 android:id="@+id/settings_card_modern"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -81,7 +81,7 @@
             <TextView
                 android:id="@+id/settings_card_classic"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:gravity="center"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
@@ -157,7 +157,7 @@
             <TextView
                 android:id="@+id/settings_ai_speed_fast"
                 android:layout_width="110dp"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_fast"
                 android:textColor="@color/onboarding_ink_soft"
@@ -166,7 +166,7 @@
             <TextView
                 android:id="@+id/settings_ai_speed_normal"
                 android:layout_width="110dp"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_normal"
                 android:textColor="@color/onboarding_ink_soft"
@@ -175,7 +175,7 @@
             <TextView
                 android:id="@+id/settings_ai_speed_slow"
                 android:layout_width="110dp"
-                android:layout_height="30dp"
+                android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ai_speed_slow"
                 android:textColor="@color/onboarding_ink_soft"
