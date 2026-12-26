@@ -8,15 +8,20 @@ import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PointF
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
 import android.graphics.Typeface
+import android.os.Bundle
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
@@ -202,6 +207,17 @@ abstract class BaseGameView(context: Context) : View(context) {
 
         internal fun withAlpha(color: Int, alpha: Int): Int =
             Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+
+        // Issue #70: virtuelle Knoten-IDs des TalkBack-Providers
+        private const val A11Y_NEW_GAME = 1
+        private const val A11Y_TO_MENU = 2
+        private const val A11Y_BACK = 3
+        private const val A11Y_OPEN_MENU = 4
+
+        // Issue #70: sichtbarer Knoten-Satz des TalkBack-Providers
+        private const val A11Y_SET_NONE = 0
+        private const val A11Y_SET_TOPBAR = 1
+        private const val A11Y_SET_END_SCREEN = 2
     }
 
     // ========== Layout-spezifische Erweiterungspunkte ==========
@@ -574,8 +590,8 @@ abstract class BaseGameView(context: Context) : View(context) {
                     // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab.
                     game?.let { it.isGameOver() } == true ->
                         handleEndScreenTap(x, y)
-                    downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
-                    downOnMenu && menuRect.contains(x, y) -> onMenuClick?.invoke(x, y)
+                    downOnBack && backRect.contains(x, y) -> performTopBarBack()
+                    downOnMenu && menuRect.contains(x, y) -> performTopBarMenu(x, y)
                     // Issue #41: Offene 13er-Stapel-Ansicht schließt ein
                     // beliebiger Tap; Drag (dragFrom == null, siehe ACTION_DOWN)
                     // und Klopfen feuern dabei nicht.
@@ -705,22 +721,49 @@ abstract class BaseGameView(context: Context) : View(context) {
         fun inside(rect: RectF) =
             rect.contains(x, y) && rect.contains(touchStart.x, touchStart.y)
         when {
-            inside(endScreen.newGameRect) -> {
-                onGameEnd?.invoke(g.winner)
-                if (localPlayer == null) {
-                    g.newGame()
-                } else {
-                    // Online: Neustart über die MainActivity (Host-Rolle
-                    // entscheidet, nicht der Spieler-Index).
-                    onRestartRequest?.invoke()
-                }
-                onAfterAction?.invoke()
-            }
-            inside(endScreen.menuRect) -> {
-                onGameEnd?.invoke(g.winner)
-                onEndToMenu?.invoke()
-            }
+            inside(endScreen.newGameRect) -> performEndScreenNewGame()
+            inside(endScreen.menuRect) -> performEndScreenToMenu()
         }
+    }
+
+    /**
+     * "Neues Spiel" im End-Screen (Issue #70): gemeinsamer Aktions-Pfad für
+     * Touch ([handleEndScreenTap]) und die TalkBack-Knoten-Aktion. Meldet das
+     * Ergebnis und startet die nächste Partie (Multiplayer: Der Raum-Host
+     * startet neu und sendet den Zustand, alle anderen fordern den Neustart
+     * beim Host an – die MainActivity entscheidet über [onRestartRequest]
+     * anhand der Host-Rolle, nicht anhand des Spieler-Index).
+     */
+    protected fun performEndScreenNewGame() {
+        val g = game ?: return
+        onGameEnd?.invoke(g.winner)
+        if (localPlayer == null) {
+            g.newGame()
+        } else {
+            onRestartRequest?.invoke()
+        }
+        onAfterAction?.invoke()
+    }
+
+    /** "Zum Menü" im End-Screen (Issue #70): gemeinsamer Aktions-Pfad für
+     *  Touch ([handleEndScreenTap]) und die TalkBack-Knoten-Aktion. */
+    protected fun performEndScreenToMenu() {
+        val g = game ?: return
+        onGameEnd?.invoke(g.winner)
+        onEndToMenu?.invoke()
+    }
+
+    /** Zurück-Pfeil der TopBar (Issue #70): gemeinsamer Aktions-Pfad für
+     *  Touch und die TalkBack-Knoten-Aktion. */
+    protected fun performTopBarBack() {
+        onBackClick?.invoke()
+    }
+
+    /** Überlauf-Menü (⋮) der TopBar (Issue #70): gemeinsamer Aktions-Pfad für
+     *  Touch und die TalkBack-Knoten-Aktion; [x]/[y] (View-Koordinaten)
+     *  verankern das Popup-Menü in der MainActivity. */
+    protected fun performTopBarMenu(x: Float, y: Float) {
+        onMenuClick?.invoke(x, y)
     }
 
     override fun onAttachedToWindow() {
@@ -735,6 +778,172 @@ abstract class BaseGameView(context: Context) : View(context) {
         // getroffen und ruft onMenuClick. (Das Extra-Layout überschreibt
         // performClick für den Accessibility-Zugriff auf das Menü.)
         return super.performClick()
+    }
+
+    // ========== TalkBack für die Canvas-Buttons (Issue #70) ==========
+
+    /** Accessibility-Provider mit den virtuellen Knoten für die Canvas-Buttons
+     *  (Issue #70): End-Screen ("Neues Spiel"/"Zum Menü") bzw. TopBar
+     *  ("Zurück"/"Menü öffnen") – je nach Spielzustand. */
+    private val a11yHelper = CanvasButtonA11yHelper(this)
+
+    init {
+        ViewCompat.setAccessibilityDelegate(this, a11yHelper)
+    }
+
+    /** Reicht Hover-Events (TalkBack „Exploration per Berührung") an den
+     *  Accessibility-Provider durch (Issue #70). */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        a11yHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+
+    /**
+     * Welcher Knoten-Satz der TalkBack-Provider aktuell anbietet (Issue #70):
+     * [A11Y_SET_END_SCREEN] bei Partieende ohne offenes Remis-Angebot,
+     * [A11Y_SET_TOPBAR], solange keine Partie beendet ist, sonst
+     * [A11Y_SET_NONE] (pausierendes Remis-Angebot).
+     */
+    private fun a11yVisibleSet(): Int {
+        val g = game ?: return A11Y_SET_TOPBAR
+        return when {
+            g.isGameOver() && !g.drawOfferPending -> A11Y_SET_END_SCREEN
+            g.isGameOver() -> A11Y_SET_NONE
+            else -> A11Y_SET_TOPBAR
+        }
+    }
+
+    /** Zuletzt an den Provider gemeldeter Zustand (Issue #70). */
+    private var a11yLastSet = -1
+    private val a11yLastBackRect = RectF()
+    private val a11yLastMenuRect = RectF()
+    private val a11yLastNewGameRect = RectF()
+    private val a11yLastEndMenuRect = RectF()
+
+    /**
+     * Invalidiert den TalkBack-Provider, wenn sich der sichtbare Knoten-Satz
+     * oder eine Button-Fläche seit dem letzten Aufruf geändert hat (Issue #70).
+     * Aufgerufen aus [drawTopBar] und [drawEndScreenOverlay] – beide laufen in
+     * allen vier Layouts bei jedem Frame.
+     */
+    private fun invalidateA11yNodesIfChanged() {
+        val set = a11yVisibleSet()
+        if (set == a11yLastSet &&
+            backRect.sameRect(a11yLastBackRect) &&
+            menuRect.sameRect(a11yLastMenuRect) &&
+            endScreen.newGameRect.sameRect(a11yLastNewGameRect) &&
+            endScreen.menuRect.sameRect(a11yLastEndMenuRect)
+        ) return
+        a11yLastSet = set
+        a11yLastBackRect.set(backRect)
+        a11yLastMenuRect.set(menuRect)
+        a11yLastNewGameRect.set(endScreen.newGameRect)
+        a11yLastEndMenuRect.set(endScreen.menuRect)
+        a11yHelper.invalidateRoot()
+    }
+
+    /** RectF-Vergleich über die Kanten (RectF.equals vergleicht nur Referenzen). */
+    private fun RectF.sameRect(other: RectF): Boolean =
+        left == other.left && top == other.top &&
+            right == other.right && bottom == other.bottom
+
+    /**
+     * Virtuelle TalkBack-Knoten für die Canvas-Buttons (Issue #70). ACTION_CLICK
+     * führt exakt dieselbe Logik wie der Touch-Pfad aus
+     * ([performEndScreenNewGame], [performEndScreenToMenu], [performTopBarBack],
+     * [performTopBarMenu]); performClick() der View bleibt bewusst ohne
+     * Seiteneffekt (Issue #13).
+     */
+    private inner class CanvasButtonA11yHelper(host: BaseGameView) : ExploreByTouchHelper(host) {
+
+        override fun getVirtualViewAt(x: Float, y: Float): Int =
+            when (a11yVisibleSet()) {
+                A11Y_SET_END_SCREEN -> when {
+                    endScreen.newGameRect.contains(x, y) -> A11Y_NEW_GAME
+                    endScreen.menuRect.contains(x, y) -> A11Y_TO_MENU
+                    else -> INVALID_ID
+                }
+                A11Y_SET_TOPBAR -> when {
+                    backRect.contains(x, y) -> A11Y_BACK
+                    menuRect.contains(x, y) -> A11Y_OPEN_MENU
+                    else -> INVALID_ID
+                }
+                else -> INVALID_ID
+            }
+
+        override fun getVisibleVirtualViews(virtualViewIds: MutableList<Int>) {
+            when (a11yVisibleSet()) {
+                A11Y_SET_END_SCREEN -> {
+                    virtualViewIds.add(A11Y_NEW_GAME)
+                    virtualViewIds.add(A11Y_TO_MENU)
+                }
+                A11Y_SET_TOPBAR -> {
+                    virtualViewIds.add(A11Y_BACK)
+                    virtualViewIds.add(A11Y_OPEN_MENU)
+                }
+            }
+        }
+
+        // setBoundsInParent ist in androidx.core deprecated („Accessibility
+        // Services sollen die Bounds nicht kennen") – ExploreByTouchHelper
+        // verlangt die Parent-Bounds aber zwingend (sonst RuntimeException)
+        // und leitet daraus die Bildschirm-Koordinaten ab.
+        @Suppress("DEPRECATION")
+        override fun onPopulateNodeForVirtualView(
+            virtualViewId: Int,
+            node: AccessibilityNodeInfoCompat
+        ) {
+            val (label, rect) = when (virtualViewId) {
+                A11Y_NEW_GAME ->
+                    context.getString(R.string.a11y_new_game) to endScreen.newGameRect
+                A11Y_TO_MENU ->
+                    context.getString(R.string.a11y_to_menu) to endScreen.menuRect
+                A11Y_BACK ->
+                    context.getString(R.string.a11y_back) to backRect
+                A11Y_OPEN_MENU ->
+                    context.getString(R.string.a11y_open_menu) to menuRect
+                else -> return
+            }
+            node.contentDescription = label
+            node.className = "android.widget.Button"
+            node.isClickable = true
+            node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+            val bounds = Rect()
+            rect.round(bounds)
+            node.setBoundsInParent(bounds)
+        }
+
+        override fun onPerformActionForVirtualView(
+            virtualViewId: Int,
+            action: Int,
+            arguments: Bundle?
+        ): Boolean {
+            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
+            // Nur ausführen, wenn der Knoten aktuell auch sichtbar wäre – der
+            // Spielzustand kann sich seit dem Erzeugen des Knotens geändert haben.
+            when (virtualViewId) {
+                A11Y_NEW_GAME ->
+                    if (a11yVisibleSet() == A11Y_SET_END_SCREEN) {
+                        performEndScreenNewGame()
+                        return true
+                    }
+                A11Y_TO_MENU ->
+                    if (a11yVisibleSet() == A11Y_SET_END_SCREEN) {
+                        performEndScreenToMenu()
+                        return true
+                    }
+                A11Y_BACK ->
+                    if (a11yVisibleSet() == A11Y_SET_TOPBAR) {
+                        performTopBarBack()
+                        return true
+                    }
+                A11Y_OPEN_MENU ->
+                    if (a11yVisibleSet() == A11Y_SET_TOPBAR) {
+                        // Wie der Touch-Pfad: Popup-Menü am Menü-Symbol verankern
+                        performTopBarMenu(menuRect.centerX(), menuRect.centerY())
+                        return true
+                    }
+            }
+            return false
+        }
     }
 
     // ========== HUD-Leiste (oben) ==========
@@ -869,6 +1078,9 @@ abstract class BaseGameView(context: Context) : View(context) {
             val textTop = centerY - (hudTextPaint.descent() + hudTextPaint.ascent()) / 2f
             canvas.drawText(label, dotCx + dotR + dotGap, textTop, hudTextPaint)
         }
+
+        // TalkBack-Knoten bei Zustands-/Geometrie-Änderung invalidieren (Issue #70)
+        invalidateA11yNodesIfChanged()
     }
 
     // ========== Aktionsleiste (unten) ==========
@@ -1204,5 +1416,7 @@ abstract class BaseGameView(context: Context) : View(context) {
             g.elapsedSeconds(),
             endScreenScores?.invoke()
         )
+        // TalkBack-Knoten bei Zustands-/Geometrie-Änderung invalidieren (Issue #70)
+        invalidateA11yNodesIfChanged()
     }
 }

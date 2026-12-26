@@ -3,6 +3,7 @@ package com.example.streitpatience
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * Tests zum End-Screen (Issue #4): Dauer-Formatierung und die
@@ -23,6 +24,76 @@ class EndScreenTest {
     @Test
     fun formatDuration_negative_is_clamped() {
         assertEquals("0:00", EndScreen.formatDuration(-5))
+    }
+
+    // ========== EndScreen.computeTextSizes (Issue #70) ==========
+
+    private fun assertClose(expected: Float, actual: Float, what: String) {
+        assertTrue("$what: erwartet $expected, war $actual", abs(expected - actual) < 0.5f)
+    }
+
+    @Test
+    fun textSizes_default_device_matches_previous_look() {
+        // Typisches Gerät (h ~2200 px, density 3, Systemschrift normal):
+        // die sp-Werte reproduzieren das bisherige h-basierte Aussehen.
+        val s = EndScreen.computeTextSizes(2200f, 3f, 3f, 0)
+        assertClose(66f, s.titleSize, "titleSize")      // 22 sp * 3
+        assertClose(87f, s.resultSize, "resultSize")    // 29 sp * 3
+        assertClose(54f, s.lineSize, "lineSize")        // 18 sp * 3
+        assertClose(57f, s.btnTextSize, "btnTextSize")  // 19 sp * 3
+        assertClose(144f, s.btnH, "btnH")               // 48-dp-Mindesthöhe greift
+        assertTrue(s.panelH <= 2200f * 0.92f)
+        // Proportionen wie bisher (0.042/0.032 = 1.31)
+        assertTrue(s.resultSize / s.titleSize > 1.25f)
+    }
+
+    @Test
+    fun textSizes_grow_with_system_font_scale() {
+        val normal = EndScreen.computeTextSizes(2200f, 3f, 3f, 0)
+        val large = EndScreen.computeTextSizes(2200f, 3f, 3.9f, 0) // Schriftgröße 1.3
+        assertTrue(large.titleSize > normal.titleSize)
+        assertTrue(large.resultSize > normal.resultSize)
+        assertTrue(large.lineSize > normal.lineSize)
+        assertTrue(large.panelH <= 2200f * 0.92f)
+        assertTrue(large.btnH >= 48f * 3f)
+    }
+
+    @Test
+    fun textSizes_clamped_at_lower_bound() {
+        // Winzige Systemschrift: Untergrenze 12 dp greift.
+        val s = EndScreen.computeTextSizes(2200f, 3f, 0.5f, 0)
+        assertClose(36f, s.titleSize, "titleSize") // 12 dp * 3
+        assertClose(36f, s.lineSize, "lineSize")
+    }
+
+    @Test
+    fun textSizes_upper_bound_is_previous_size_times_1_5() {
+        // Sehr große Systemschrift: Obergrenze = bisheriges h-Maß * 1.5.
+        val s = EndScreen.computeTextSizes(2200f, 3f, 30f, 0)
+        assertClose(2200f * 0.032f * 1.5f, s.titleSize, "titleSize")
+        assertClose(2200f * 0.042f * 1.5f, s.resultSize, "resultSize")
+        assertClose(2200f * 0.026f * 1.5f, s.lineSize, "lineSize")
+        assertClose(2200f * 0.028f * 1.5f, s.btnTextSize, "btnTextSize")
+    }
+
+    @Test
+    fun textSizes_panel_guard_shrinks_text_when_panel_would_overflow() {
+        // Viele Punktestand-Zeilen plus große Schrift: Das Panel darf nie
+        // über 92 % der View-Höhe hinauswachsen – die Textgrößen werden
+        // proportional verkleinert, die 48-dp-Mindesthöhe der Buttons bleibt.
+        val s = EndScreen.computeTextSizes(2200f, 3f, 3.9f, 12)
+        assertTrue(s.panelH <= 2200f * 0.92f)
+        assertTrue(s.titleSize < 85.8f) // ungekürzt wäre 22 sp * 3.9
+        assertTrue(s.btnH >= 48f * 3f)
+    }
+
+    @Test
+    fun textSizes_tiny_view_does_not_throw() {
+        // Sehr kleine View (z. B. Freeform-Fenster): Obergrenze darf nicht
+        // unter die Untergrenze rutschen (coerceIn würde sonst werfen).
+        val s = EndScreen.computeTextSizes(600f, 3f, 3f, 0)
+        assertTrue(s.panelH <= 600f * 0.92f)
+        assertTrue(s.titleSize >= 12f * 3f)
     }
 
     // ========== Game: Spieldauer für die End-Screen-Statistik ==========

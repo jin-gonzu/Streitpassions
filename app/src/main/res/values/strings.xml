@@ -15,6 +15,12 @@
     <string name="end_wins">%s gewinnt!</string>
     <string name="end_moves">Züge: %d</string>
     <string name="end_duration">Dauer: %s</string>
+
+    <!-- TalkBack/Accessibility für die Canvas-Buttons (Issue #70) -->
+    <string name="a11y_new_game">Neues Spiel</string>
+    <string name="a11y_to_menu">Zum Menü</string>
+    <string name="a11y_back">Zurück</string>
+    <string name="a11y_open_menu">Menü öffnen</string>
     
     <!-- Update -->
     <string name="update_checking">Prüfe auf Updates...</string>

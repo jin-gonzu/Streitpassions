@@ -554,10 +554,10 @@ class GameView(context: Context) : BaseGameView(context) {
                     // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
                     twoFingerTap && undoAvailable() -> performUndo()
                     // Tap auf den Zurück-Pfeil: zum Startmenü
-                    downOnBack && backRect.contains(x, y) -> onBackClick?.invoke()
+                    downOnBack && backRect.contains(x, y) -> performTopBarBack()
                     // Tap auf das Überlauf-Menü (⋮): Popup-Menü (Neues Spiel,
                     // Einstellungen) an der Tipp-Position öffnen
-                    downOnMenu && menuRect.contains(x, y) -> onMenuClick?.invoke(x, y)
+                    downOnMenu && menuRect.contains(x, y) -> performTopBarMenu(x, y)
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
                     // 13er-Stapel-Inspektion offen: beliebiger Tap schließt sie
