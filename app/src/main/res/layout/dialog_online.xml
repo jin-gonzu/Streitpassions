@@ -125,6 +125,7 @@
                         android:background="@drawable/bg_onboarding_input"
                         android:hint="@string/mp_online_name_hint"
                         android:inputType="textPersonName"
+                        android:maxLength="20"
                         android:maxLines="1"
                         android:importantForAutofill="no"
                         android:paddingStart="12dp"

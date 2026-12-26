@@ -187,14 +187,14 @@ object MultiplayerProtocol {
     fun isValidRoomCode(code: String): Boolean =
         code.length == ROOM_LENGTH && code.all { it in ROOM_ALPHABET }
 
-    /** Namenslimit (Issue #77): 16 Zeichen – wie ScoreStore.MAX_NAME_LENGTH,
+    /** Namenslimit (Issue #77): 20 Zeichen – wie ScoreStore.MAX_NAME_LENGTH,
      *  damit Online-Namen (hello/join) dasselbe Limit haben wie lokale Namen
      *  (Online-Namen laufen NICHT über ScoreStore.normalize). */
-    private const val MAX_NAME_LENGTH = 16
+    private const val MAX_NAME_LENGTH = 20
 
     /**
      * Bereinigt einen Anzeigenamen: Steuerzeichen entfernen, trimmen, auf
-     * 16 Zeichen kürzen (Issue #77); leer ergibt "?". Schützt die UI davor,
+     * 20 Zeichen kürzen (Issue #77); leer ergibt "?". Schützt die UI davor,
      * dass ein Gegenpart per überlangem oder präpariertem Namen spooft
      * (hello-Namen gehen peer-to-peer und werden vom Server nicht gekürzt).
      */
