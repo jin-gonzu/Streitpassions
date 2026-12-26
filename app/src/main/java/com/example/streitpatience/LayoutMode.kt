@@ -43,9 +43,9 @@ class LayoutSettings(context: Context) {
         prefs.edit().putString(KEY_CARD_STYLE, style.value).apply()
     }
 
-    /** Zug-Hinweise (Hilfe): gültige Ziele beim Ziehen grün markieren (Default: an). */
+    /** Zug-Hinweise (Hilfe): gültige Ziele beim Ziehen grün markieren (Default: aus). */
     fun loadMoveHints(): Boolean =
-        prefs.getBoolean(KEY_MOVE_HINTS, true)
+        prefs.getBoolean(KEY_MOVE_HINTS, false)
 
     fun saveMoveHints(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOVE_HINTS, enabled).apply()
