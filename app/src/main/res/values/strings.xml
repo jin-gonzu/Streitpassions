@@ -53,6 +53,8 @@
     <string name="menu_button">Menü</string>
     <!-- Issue #66: Hausregeln-Button im Startmenü -->
     <string name="menu_house_rules">Hausregeln</string>
+    <!-- Issue #67: Regeln-Button im Startmenü (dezenter Text-Button) -->
+    <string name="menu_rules_button">Spielregeln</string>
 
     <!-- Multiplayer (Online über Relay-Server) -->
     <string name="menu_ai_vs_ai">KI vs KI (Debug)</string>
@@ -174,12 +176,32 @@
     <string name="menu_icon_house_rules" translatable="false">§</string>
     <string name="game_menu_house_rules">Hausregeln</string>
     <string name="game_menu_settings">Einstellungen</string>
+    <!-- Issue #67: Regeln-Eintrag im Überlauf-Menü (erster Eintrag) -->
+    <string name="game_menu_rules">Regeln</string>
+    <string name="menu_icon_rules" translatable="false">?</string>
 
     <!-- Hausregeln-Dialog des Überlauf-Menüs (⋮) im Spiel -->
     <string name="house_rules_dialog_title">Hausregeln</string>
     <string name="house_rules_dialog_message">Gilt sofort für das laufende Spiel und für alle neuen Partien.</string>
     <string name="dialog_back_arrow">←</string>
     <string name="dialog_back">Zurück</string>
+
+    <!-- Issue #67: Regeln-Dialog (Spielregeln) im Überlauf-Menü und Startmenü -->
+    <string name="rules_dialog_title">Spielregeln</string>
+    <string name="rules_dialog_icon" translatable="false">?</string>
+    <string name="rules_dialog_hint">Details ändern sich durch die Hausregeln – veränderbar unter „Hausregeln“.</string>
+    <string name="rules_goal_title">Spielziel</string>
+    <string name="rules_goal_text">Streitpatience ist ein Restkarten-Rennen: Wer zuerst alle eigenen Karten vom 13er-Stapel und der Hand abgespielt hat, gewinnt.</string>
+    <string name="rules_board_title">Der Tisch</string>
+    <string name="rules_board_text">In der Mitte liegt das Tableau – absteigend und in wechselnder Farbe (z. B. rote 7 auf schwarze 8). Jeder Spieler hat einen Ass-Stapel (pro Farbe aufsteigend ab Ass), einen 13er-Stapel (Reserve) sowie Hand und Ablage.</string>
+    <string name="rules_mustplay_title">Pflichtzug</string>
+    <string name="rules_mustplay_text">Eine aufgedeckte Handkarte muss sofort gespielt werden, sobald sie auf den Ass-Stapel oder ins Tableau passt. Passt sie nirgendwohin, geht sie auf die eigene Ablage und der Zug endet.</string>
+    <string name="rules_stopp_title">Stopp!</string>
+    <string name="rules_stopp_text">Übersieht ein Spieler einen möglichen Pflichtzug, darf der Gegner „Stopp!“ rufen (Klopfen-Button). Der fehlerhafte Zug wird zurückgenommen.</string>
+    <string name="rules_streit_title">Streit</string>
+    <string name="rules_streit_text">Karten dürfen auch auf gegnerische Stapel gelegt werden: gleiche Farbe, Rang um 1 höher oder niedriger.</string>
+    <string name="rules_draw_title">Remis</string>
+    <string name="rules_draw_text">Wiederholt sich dieselbe Stellung zum dritten Mal, wird ein Remis angeboten.</string>
 
     <!-- Issue #68: Stopp-Dialog (dialog_stopp.xml) und Remis-Dialog -->
     <string name="stopp_title">Stopp!</string>

@@ -191,6 +191,7 @@ class MainActivity : Activity() {
             onOnlineHost = { multiplayerController.startOnlineHost() },
             onOnlineJoin = { multiplayerController.startOnlineJoin() },
             onHouseRules = { showHouseRulesDialog() },
+            onRules = { showRulesDialog() },
             onAiVsAi = { startAiVsAi() }
         )
         val startMenuView = startMenuController.startMenu
@@ -488,11 +489,9 @@ class MainActivity : Activity() {
     /**
      * Überlauf-Menü (⋮) der TopBar an der Tipp-Position ([x], [y] in
      * View-Koordinaten von [anchorView]): CardWhite-Karte (menu_popup.xml) als
-     * PopupWindow mit „Neues Spiel“, „Hausregeln“ und „Einstellungen“.
+     * PopupWindow mit „Regeln“, „Neues Spiel“, „Hausregeln“ und „Einstellungen“.
      *
-     * „Regeln anzeigen“ (Skizze) bewusst weggelassen: Es gibt keine
-     * Regeln-Ansicht in der App (AGENTS.md: Regeln werden später
-     * konkretiert); die Hausregeln sind über „Hausregeln“ erreichbar.
+     * Issue #67: „Regeln“ öffnet die Regeln-Ansicht ([showRulesDialog]).
      */
     private fun showGameMenu(anchorView: View, x: Float, y: Float) {
         val content = layoutInflater.inflate(R.layout.menu_popup, null)
@@ -506,6 +505,9 @@ class MainActivity : Activity() {
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.elevation = 12f * resources.displayMetrics.density
 
+        content.findViewById<View>(R.id.menu_item_rules).setOnClickListener {
+            popup.dismiss(); showRulesDialog()
+        }
         content.findViewById<View>(R.id.menu_item_new_game).setOnClickListener {
             popup.dismiss(); showNewGameConfirmDialog()
         }
@@ -618,6 +620,22 @@ class MainActivity : Activity() {
                     gameView.aiStepDelayMs = speed.delayMs
                 }
             )
+        }
+    }
+
+    /**
+     * Dialog „Spielregeln“ (Issue #67) aus dem Überlauf-Menü (⋮) und dem
+     * Startmenü: gemeinsame Dialog-Karte, Inhalt aus `rules_content.xml`
+     * (sechs Regel-Sektionen als statischer Text). Der Zurück-Pfeil der
+     * Karte schließt den Dialog.
+     */
+    private fun showRulesDialog() {
+        showCardDialog(
+            R.string.rules_dialog_title,
+            R.string.rules_dialog_icon,
+            R.string.rules_dialog_hint
+        ) { content ->
+            content.addView(layoutInflater.inflate(R.layout.rules_content, content, false))
         }
     }
 

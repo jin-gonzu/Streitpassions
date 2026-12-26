@@ -37,6 +37,7 @@ internal class StartMenuController(
     private val onOnlineHost: () -> Unit,
     private val onOnlineJoin: () -> Unit,
     private val onHouseRules: () -> Unit,
+    private val onRules: () -> Unit,
     private val onAiVsAi: () -> Unit
 ) {
     lateinit var startMenu: LinearLayout
@@ -137,6 +138,10 @@ internal class StartMenuController(
 
         // Hausregeln (Issue #66): öffnet den Hausregeln-Dialog im Startmenü.
         startMenu.findViewById<Button>(R.id.menu_house_rules).setOnClickListener { onHouseRules() }
+
+        // Spielregeln (Issue #67): öffnet den Regeln-Dialog im Startmenü.
+        // Wie die anderen Sekundär-Buttons immer sichtbar (kein Debug-Gate).
+        startMenu.findViewById<Button>(R.id.menu_rules_button).setOnClickListener { onRules() }
 
         // Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
         // Im Release ausgeblendet.

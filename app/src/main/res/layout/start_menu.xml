@@ -365,6 +365,27 @@
         android:textSize="14sp"
         android:textColor="#FFFFFFFF" />
 
+    <!-- Spielregeln (Issue #67): öffnet den Regeln-Dialog direkt im
+         Startmenü (gleiche Karte wie im Spiel-Menü über ⋮). Dezenter
+         Text-Button wie menu_ai_vs_ai, aber im Release sichtbar. -->
+    <Button
+        android:id="@+id/menu_rules_button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="@null"
+        android:stateListAnimator="@null"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:textAllCaps="false"
+        android:text="@string/menu_rules_button"
+        android:textSize="12sp"
+        android:textColor="@color/menu_white_70" />
+
     <!-- Highscore-Panel -->
     <LinearLayout
         android:layout_width="match_parent"

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inhalt der Regeln-Karte (Issue #67): wird von MainActivity.showRulesDialog
+     in card_content der gemeinsamen Dialog-Karte (dialog_card.xml) eingesetzt.
+     Sechs Sektionen (Spielziel, Tisch, Pflichtzug, Stopp, Streit, Remis),
+     jede mit fett gedruckter Überschrift (Ink) und Fließtext (Ink soft).
+     Kopf, Hinweis und Zurück-Pfeil liefert die Dialog-Karte. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Sektion: Spielziel -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/rules_goal_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_goal_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Der Tisch -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_board_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_board_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Pflichtzug -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_mustplay_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_mustplay_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Stopp! -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_stopp_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_stopp_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Streit -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_streit_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_streit_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Remis -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_draw_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_draw_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+</LinearLayout>
