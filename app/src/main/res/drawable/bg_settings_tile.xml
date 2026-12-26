@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Einstellungen: inaktive Layout-Kachel auf CardWhite (heller Kasten, 14dp) -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <corners android:radius="14dp" />
-    <solid android:color="@color/onboarding_divider" />
-</shape>
