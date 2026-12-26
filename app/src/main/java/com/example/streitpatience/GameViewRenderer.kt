@@ -48,22 +48,48 @@ internal class GameViewRenderer(private val view: GameView) {
 
     // ========== Board ==========
 
-    /** Zeichnet die Slot-Umrandungen aller Stapel. */
+    /** Zeichnet die Slot-Umrandungen aller Stapel und die Spaltenlabels. */
     fun drawPileSlots(canvas: Canvas) {
         for (pile in view.game.allPiles) {
             val pos = view.positions.getValue(pile)
             drawSlot(canvas, pile, pos)
         }
+        drawColumnLabels(canvas)
+    }
+
+    /** Dezente Beschriftung der vier Spalten über der ersten Tableau-Reihe. */
+    private fun drawColumnLabels(canvas: Canvas) {
+        val y = view.positions.getValue(view.game.tableau[0]).y - 6f * cardU
+        val size = 6.5f * cardU
+        val color = Color.argb(150, 255, 255, 255)
+        fun label(pile: Pile, text: String) {
+            val pos = view.positions.getValue(pile)
+            drawText(canvas, text.uppercase(), pos.x + view.cardW / 2f, y, size, color)
+        }
+        label(view.game.tableau[0], view.context.getString(R.string.pile_label_tableau))
+        label(view.game.foundations[0], view.context.getString(R.string.pile_label_foundation))
+        label(view.game.foundations[4], view.context.getString(R.string.pile_label_foundation))
+        label(view.game.tableau[4], view.context.getString(R.string.pile_label_tableau))
     }
 
     /** Zeichnet die Karten aller Stapel; gezogene/snappende Karten werden ausgelassen. */
     fun drawPileCards(canvas: Canvas) {
         for (pile in view.game.allPiles) {
             val pos = view.positions.getValue(pile)
+            val hasCountLabel = pile.type == PileType.HAND ||
+                pile.type == PileType.WASTE || pile.type == PileType.RESERVE
             val count = pile.cards.size -
                 (if (pile === view.drag.dragFrom) view.drag.dragCount else 0) -
                 (if (pile === view.drag.snapPile) 1 else 0)
-            if (count <= 0) continue
+            if (count <= 0) {
+                // Auch leere Spieler-Stapel bleiben durch Beschriftung und Zähler erkennbar.
+                if (pile.cards.isEmpty() && hasCountLabel) {
+                    val u = view.cardW / CARD_W
+                    drawCountChip(canvas, pile, pos.x + view.cardW / 2,
+                        pos.y + view.cardH + 9f * u)
+                }
+                continue
+            }
             if (pile.type == PileType.TABLEAU) {
                 val s = view.step(pile, pile.cards.size)
                 for (i in 0 until count) {
@@ -73,30 +99,32 @@ internal class GameViewRenderer(private val view: GameView) {
                 }
             } else {
                 drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
-                if (pile.type == PileType.HAND || pile.type == PileType.RESERVE) {
+                if (hasCountLabel) {
                     // Chip UNTER dem Stapel (nicht überlappend): y = Unterkante + halbe Chip-Höhe + Gap
                     val u = view.cardW / CARD_W
-                    drawCountChip(canvas, pile.cards.size, pos.x + view.cardW / 2,
+                    drawCountChip(canvas, pile, pos.x + view.cardW / 2,
                         pos.y + view.cardH + 9f * u)
                 }
             }
         }
     }
 
-    /** Count-Chip (Spielfeld-Redesign Punkt 4) statt grauer Zahl: zentrierte
-     *  Pille (Hintergrund board_count_chip_bg, Ecken 999) mit der Kartenzahl
-     *  in Weiß (90 % Alpha, Monospace, ~10u); Breite aus measureText + 8u
-     *  Padding. Wird unterhalb des Stapels gezeichnet ([y] = Unterkante + Gap),
-     *  damit der Chip nicht mehr überlappend auf dem Stapel liegt. */
-    private fun drawCountChip(canvas: Canvas, count: Int, centerX: Float, y: Float) {
+    /** Count-Chip mit Kartenzahl und Stapelname, auch für leere Spieler-Stapel. */
+    private fun drawCountChip(canvas: Canvas, pile: Pile, centerX: Float, y: Float) {
+        val label = when (pile.type) {
+            PileType.HAND -> view.context.getString(R.string.pile_label_hand)
+            PileType.WASTE -> view.context.getString(R.string.pile_label_waste)
+            PileType.RESERVE -> view.context.getString(R.string.pile_label_reserve)
+            else -> return
+        }
         val u = view.cardW / CARD_W
-        val text = count.toString()
+        val text = view.context.getString(R.string.pile_count_label, pile.cards.size, label)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.MONOSPACE
-        paint.textSize = 10f * u
-        val pad = 8f * u
-        val chipH = paint.textSize * 1.4f
+        paint.textSize = 8f * u
+        val pad = 4f * u
+        val chipH = paint.textSize * 1.5f
         val rect = RectF(
             centerX - paint.measureText(text) / 2f - pad, y - chipH / 2f,
             centerX + paint.measureText(text) / 2f + pad, y + chipH / 2f
