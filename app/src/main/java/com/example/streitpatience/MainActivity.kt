@@ -190,6 +190,7 @@ class MainActivity : Activity() {
             onStartGame = { startGame() },
             onOnlineHost = { multiplayerController.startOnlineHost() },
             onOnlineJoin = { multiplayerController.startOnlineJoin() },
+            onHouseRules = { showHouseRulesDialog() },
             onAiVsAi = { startAiVsAi() }
         )
         val startMenuView = startMenuController.startMenu
@@ -373,6 +374,12 @@ class MainActivity : Activity() {
         zonesGameView.setPlayerNames(playerRed, playerBlack)
         extraGameView.setPlayerNames(playerRed, playerBlack)
         extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
+        // Hausregeln aus den Einstellungen laden, damit die neue Partie mit
+        // den zuletzt gewählten Regeln startet (Issue #66, z. B. nach Änderung
+        // über den Hausregeln-Button im Startmenü). Alle vier Views teilen
+        // dasselbe Game-Objekt (siehe onCreate), eine Zuweisung genügt.
+        // Multiplayer-Partien starten nicht über startGame().
+        gameView.game.rules = GameSettings(this).load()
         gameView.game.newGame()
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE

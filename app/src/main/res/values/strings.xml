@@ -51,6 +51,8 @@
     <string name="menu_highscore_wins">%1$d Siege</string>
     <string name="menu_no_highscores">Noch keine Partien gespielt</string>
     <string name="menu_button">Menü</string>
+    <!-- Issue #66: Hausregeln-Button im Startmenü -->
+    <string name="menu_house_rules">Hausregeln</string>
 
     <!-- Multiplayer (Online über Relay-Server) -->
     <string name="menu_ai_vs_ai">KI vs KI (Debug)</string>

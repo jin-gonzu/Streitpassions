@@ -20,7 +20,7 @@ import android.widget.TextView
  * Spielerkarten mit Namens-Eingaben, Modus-Umschalter (Segment-Control,
  * Computergegner oder 2 Spieler), Schwierigkeits-Pillen, Punkte-/
  * Highscore-Anzeige und die Menü-Buttons (Spiel starten, Online-Host/-beitreten,
- * KI vs KI nur Debug). Die Spiel-Logik hinter den Buttons bleibt
+ * Hausregeln, KI vs KI nur Debug). Die Spiel-Logik hinter den Buttons bleibt
  * über Callbacks in der MainActivity.
  */
 internal class StartMenuController(
@@ -36,6 +36,7 @@ internal class StartMenuController(
     private val onStartGame: () -> Unit,
     private val onOnlineHost: () -> Unit,
     private val onOnlineJoin: () -> Unit,
+    private val onHouseRules: () -> Unit,
     private val onAiVsAi: () -> Unit
 ) {
     lateinit var startMenu: LinearLayout
@@ -133,6 +134,9 @@ internal class StartMenuController(
         // Online-Multiplayer (Relay-Server): immer sichtbar, kein Debug-Gate.
         startMenu.findViewById<Button>(R.id.menu_online_host).setOnClickListener { onOnlineHost() }
         startMenu.findViewById<Button>(R.id.menu_online_join).setOnClickListener { onOnlineJoin() }
+
+        // Hausregeln (Issue #66): öffnet den Hausregeln-Dialog im Startmenü.
+        startMenu.findViewById<Button>(R.id.menu_house_rules).setOnClickListener { onHouseRules() }
 
         // Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
         // Im Release ausgeblendet.
