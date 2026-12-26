@@ -32,8 +32,9 @@ class GameView(context: Context) : BaseGameView(context) {
 
     /**
      * Untere Interaktionszeile (Issue #29b): transparenter Hintergrund mit
-     * leichter Schattierung, einziger Button „Klopfen“ („Stopp!“-Ruf,
-     * Logik Issue #22/#23) – identisch zur unteren Zeile der anderen Layouts.
+     * leichter Schattierung, Buttons „Klopfen“ („Stopp!“-Ruf, Logik Issue
+     * #22/#23) und – nur gegen die KI (Issue #80) – „Undo“ – identisch zur
+     * unteren Zeile der anderen Layouts.
      */
     internal val actionsRect = RectF()
 
@@ -451,8 +452,8 @@ class GameView(context: Context) : BaseGameView(context) {
         renderer.drawSnapCard(canvas)
 
         // Untere Interaktionszeile (Issue #29b): transparent mit leichter
-        // Schattierung, einziger Button „Klopfen“, solange ein Stopp-Anspruch
-        // offen ist; sonst zeigt die Zeile die Statuszeile.
+        // Schattierung, Buttons „Klopfen“ (und gegen die KI „Undo“, Issue #80),
+        // solange ein Stopp-Anspruch offen ist; sonst zeigt die Zeile die Statuszeile.
         renderer.drawActionsBar(canvas, isStoppClaimable() && stoppClaimAllowed())
 
         // Lernhinweis in Debug und Release: offener Stopp-Anspruch gegen den
@@ -470,12 +471,14 @@ class GameView(context: Context) : BaseGameView(context) {
      * Issue #48: Im Einzelspieler-Modus verweigert Game.canUndo() zusätzlich,
      * sobald der oberste Historien-Eintrag der KI gehört (Zugende-Ablage oder
      * Mittelzug) – die KI lässt sich so nicht neu würfeln.
+     * Issue #80: Undo gibt es nur im Spiel gegen die KI (vsAi, nicht aiVsAi) –
+     * nicht in 2-Spieler-lokal, nicht online, nicht im KI-vs-KI-Debugmodus.
      */
-    private fun undoAvailable(): Boolean =
-        game.canUndo() && inputAllowed() && !isAiTurn()
+    internal override fun undoAvailable(): Boolean =
+        game.vsAi && !game.aiVsAi && game.canUndo() && inputAllowed() && !isAiTurn()
 
     /** Macht den letzten Zug rückgängig und meldet die Änderung (z. B. an den Multiplayer-Gast). */
-    private fun performUndo() {
+    override fun performUndo() {
         if (undoAvailable() && game.undo()) onLocalAction?.invoke()
     }
 
@@ -504,7 +507,11 @@ class GameView(context: Context) : BaseGameView(context) {
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnMenu = !gOver && !downOnBack &&
                     inspectPile == null && inspectReserve == null && menuRect.contains(x, y)
-                if (downOnBack || downOnMenu) {
+                // Undo-Button in der Aktionsleiste (Issue #80): nur gegen die KI
+                downOnUndo = !gOver && !downOnBack && !downOnMenu &&
+                    inspectPile == null && inspectReserve == null &&
+                    undoButtonShown() && undoRect.contains(x, y)
+                if (downOnBack || downOnMenu || downOnUndo) {
                     // Aktion folgt bei ACTION_UP
                 } else {
                     // Kartenfolge: im Tableau lässt sich jede Karte greifen; gezogen
@@ -536,28 +543,26 @@ class GameView(context: Context) : BaseGameView(context) {
                     }
                 }
             }
-            MotionEvent.ACTION_POINTER_DOWN ->
-                // Zwei-Finger-Tap ohne laufenden Drag: Rückgängig-Geste einleiten.
-                // Ein laufender Karten-Drag mit versehentlichem Zweittipp löst kein Undo aus.
-                drag.onPointerDown(event.pointerCount)
             MotionEvent.ACTION_MOVE -> {
                 drag.onMove(x, y)
             }
             MotionEvent.ACTION_UP -> {
                 val from = drag.dragFrom
-                // Zwei-Finger-Tap, wenn beide Finger schnell wieder losgelassen wurden
-                val twoFingerTap = drag.consumeTwoFingerTap()
                 when {
                     // End-Screen (Issue #4): nur seine beiden Buttons reagieren.
                     // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab.
                     game.isGameOver() -> handleEndScreenTap(x, y)
-                    // Zwei-Finger-Tap: letzten Zug zurücknehmen (Rückgängig-Geste)
-                    twoFingerTap && undoAvailable() -> performUndo()
                     // Tap auf den Zurück-Pfeil: zum Startmenü
                     downOnBack && backRect.contains(x, y) -> performTopBarBack()
                     // Tap auf das Überlauf-Menü (⋮): Popup-Menü (Neues Spiel,
                     // Einstellungen) an der Tipp-Position öffnen
                     downOnMenu && menuRect.contains(x, y) -> performTopBarMenu(x, y)
+                    // Undo-Button in der Aktionsleiste (Issue #80): letzten Zug
+                    // zurücknehmen – nur gegen die KI sichtbar; performUndo
+                    // prüft die aktuelle Berechtigung.
+                    downOnUndo && undoRect.contains(x, y) &&
+                        undoRect.contains(drag.touchStart.x, drag.touchStart.y)
+                    -> performUndo()
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
                     // 13er-Stapel-Inspektion offen: beliebiger Tap schließt sie
@@ -662,6 +667,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 }
                 downOnBack = false
                 downOnMenu = false
+                downOnUndo = false
                 // Nach jeder Tap-Aktion: kickAi() prüft, ob die KI bei offenem
                 // Stopp-Anspruch gegen den Menschen sofort klopft – auch mitten
                 // im Zug des Menschen (z. B. Reveal/Wenden trotz Pflichtzug,
@@ -673,7 +679,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 drag.resetDrag()
                 downOnBack = false
                 downOnMenu = false
-                drag.resetTwoFingerTap()
+                downOnUndo = false
                 drag.cancelSnapBack()
                 drag.cancelDropAnimation()
             }

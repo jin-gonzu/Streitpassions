@@ -21,6 +21,8 @@
     <string name="a11y_to_menu">Zum Menü</string>
     <string name="a11y_back">Zurück</string>
     <string name="a11y_open_menu">Menü öffnen</string>
+    <!-- Issue #80: TalkBack-Knoten des Undo-Buttons (nur gegen die KI) -->
+    <string name="a11y_undo">Letzten Zug rückgängig machen</string>
     
     <!-- Update -->
     <string name="update_checking">Prüfe auf Updates...</string>
@@ -165,6 +167,8 @@
     <string name="klopfen_button_label">Klopfen</string>
     <string name="hint_klopfen_moeglich">Klopfen möglich</string>
     <string name="hint_ki_could_knock">KI könnte klopfen</string>
+    <!-- Issue #80: Undo-Button in der Aktionsleiste (nur gegen die KI) -->
+    <string name="undo_button_label">Undo</string>
 
     <!-- TopBar-Design (Skizze des Users): Exit-Sicherheits-Dialog + Überlauf-Menü -->
     <string name="exit_confirm_title">Spiel beenden?</string>
@@ -205,6 +209,9 @@
     <string name="rules_streit_text">Karten dürfen auch auf gegnerische Stapel gelegt werden: gleiche Farbe, Rang um 1 höher oder niedriger.</string>
     <string name="rules_draw_title">Remis</string>
     <string name="rules_draw_text">Wiederholt sich dieselbe Stellung zum dritten Mal, wird ein Remis angeboten.</string>
+    <!-- Issue #80: Undo-Button (nur gegen den Computer) -->
+    <string name="rules_undo_title">Undo</string>
+    <string name="rules_undo_text">Nur gegen den Computer: Den letzten Zug nimmst du über den „Undo“-Button in der Aktionsleiste zurück.</string>
 
     <!-- Issue #68: Stopp-Dialog (dialog_stopp.xml) und Remis-Dialog -->
     <string name="stopp_title">Klopfen!</string>

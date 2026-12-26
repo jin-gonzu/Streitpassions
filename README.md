@@ -191,7 +191,7 @@ Es gibt vier Spielfeld-Layouts (klassisch, Zonen, Extra, Extra senkrecht). **Ref
 
 **Dokumentierte Ausnahmen (bewusste Alleinstellungsmerkmale):**
 
-- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Online-Multiplayer sieht der Gast (Spieler 1) seine eigene Zone unten – die Spielerzonen werden vertikal getauscht statt links-rechts gespiegelt (`BoardLayout.bottomPlayer`); Suit-Symbole als Slot-Hintergrund; Rückgängig als **Zwei-Finger-Tap-Geste** (kein Button, `GameDragController`); Detail-Overlay per Tap auf eine lange Reihe.
+- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Online-Multiplayer sieht der Gast (Spieler 1) seine eigene Zone unten – die Spielerzonen werden vertikal getauscht statt links-rechts gespiegelt (`BoardLayout.bottomPlayer`); Suit-Symbole als Slot-Hintergrund; Rückgängig nur gegen die KI über den **Undo-Button** in der Aktionsleiste (Issue #80, zuvor Zwei-Finger-Tap-Geste); Detail-Overlay per Tap auf eine lange Reihe.
 - **Zonen-Layout:** HUD-Zugstatus aus Sicht des lokalen Spielers inkl. Stopp-Hinweis.
 - **Extra-Senkrecht:** Klopfen feuert ohne Vorab-Prüfung des Stopp-Anspruchs (`stoppRequiredForKnock = false`; die Claim-Prüfung macht `MainActivity`); engere Karten-Lücken in den Blöcken; Häuser fächern horizontal.
 - **Extra-Layouts:** Accessibility-Klick (`performClick`) öffnet die Einstellungen (`ExtraBaseGameView`).

@@ -109,6 +109,10 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Berührungsfläche des Klopfen-Buttons der unteren Interaktionszeile. */
     internal val knockRect = RectF()
 
+    /** Berührungsfläche des Undo-Buttons der unteren Interaktionszeile
+     *  (Issue #80: nur im Spiel gegen die KI sichtbar, sonst leer). */
+    internal val undoRect = RectF()
+
     /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste. */
     protected var timerStartMs = 0L
 
@@ -132,6 +136,7 @@ abstract class BaseGameView(context: Context) : View(context) {
     protected var downOnBack = false
     protected var downOnMenu = false
     protected var downOnKnock = false
+    protected var downOnUndo = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     /** Größe der gezogenen Karte. */
@@ -213,6 +218,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         private const val A11Y_TO_MENU = 2
         private const val A11Y_BACK = 3
         private const val A11Y_OPEN_MENU = 4
+        private const val A11Y_UNDO = 5
 
         // Issue #70: sichtbarer Knoten-Satz des TalkBack-Providers
         private const val A11Y_SET_NONE = 0
@@ -326,6 +332,34 @@ abstract class BaseGameView(context: Context) : View(context) {
     protected fun isAiTurn(): Boolean {
         val g = game ?: return false
         return (g.aiVsAi || (g.vsAi && g.currentPlayer == 1)) && !g.isGameOver()
+    }
+
+    /** True, wenn der Undo-Button in der Aktionsleiste gezeigt wird (Issue #80):
+     *  nur im Spiel gegen die KI (vsAi, nicht im KI-vs-KI-Debugmodus aiVsAi)
+     *  und sobald die Aktionsleiste layoutet wurde (undoRect nicht leer). */
+    internal fun undoButtonShown(): Boolean {
+        val g = game ?: return false
+        return g.vsAi && !g.aiVsAi && !undoRect.isEmpty
+    }
+
+    /**
+     * Undo ist verfügbar, wenn Züge in der Historie liegen, Eingaben erlaubt
+     * sind und nicht die KI am Zug ist – seit Issue #80 nur im Spiel gegen
+     * die KI (vsAi, nicht aiVsAi): nicht in 2-Spieler-lokal, nicht online,
+     * nicht im KI-vs-KI-Debugmodus. Issue #48: Im Einzelspieler-Modus
+     * verweigert Game.canUndo() zusätzlich, sobald der oberste Historien-
+     * Eintrag der KI gehört – die KI lässt sich so nicht neu würfeln.
+     */
+    internal open fun undoAvailable(): Boolean {
+        val g = game ?: return false
+        return g.vsAi && !g.aiVsAi && g.canUndo() && inputAllowed() && !isAiTurn()
+    }
+
+    /** Macht den letzten Zug rückgängig und meldet die Änderung (Issue #80:
+     *  gemeinsamer Aktions-Pfad für Touch und den TalkBack-Knoten, der die
+     *  aktuelle Guard-Prüfung über [undoAvailable] vornimmt). */
+    protected open fun performUndo() {
+        if (undoAvailable() && game?.undo() == true) onLocalAction?.invoke()
     }
 
     // ========== Gegnerzug-Hervorhebung ==========
@@ -541,7 +575,9 @@ abstract class BaseGameView(context: Context) : View(context) {
                     menuRect.contains(x, y)
                 downOnKnock = !gOver && !downOnBack && !downOnMenu &&
                     inspectReserve == null && knockRect.contains(x, y)
-                if (!downOnBack && !downOnMenu && !downOnKnock && !gOver &&
+                downOnUndo = !gOver && !downOnBack && !downOnMenu && !downOnKnock &&
+                    inspectReserve == null && undoButtonShown() && undoRect.contains(x, y)
+                if (!downOnBack && !downOnMenu && !downOnKnock && !downOnUndo && !gOver &&
                     inspectReserve == null && inputAllowed()
                 ) {
                     val g = game ?: return true
@@ -596,6 +632,11 @@ abstract class BaseGameView(context: Context) : View(context) {
                     // beliebiger Tap; Drag (dragFrom == null, siehe ACTION_DOWN)
                     // und Klopfen feuern dabei nicht.
                     inspectReserve != null -> inspectReserve = null
+                    // Undo-Button in der Aktionsleiste (Issue #80): nur gegen die
+                    // KI sichtbar; performUndo prüft die aktuelle Berechtigung.
+                    downOnUndo && undoRect.contains(x, y) &&
+                        undoRect.contains(touchStart.x, touchStart.y)
+                    -> performUndo()
                     // „Stopp!“ rufen: der lokale Spieler als Gegner des Säumigen –
                     // auch mitten in dessen Zug (Issue #22); die Claim-Logik
                     // (caller = Nicht-Säumiger, claimStopp, Stopp-Dialog, Sync)
@@ -694,6 +735,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnMenu = false
                 downOnKnock = false
+                downOnUndo = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragFrom = null
@@ -701,6 +743,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                 downOnBack = false
                 downOnMenu = false
                 downOnKnock = false
+                downOnUndo = false
             }
         }
         invalidate()
@@ -817,6 +860,7 @@ abstract class BaseGameView(context: Context) : View(context) {
     private val a11yLastMenuRect = RectF()
     private val a11yLastNewGameRect = RectF()
     private val a11yLastEndMenuRect = RectF()
+    private val a11yLastUndoRect = RectF()
 
     /**
      * Invalidiert den TalkBack-Provider, wenn sich der sichtbare Knoten-Satz
@@ -830,13 +874,15 @@ abstract class BaseGameView(context: Context) : View(context) {
             backRect.sameRect(a11yLastBackRect) &&
             menuRect.sameRect(a11yLastMenuRect) &&
             endScreen.newGameRect.sameRect(a11yLastNewGameRect) &&
-            endScreen.menuRect.sameRect(a11yLastEndMenuRect)
+            endScreen.menuRect.sameRect(a11yLastEndMenuRect) &&
+            undoRect.sameRect(a11yLastUndoRect)
         ) return
         a11yLastSet = set
         a11yLastBackRect.set(backRect)
         a11yLastMenuRect.set(menuRect)
         a11yLastNewGameRect.set(endScreen.newGameRect)
         a11yLastEndMenuRect.set(endScreen.menuRect)
+        a11yLastUndoRect.set(undoRect)
         a11yHelper.invalidateRoot()
     }
 
@@ -846,10 +892,12 @@ abstract class BaseGameView(context: Context) : View(context) {
             right == other.right && bottom == other.bottom
 
     /**
-     * Virtuelle TalkBack-Knoten für die Canvas-Buttons (Issue #70). ACTION_CLICK
+     * Virtuelle TalkBack-Knoten für die Canvas-Buttons (Issue #70/#80): End-Screen
+     * ("Neues Spiel"/"Zum Menü"), TopBar ("Zurück"/"Menü öffnen") und – nur gegen
+     * die KI – der Undo-Button der Aktionsleiste. ACTION_CLICK
      * führt exakt dieselbe Logik wie der Touch-Pfad aus
      * ([performEndScreenNewGame], [performEndScreenToMenu], [performTopBarBack],
-     * [performTopBarMenu]); performClick() der View bleibt bewusst ohne
+     * [performTopBarMenu], [performUndo]); performClick() der View bleibt bewusst ohne
      * Seiteneffekt (Issue #13).
      */
     private inner class CanvasButtonA11yHelper(host: BaseGameView) : ExploreByTouchHelper(host) {
@@ -864,6 +912,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                 A11Y_SET_TOPBAR -> when {
                     backRect.contains(x, y) -> A11Y_BACK
                     menuRect.contains(x, y) -> A11Y_OPEN_MENU
+                    undoButtonShown() && undoRect.contains(x, y) -> A11Y_UNDO
                     else -> INVALID_ID
                 }
                 else -> INVALID_ID
@@ -878,6 +927,8 @@ abstract class BaseGameView(context: Context) : View(context) {
                 A11Y_SET_TOPBAR -> {
                     virtualViewIds.add(A11Y_BACK)
                     virtualViewIds.add(A11Y_OPEN_MENU)
+                    // Issue #80: Undo-Knoten nur gegen die KI (vsAi, nicht aiVsAi)
+                    if (undoButtonShown()) virtualViewIds.add(A11Y_UNDO)
                 }
             }
         }
@@ -900,6 +951,8 @@ abstract class BaseGameView(context: Context) : View(context) {
                     context.getString(R.string.a11y_back) to backRect
                 A11Y_OPEN_MENU ->
                     context.getString(R.string.a11y_open_menu) to menuRect
+                A11Y_UNDO ->
+                    context.getString(R.string.a11y_undo) to undoRect
                 else -> return
             }
             node.contentDescription = label
@@ -939,6 +992,12 @@ abstract class BaseGameView(context: Context) : View(context) {
                     if (a11yVisibleSet() == A11Y_SET_TOPBAR) {
                         // Wie der Touch-Pfad: Popup-Menü am Menü-Symbol verankern
                         performTopBarMenu(menuRect.centerX(), menuRect.centerY())
+                        return true
+                    }
+                A11Y_UNDO ->
+                    if (a11yVisibleSet() == A11Y_SET_TOPBAR && undoButtonShown()) {
+                        // Wie der Touch-Pfad: performUndo prüft die aktuelle Guard
+                        performUndo()
                         return true
                     }
             }
@@ -1101,8 +1160,71 @@ abstract class BaseGameView(context: Context) : View(context) {
     }
 
     /**
+     * Zentrale Layout-Berechnung der unteren Aktionsleiste (Issue #80): setzt
+     * [knockRect] und [undoRect], damit alle Zeichen-Pfade ([drawKnockPill]
+     * und GameViewRenderer.drawKnockButton) dieselbe Geometrie verwenden.
+     * Im Spiel gegen die KI (vsAi, nicht aiVsAi) bekommt Klopfen den linken
+     * ca. 2/3-Bereich und Undo den rechten ca. 1/3-Bereich (6u Außenrand,
+     * 4u Zwischenabstand, gleiche Höhe); in allen anderen Modi nimmt Klopfen
+     * wieder die volle Breite ein und [undoRect] ist leer.
+     */
+    internal fun layoutActionButtons(rect: RectF, u: Float) {
+        val pillH = rect.height() * 0.6f
+        val top = rect.top + (rect.height() - pillH) / 2f
+        val bottom = rect.top + (rect.height() + pillH) / 2f
+        val margin = 6f * u
+        val g = game
+        if (g != null && g.vsAi && !g.aiVsAi) {
+            val gap = 4f * u
+            val knockW = (rect.width() - 2f * margin - gap) * 2f / 3f
+            knockRect.set(rect.left + margin, top, rect.left + margin + knockW, bottom)
+            undoRect.set(knockRect.right + gap, top, rect.right - margin, bottom)
+        } else {
+            knockRect.set(rect.left + margin, top, rect.right - margin, bottom)
+            undoRect.setEmpty()
+        }
+        // TalkBack-Knoten bei Zustands-/Geometrie-Änderung invalidieren (Issue #70/#80)
+        invalidateA11yNodesIfChanged()
+    }
+
+    /**
+     * Undo-Pille der unteren Interaktionszeile (Issue #80): neutraler Stil –
+     * aktiviert helle Füllung (Weiß Alpha 235 wie die EndScreen-Buttons) mit
+     * dunklem Text (Tischgrün 24,92,60) und weißer Kontur; deaktiviert nur
+     * Umriss (Weiß Alpha 28, 1.5u) plus schwache Füllung (Alpha 20) und Text
+     * Weiß 55 % – analog zum deaktivierten Klopfen-Stil. Zeichnet nichts,
+     * solange [undoRect] leer ist (alle Modi außer „gegen KI“). Gemeinsam
+     * genutzt von [drawKnockPill] und GameViewRenderer.drawKnockButton,
+     * damit beide Layouts identisch bleiben.
+     */
+    internal fun drawUndoPill(canvas: Canvas, u: Float, enabled: Boolean) {
+        if (undoRect.isEmpty) return
+        val undoR = 8f * u
+        paint.style = Paint.Style.FILL
+        paint.color = if (enabled) Color.argb(235, 245, 245, 245)
+        else Color.argb(20, 255, 255, 255)
+        canvas.drawRoundRect(undoRect, undoR, undoR, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * u
+        paint.color = if (enabled) Color.argb(200, 255, 255, 255)
+        else Color.argb(28, 255, 255, 255)
+        canvas.drawRoundRect(undoRect, undoR, undoR, paint)
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 13f * u
+        paint.color = if (enabled) Color.rgb(24, 92, 60)
+        else Color.argb(140, 255, 255, 255)
+        canvas.drawText(
+            context.getString(R.string.undo_button_label), undoRect.centerX(),
+            undoRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+        )
+    }
+
+    /**
      * Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile (Issue #29b):
-     * volle Breite mit 6u Rand, flacher Pill-Stil der Extra-Vorlage – in allen
+     * Geometrie über [layoutActionButtons] (Issue #80: gegen die KI ca. 2/3
+     * Breite neben der Undo-Pille, sonst volle Breite mit 6u Rand), flacher
+     * Pill-Stil der Extra-Vorlage – in allen
      * Layouts identisch (gleiche Höhe: 60 % der Zeilenhöhe, gleiche Form,
      * gleicher Text). Immer sichtbar. Füllung knock_terracotta (Spielfeld-
      * Redesign Punkt 6): aktiviert satt gefüllt mit Text Weiß 100 %,
@@ -1111,11 +1233,8 @@ abstract class BaseGameView(context: Context) : View(context) {
      * GameViewRenderer.drawKnockButton.
      */
     protected fun drawKnockPill(canvas: Canvas, rect: RectF, u: Float, enabled: Boolean) {
-        val knockH = rect.height() * 0.6f
-        knockRect.set(
-            6f * u, rect.top + (rect.height() - knockH) / 2f,
-            width - 6f * u, rect.top + (rect.height() + knockH) / 2f
-        )
+        // Zentrale Layout-Berechnung für Klopfen/Undo (Issue #80)
+        layoutActionButtons(rect, u)
         val knockR = 8f * u
         val knockColor = context.getColor(R.color.knock_terracotta)
         paint.style = Paint.Style.FILL
@@ -1135,6 +1254,8 @@ abstract class BaseGameView(context: Context) : View(context) {
             context.getString(R.string.klopfen_button_label), knockRect.centerX(),
             knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
         )
+        // Undo-Pille rechts neben Klopfen (Issue #80: nur gegen die KI sichtbar)
+        drawUndoPill(canvas, u, undoAvailable())
     }
 
     // ========== Zonen-/Block-Rahmen ==========

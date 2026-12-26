@@ -5,7 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.PointF
 import android.graphics.RectF
-import android.os.SystemClock
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
@@ -14,8 +13,9 @@ import kotlin.math.abs
  * Touch-/Drag- und Animations-Handling des klassischen GameView
  * (aus GameView.kt ausgelagert): verwaltet den Zustand des Karten-Ziehens
  * (eine Karte oder eine Kartenfolge, Hausregel), die Ziel-Suche beim
- * Loslassen sowie die Drag-, Drop- und Snap-Animationen und die
- * Zwei-Finger-Tap-Geste (Rückgängig).
+ * Loslassen sowie die Drag-, Drop- und Snap-Animationen. (Die frühere
+ * Zwei-Finger-Tap-Geste für Undo ist mit Issue #80 entfallen – Undo läuft
+ * nur noch über den Button in der Aktionsleiste, siehe GameView.)
  *
  * Das GameView behält die Touch-Verarbeitung (onTouchEvent) und delegiert
  * die Drag-/Animationszustände an diesen Helper; Zeichen-Code liegt im
@@ -51,8 +51,6 @@ internal class GameDragController(private val view: GameView) {
     /** True, sobald der Finger den Touch-Slop überschritten hat (Drag vs. Tap). */
     var moved = false
         internal set
-    /** Zeitpunkt (elapsedRealtime), an dem der zweite Finger aufgesetzt wurde. */
-    private var twoFingerTapTime = 0L
 
     val touchSlop by lazy { ViewConfiguration.get(view.context).scaledTouchSlop.toFloat() }
 
@@ -88,26 +86,6 @@ internal class GameDragController(private val view: GameView) {
         cancelSnapBack()
         touchStart.set(x, y)
         moved = false
-        resetTwoFingerTap()
-    }
-
-    /** Zwei-Finger-Tap ohne laufenden Drag: Rückgängig-Geste einleiten. */
-    fun onPointerDown(pointerCount: Int) {
-        // Ein laufender Karten-Drag mit versehentlichem Zweittipp löst kein Undo aus.
-        if (pointerCount == 2 && dragFrom == null && !moved) {
-            twoFingerTapTime = SystemClock.elapsedRealtime()
-        }
-    }
-
-    /** Wertet den Zwei-Finger-Tap aus und verbraucht den Zeitstempel (ACTION_UP). */
-    fun consumeTwoFingerTap(): Boolean {
-        val tapTime = twoFingerTapTime
-        twoFingerTapTime = 0L
-        return tapTime > 0 && SystemClock.elapsedRealtime() - tapTime < TWO_FINGER_TAP_MS
-    }
-
-    fun resetTwoFingerTap() {
-        twoFingerTapTime = 0L
     }
 
     // ========== Drag ==========
@@ -311,9 +289,6 @@ internal class GameDragController(private val view: GameView) {
     }
 
     companion object {
-        /** Zeitfenster, innerhalb dessen ein Zwei-Finger-Tap als Geste gilt. */
-        private const val TWO_FINGER_TAP_MS = 350L
-
         /** Anteil (0..1) der gezogenen Karte, der über einem Stapel liegen muss,
          *  damit der Drop zählt – statt nur des exakten Mittelpunkts. */
         const val DROP_OVERLAP_FRACTION = 0.2f

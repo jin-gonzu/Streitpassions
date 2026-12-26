@@ -194,7 +194,8 @@ internal class GameViewRenderer(private val view: GameView) {
      * dem grünen Tisch (transparenter Hintergrund, passt sich wie die HUD-
      * Leiste oben an). Darin der „Klopfen“-Button („Stopp!“-Ruf, Issue #22/#23)
      * als flache Pille im Stil der Extra-Vorlage – identisch zur unteren Zeile
-     * der anderen drei Layouts. Solange kein Anspruch offen ist, liegt in der
+     * der anderen drei Layouts – und gegen die KI rechts daneben der
+     * „Undo“-Button (Issue #80). Solange kein Anspruch offen ist, liegt in der
      * Zeile stattdessen die Statuszeile (der Zugstatus steht zusätzlich in der
      * HUD oben); die Pille verdeckt sie nur vorübergehend.
      */
@@ -216,14 +217,14 @@ internal class GameViewRenderer(private val view: GameView) {
      *  Redesign Punkt 6): Füllung knock_terracotta. Aktiviert: satt gefüllt,
      *  Text Weiß 100 %. Deaktiviert: nur Umriss (Weiß Alpha 28, 1.5u) plus
      *  schwache Füllung (Alpha 20), Text Weiß 55 % – identisch zur
-     *  Klopfen-Pille in BaseGameView.drawKnockPill. */
+     *  Klopfen-Pille in BaseGameView.drawKnockPill. Geometrie (und die
+     *  Undo-Pille rechts daneben, Issue #80) kommt aus der zentralen
+     *  BaseGameView.layoutActionButtons, damit beide Layouts identisch
+     *  bleiben. */
     private fun drawKnockButton(canvas: Canvas, enabled: Boolean) {
         val u = view.width / REF_W
-        val knockH = view.actionsRect.height() * 0.6f
-        view.knockRect.set(
-            6f * u, view.actionsRect.top + (view.actionsRect.height() - knockH) / 2f,
-            view.width - 6f * u, view.actionsRect.top + (view.actionsRect.height() + knockH) / 2f
-        )
+        // Zentrale Layout-Berechnung für Klopfen/Undo (Issue #80)
+        view.layoutActionButtons(view.actionsRect, u)
         val knockR = 8f * u
         val knockColor = view.context.getColor(R.color.knock_terracotta)
         paint.style = Paint.Style.FILL
@@ -243,6 +244,9 @@ internal class GameViewRenderer(private val view: GameView) {
             view.context.getString(R.string.klopfen_button_label), view.knockRect.centerX(),
             view.knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
         )
+        // Undo-Pille rechts neben Klopfen (Issue #80: nur gegen die KI) –
+        // gemeinsamer Zeichen-Pfad mit der Basis für identisches Layout.
+        view.drawUndoPill(canvas, u, view.undoAvailable())
     }
 
     // ========== HUD-Leiste oben (Issue #29, TopBar-Design-Skizze des Users) ==========
