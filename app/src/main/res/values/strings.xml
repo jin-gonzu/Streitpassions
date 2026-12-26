@@ -163,6 +163,8 @@
     <!-- Issue #78: Einheitlicher UI-Begriff „Klopfen“ -->
     <string name="hint_klopfen_pflichtzug">Klopfen! %1$s muss den Pflichtzug ausführen</string>
     <string name="klopfen_button_label">Klopfen</string>
+    <string name="hint_klopfen_moeglich">Klopfen möglich</string>
+    <string name="hint_ki_could_knock">KI könnte klopfen</string>
 
     <!-- TopBar-Design (Skizze des Users): Exit-Sicherheits-Dialog + Überlauf-Menü -->
     <string name="exit_confirm_title">Spiel beenden?</string>

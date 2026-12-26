@@ -532,8 +532,8 @@ internal class GameViewRenderer(private val view: GameView) {
         val move = g.stoppClaimableMove
         val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
         val lines = listOf(
-            "Klopfen möglich",
-            "KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
+            view.context.getString(R.string.hint_klopfen_moeglich),
+            view.context.getString(R.string.hint_ki_could_knock) + (detail?.let { " ($it)" } ?: "")
         )
 
         paint.style = Paint.Style.FILL
