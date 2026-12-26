@@ -89,7 +89,8 @@ internal class UpdateDialogController(
     }
 
     private fun showUpdateAvailableDialog(info: ReleaseInfo) {
-        val message = activity.getString(R.string.update_available, info.versionName)
+        val message = activity.getString(R.string.update_available, info.versionName) +
+            "\n\n" + activity.getString(R.string.update_source_hint)
         currentDialog = AlertDialog.Builder(activity)
             .setTitle(R.string.app_name)
             .setMessage(message)
@@ -138,7 +139,8 @@ internal class UpdateDialogController(
     private fun showInstallDialog(file: File) {
         currentDialog = AlertDialog.Builder(activity)
             .setTitle(R.string.app_name)
-            .setMessage(activity.getString(R.string.update_ready))
+            .setMessage(activity.getString(R.string.update_ready) +
+                "\n\n" + activity.getString(R.string.update_source_hint))
             .setPositiveButton(R.string.update_install) { dialog, _ ->
                 updateManager.install(file)
                 dialog.dismiss()

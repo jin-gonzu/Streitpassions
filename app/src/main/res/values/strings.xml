@@ -24,6 +24,7 @@
     <string name="update_install">Installieren</string>
     <string name="update_later">Später</string>
     <string name="update_close">Schließen</string>
+    <string name="update_source_hint">Das Update wird direkt von GitHub (Repository jin-gonzu/Streitpassions) geladen und per SHA-256-Prüfsumme verifiziert. Die Installation erfolgt außerhalb des Play Store.</string>
     
     <!-- Startmenü -->
     <string name="menu_title">Streitpatience</string>
