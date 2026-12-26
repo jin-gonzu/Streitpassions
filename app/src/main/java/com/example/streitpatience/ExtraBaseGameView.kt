@@ -161,8 +161,9 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
         // Aktionsleiste
         drawActionsBar(canvas, actionsRect, u, v)
 
-        // Debug-Builds: während des Drags die exakten Drop-Zonen einblenden
-        if (BuildConfig.DEBUG) drawDebugDropZones(canvas)
+        // Debug-Builds mit aktiviertem Debug-Schalter (Issue #82): während
+        // des Drags die exakten Drop-Zonen einblenden
+        if (BuildConfig.DEBUG && debugDropZonesEnabled) drawDebugDropZones(canvas)
 
         // Gezogene Karte(n) als Geist oben aufzeichnen
         drawDraggedCards(canvas, u, v)

@@ -51,6 +51,14 @@ class LayoutSettings(context: Context) {
         prefs.edit().putBoolean(KEY_MOVE_HINTS, enabled).apply()
     }
 
+    /** Debug: Drop-Zonen-Overlay beim Ziehen anzeigen (Issue #82, Default: aus). */
+    fun loadDebugDropZones(): Boolean =
+        prefs.getBoolean(KEY_DEBUG_DROP_ZONES, false)
+
+    fun saveDebugDropZones(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEBUG_DROP_ZONES, enabled).apply()
+    }
+
     /** Geschwindigkeit des Computergegners (Default: NORMAL). */
     fun loadAiSpeed(): AiSpeed =
         AiSpeed.fromValue(prefs.getString(KEY_AI_SPEED, null))
@@ -64,6 +72,7 @@ class LayoutSettings(context: Context) {
         const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_CARD_STYLE = "card_style"
         private const val KEY_MOVE_HINTS = "move_hints"
+        private const val KEY_DEBUG_DROP_ZONES = "debug_drop_zones"
         private const val KEY_AI_SPEED = "ai_speed"
     }
 }

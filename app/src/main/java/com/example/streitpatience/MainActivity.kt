@@ -177,6 +177,7 @@ class MainActivity : Activity() {
         layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
         applyMoveHints()
+        applyDebugDropZones()
         val savedAiDifficulty = persistence.loadAiDifficulty()
         applyAiDifficulty(savedAiDifficulty)
 
@@ -308,6 +309,15 @@ class MainActivity : Activity() {
         zonesGameView.moveHintsEnabled = enabled
         extraGameView.moveHintsEnabled = enabled
         extraVerticalGameView.moveHintsEnabled = enabled
+    }
+
+    /** Debug-Einstellung (Drop-Zonen-Overlay, Issue #82) in alle Views laden. */
+    private fun applyDebugDropZones() {
+        val enabled = LayoutSettings(this).loadDebugDropZones()
+        gameView.debugDropZonesEnabled = enabled
+        zonesGameView.debugDropZonesEnabled = enabled
+        extraGameView.debugDropZonesEnabled = enabled
+        extraVerticalGameView.debugDropZonesEnabled = enabled
     }
 
     private fun applyCardStyles() {
@@ -621,6 +631,13 @@ class MainActivity : Activity() {
                 },
                 onMoveHintsChanged = {
                     applyMoveHints()
+                    gameView.invalidate()
+                    zonesGameView.invalidate()
+                    extraGameView.invalidate()
+                    extraVerticalGameView.invalidate()
+                },
+                onDebugDropZonesChanged = {
+                    applyDebugDropZones()
                     gameView.invalidate()
                     zonesGameView.invalidate()
                     extraGameView.invalidate()
@@ -1172,6 +1189,7 @@ class MainActivity : Activity() {
         // Issue #71: vorerst nur klassisches Layout; komplette Layout-Entfernung in gesondertem Issue
         layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
+        applyDebugDropZones()
         applyLayoutMode()
         gameView.invalidate()
         zonesGameView.invalidate()

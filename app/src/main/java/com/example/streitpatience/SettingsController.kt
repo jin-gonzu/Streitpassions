@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat
  *   und meldet [onAiSpeedChanged].
  * - Hilfe-Switch: speichert sofort und meldet [onMoveHintsChanged].
  * - Debug-Log als Text-Link (nur Debug sichtbar).
+ * - Debug-Switch „Drop-Zonen beim Ziehen“ (Issue #82, nur Debug sichtbar,
+ *   Sichtbarkeit wie der Debug-Log über die Sektion settings_misc_section):
+ *   speichert sofort und meldet [onDebugDropZonesChanged].
  *
  * Issue #71: Die Layout-Auswahl (2x2-Kacheln) ist vorerst aus dem UI
  * entfernt – es gilt nur noch das klassische Layout. Die Layout-Klassen
@@ -28,6 +31,7 @@ internal class SettingsController(
     root: View,
     private val onCardStyleChanged: (CardStyle) -> Unit,
     private val onMoveHintsChanged: (Boolean) -> Unit,
+    private val onDebugDropZonesChanged: (Boolean) -> Unit,
     private val onAiSpeedChanged: (AiSpeed) -> Unit
 ) {
 
@@ -82,6 +86,18 @@ internal class SettingsController(
             val debugLink = root.findViewById<TextView>(R.id.settings_debug_log)
             debugLink.paintFlags = debugLink.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
             debugLink.setOnClickListener { exportLog() }
+
+            // Issue #82: Debug-Switch für das Drop-Zonen-Overlay (Sichtbarkeit
+            // über die Sektion settings_misc_section wie der Debug-Log-Link)
+            val debugDropZonesSwitch =
+                root.findViewById<android.widget.Switch>(R.id.settings_debug_dropzones_switch)
+            debugDropZonesSwitch.isChecked = layoutSettings.loadDebugDropZones()
+            debugDropZonesSwitch.contentDescription =
+                context.getString(R.string.settings_debug_dropzones_title)
+            debugDropZonesSwitch.setOnCheckedChangeListener { _, checked ->
+                layoutSettings.saveDebugDropZones(checked)   // sofort übernehmen
+                onDebugDropZonesChanged(checked)
+            }
         }
     }
 

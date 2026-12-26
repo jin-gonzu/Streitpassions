@@ -444,8 +444,9 @@ class GameView(context: Context) : BaseGameView(context) {
         // Gültige Ziel-Stapel während des Ziehens hervorheben
         renderer.drawValidTargets(canvas)
 
-        // Debug-Builds: während des Drags die exakten Drop-Zonen einblenden
-        if (BuildConfig.DEBUG) renderer.drawDebugDropZones(canvas)
+        // Debug-Builds mit aktiviertem Debug-Schalter (Issue #82): während
+        // des Drags die exakten Drop-Zonen einblenden
+        if (BuildConfig.DEBUG && debugDropZonesEnabled) renderer.drawDebugDropZones(canvas)
 
         renderer.drawDraggedCards(canvas)
 

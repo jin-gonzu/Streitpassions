@@ -113,6 +113,8 @@
     <string name="settings_title">Einstellungen</string>
     <string name="settings_icon">♥</string>
     <string name="settings_debug_log">Debug-Log exportieren</string>
+    <string name="settings_debug_dropzones_title">Drop-Zonen beim Ziehen anzeigen (Debug)</string>
+    <string name="settings_debug_dropzones_desc">Zeigt beim Ziehen die exakten Drop-Zonen und Überlappung in Prozent.</string>
     <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Klopfen“-Regel</string>

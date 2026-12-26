@@ -161,6 +161,9 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Hilfe: gültige Ziele beim Ziehen grün markieren (Einstellung „Hilfe“, Default aus). */
     open var moveHintsEnabled: Boolean = false
 
+    /** Debug: Drop-Zonen-Overlay beim Ziehen anzeigen (Issue #82, Default aus). */
+    open var debugDropZonesEnabled: Boolean = false
+
     /**
      * Schwierigkeit des Computergegners (Issue #17) für die HUD-Anzeige
      * („Computer (Mittel) ist am Zug“). Das klassische [GameView] überschreibt
