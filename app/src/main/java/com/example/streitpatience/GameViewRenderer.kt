@@ -240,7 +240,7 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.textSize = 13f * u
         paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
-            "Klopfen", view.knockRect.centerX(),
+            view.context.getString(R.string.klopfen_button_label), view.knockRect.centerX(),
             view.knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
         )
     }
@@ -532,7 +532,7 @@ internal class GameViewRenderer(private val view: GameView) {
         val move = g.stoppClaimableMove
         val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
         val lines = listOf(
-            "Stopp! möglich",
+            "Klopfen möglich",
             "KI könnte klopfen" + (detail?.let { " ($it)" } ?: "")
         )
 

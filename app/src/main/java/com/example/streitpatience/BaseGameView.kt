@@ -287,7 +287,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         // (Hotseat/KI). Issue #17: Im KI-Zug zeigt der Status die Schwierigkeit.
         val ownTurn = g.currentPlayer == (localPlayer ?: 0)
         val text = when {
-            g.stoppHint -> "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen"
+            g.stoppHint -> context.getString(R.string.hint_klopfen_pflichtzug, playerNames[g.stoppOffender ?: g.currentPlayer])
             ownTurn -> context.getString(R.string.zone_turn_player)
             g.vsAi -> context.getString(R.string.zone_turn_computer_difficulty, aiDifficultyLabel())
             else -> context.getString(R.string.zone_turn_opponent)
@@ -1132,7 +1132,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         paint.textSize = 13f * u
         paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
-            "Klopfen", knockRect.centerX(),
+            context.getString(R.string.klopfen_button_label), knockRect.centerX(),
             knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
         )
     }

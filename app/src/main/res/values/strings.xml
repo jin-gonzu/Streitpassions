@@ -113,8 +113,8 @@
     <string name="settings_debug_log">Debug-Log exportieren</string>
     <string name="settings_section_misc">Sonstiges</string>
     <string name="settings_open">Einstellungen</string>
-    <string name="settings_stopp_rule">„Stopp!“-Regel</string>
-    <string name="settings_stopp_desc">Übergeht ein Spieler einen Pflichtzug auf den Ass-Stapel, darf der Gegner „Stopp!“ rufen, übernimmt den Zug – und der Gegner muss seine Handkarte zurücklegen.</string>
+    <string name="settings_stopp_rule">„Klopfen“-Regel</string>
+    <string name="settings_stopp_desc">Übergeht ein Spieler einen Pflichtzug auf den Ass-Stapel, darf der Gegner klopfen, übernimmt den Zug – und der Gegner muss seine Handkarte zurücklegen.</string>
     <string name="settings_hand_title">Handkarte sofort spielen</string>
     <string name="settings_hand_must_play">Eine aufgedeckte Handkarte muss sofort gespielt werden – ist sie nicht spielbar, wandert sie auf die eigene Ablage und der Zug endet.</string>
     <string name="settings_sequence_moves">Kartenfolgen verschieben</string>
@@ -160,6 +160,9 @@
     <!-- Issue #17: HUD zeigt die gewählte KI-Schwierigkeit ("Computer (Mittel) ist am Zug") -->
     <string name="zone_turn_computer_difficulty">Computer (%1$s) ist am Zug</string>
     <string name="zone_turn_opponent">Gegner ist am Zug</string>
+    <!-- Issue #78: Einheitlicher UI-Begriff „Klopfen“ -->
+    <string name="hint_klopfen_pflichtzug">Klopfen! %1$s muss den Pflichtzug ausführen</string>
+    <string name="klopfen_button_label">Klopfen</string>
 
     <!-- TopBar-Design (Skizze des Users): Exit-Sicherheits-Dialog + Überlauf-Menü -->
     <string name="exit_confirm_title">Spiel beenden?</string>
@@ -194,16 +197,16 @@
     <string name="rules_board_text">In der Mitte liegt das Tableau – absteigend und in wechselnder Farbe (z. B. rote 7 auf schwarze 8). Jeder Spieler hat einen Ass-Stapel (pro Farbe aufsteigend ab Ass), einen 13er-Stapel (Reserve) sowie Hand und Ablage.</string>
     <string name="rules_mustplay_title">Pflichtzug</string>
     <string name="rules_mustplay_text">Eine aufgedeckte Handkarte muss sofort gespielt werden, sobald sie auf den Ass-Stapel oder ins Tableau passt. Passt sie nirgendwohin, geht sie auf die eigene Ablage und der Zug endet.</string>
-    <string name="rules_stopp_title">Stopp!</string>
-    <string name="rules_stopp_text">Übersieht ein Spieler einen möglichen Pflichtzug, darf der Gegner „Stopp!“ rufen (Klopfen-Button). Der fehlerhafte Zug wird zurückgenommen.</string>
+    <string name="rules_stopp_title">Klopfen</string>
+    <string name="rules_stopp_text">Übersieht ein Spieler einen möglichen Pflichtzug, darf der Gegner klopfen (Klopfen-Button). Der fehlerhafte Zug wird zurückgenommen.</string>
     <string name="rules_streit_title">Streit</string>
     <string name="rules_streit_text">Karten dürfen auch auf gegnerische Stapel gelegt werden: gleiche Farbe, Rang um 1 höher oder niedriger.</string>
     <string name="rules_draw_title">Remis</string>
     <string name="rules_draw_text">Wiederholt sich dieselbe Stellung zum dritten Mal, wird ein Remis angeboten.</string>
 
     <!-- Issue #68: Stopp-Dialog (dialog_stopp.xml) und Remis-Dialog -->
-    <string name="stopp_title">Stopp!</string>
-    <string name="stopp_caller">%1$s ruft „Stopp!“ gegen %2$s.</string>
+    <string name="stopp_title">Klopfen!</string>
+    <string name="stopp_caller">%1$s klopft gegen %2$s.</string>
     <string name="stopp_mistake_label">Gemachter Fehler</string>
     <string name="stopp_mistake_text">%1$s hat %2$s von %3$s auf %4$s gelegt – der Zug wurde rückgängig gemacht.</string>
     <string name="stopp_missed_label">Übersehener Pflichtzug</string>

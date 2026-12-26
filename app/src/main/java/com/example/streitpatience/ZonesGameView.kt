@@ -168,7 +168,7 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
         // Issue #17: Im KI-Zug zeigt der Status die gewählte Schwierigkeit
         return when {
             g.stoppHint -> HudStatus(
-                "Stopp! ${playerNames[g.stoppOffender ?: g.currentPlayer]} muss den Pflichtzug ausführen",
+                context.getString(R.string.hint_klopfen_pflichtzug, playerNames[g.stoppOffender ?: g.currentPlayer]),
                 playerTurn,
                 alert = true
             )
