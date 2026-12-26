@@ -54,9 +54,8 @@ class EndScreen(private val context: Context) {
         val title = context.getString(R.string.end_title)
         val result = if (winner == null) context.getString(R.string.end_draw)
         else context.getString(R.string.end_wins, winnerName)
-        // Lesbare Gewinner-Farben auf dem dunklen Panel
-        val resultColor = if (winner == 0) Color.rgb(255, 120, 110)
-        else Color.rgb(210, 210, 210)
+        // Sieg immer in Gold, Unentschieden in Weiss (Issue #69)
+        val resultColor = if (winner == null) Color.WHITE else Color.rgb(255, 209, 102)
         val movesText = context.getString(R.string.end_moves, moves)
         val durationText =
             context.getString(R.string.end_duration, formatDuration(durationSec))
@@ -91,7 +90,30 @@ class EndScreen(private val context: Context) {
         var y = top + pad
         y = drawTextLine(canvas, title, cx, y, titleSize, Color.WHITE, bold = true)
         y += gap
+        val resultTopY = y
         y = drawTextLine(canvas, result, cx, y, resultSize, resultColor, bold = true)
+        if (winner != null) {
+            // Farb-Chip links neben dem Gewinner-Text (Issue #69)
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = resultSize
+            paint.isFakeBoldText = true
+            val textWidth = paint.measureText(result)
+            paint.isFakeBoldText = false
+            val chipRadius = resultSize * 0.30f
+            val chipCx = cx - textWidth / 2f - chipRadius - 8f * density
+            val chipCy = resultTopY + resultSize * 0.65f
+            paint.style = Paint.Style.FILL
+            paint.color = if (winner == 0) Color.rgb(255, 120, 110) else Color.rgb(23, 23, 23)
+            canvas.drawCircle(chipCx, chipCy, chipRadius, paint)
+            if (winner == 1) {
+                // Helle Kontur, damit der schwarze Punkt auf dem dunklen Panel sichtbar bleibt
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2f
+                paint.color = Color.argb(200, 255, 255, 255)
+                canvas.drawCircle(chipCx, chipCy, chipRadius, paint)
+            }
+        }
         y += gap
         y = drawTextLine(canvas, movesText, cx, y, lineSize, Color.WHITE)
         y = drawTextLine(canvas, durationText, cx, y, lineSize, Color.WHITE)
