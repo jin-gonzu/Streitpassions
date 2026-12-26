@@ -246,12 +246,6 @@ class MainActivity : Activity() {
         // (ein wiederhergestellter Spielstand überspringt das Menü)
         if (!gameRestored) {
             showStartMenu()
-            // Issue #39: Beim allerersten App-Start (ohne laufende Partie)
-            // einmalig die Hausregeln abfragen; danach Prefs-Flag
-            // (onboardingDone), der Dialog erscheint nie wieder. Gewählte
-            // Regeln gelten als Standard für neue Partien; laufende/
-            // gespeicherte Partien behalten ihr serialisiertes Regelwerk.
-            OnboardingDialogController(this, persistence, GameSettings(this)).showIfNeeded()
         }
 
         // Update-Prüfung beim App-Start
@@ -351,9 +345,18 @@ class MainActivity : Activity() {
         gameView.pauseAi()
         startMenuController.refreshScores()
         startMenuController.startMenu.visibility = View.VISIBLE
+        // Issue #66: Hausregeln-Abfrage erst nach der ersten Partie – bei
+        // der Rückkehr ins Startmenü einmalig einen Hinweis zeigen, der zum
+        // Onboarding-Dialog führt (oder übersprungen werden kann).
+        if (!persistence.isOnboardingDone() && persistence.hasPlayedGame()) {
+            showRulesHintDialog()
+        }
     }
 
     private fun startGame() {
+        // Issue #66: Erste Partie gestartet – ab jetzt darf der
+        // Hausregeln-Hinweis bei der Rückkehr ins Startmenü erscheinen.
+        persistence.markGamePlayed()
         val vsAi = startMenuController.isVsAi()
         playerRed = ScoreStore.normalize(
             startMenuController.nameRedInput.text.toString(), ScoreStore.DEFAULT_RED
@@ -655,6 +658,44 @@ class MainActivity : Activity() {
         ) { content ->
             content.addView(controls.root)
         }
+    }
+
+    /**
+     * Einmaliger Hinweis-Dialog (Issue #66) vor der Hausregeln-Abfrage:
+     * erscheint bei der Rückkehr ins Startmenü nach der ersten Partie,
+     * solange das Onboarding noch nicht erledigt ist. „Hausregeln
+     * einstellen“ öffnet den Onboarding-Dialog, „Überspringen“ (und
+     * Abbrechen) markiert das Onboarding als erledigt – die Standardregeln
+     * bleiben dann bestehen und es gibt nie wieder eine Abfrage.
+     */
+    private fun showRulesHintDialog() {
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_exit_confirm)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<TextView>(R.id.exit_confirm_title).setText(R.string.rules_hint_title)
+        dialog.findViewById<TextView>(R.id.exit_confirm_message).setText(R.string.rules_hint_message)
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setText(R.string.rules_hint_open)
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setOnClickListener {
+            dialog.dismiss()
+            OnboardingDialogController(this, persistence, GameSettings(this)).showIfNeeded()
+        }
+        dialog.findViewById<Button>(R.id.exit_confirm_stay).setText(R.string.rules_hint_skip)
+        dialog.findViewById<Button>(R.id.exit_confirm_stay).setOnClickListener {
+            persistence.markOnboardingDone()
+            dialog.dismiss()
+        }
+        // Abbrechen (Tippen neben den Dialog/Zurück-Taste) = überspringen
+        dialog.setOnCancelListener { persistence.markOnboardingDone() }
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
+        DialogScrollFix.apply(dialog)
     }
 
     /**

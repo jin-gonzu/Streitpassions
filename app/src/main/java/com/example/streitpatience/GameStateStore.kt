@@ -105,6 +105,21 @@ class GameStateStore internal constructor(
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
     }
 
+    // ========== Flag „erste Partie gespielt“ (Issue #66) ==========
+
+    /**
+     * True, sobald die erste Partie über „Spiel starten“ begonnen wurde.
+     * Steuert zusammen mit [isOnboardingDone] den Hausregeln-Hinweis bei
+     * der Rückkehr ins Startmenü: Die Hausregeln-Abfrage erscheint erst
+     * nach der ersten Partie, nicht mehr beim allerersten App-Start.
+     */
+    fun hasPlayedGame(): Boolean = prefs.getBoolean(KEY_HAS_PLAYED_GAME, false)
+
+    /** Markiert, dass bereits eine Partie gestartet wurde (Issue #66). */
+    fun markGamePlayed() {
+        prefs.edit().putBoolean(KEY_HAS_PLAYED_GAME, true).apply()
+    }
+
     // ========== Spielstand-Checkpoint ==========
 
     /**
@@ -171,5 +186,6 @@ class GameStateStore internal constructor(
         private const val KEY_VS_AI = "vsAi"
         private const val KEY_AI_DIFFICULTY = "aiDifficulty"
         private const val KEY_ONBOARDING_DONE = "onboardingDone"
+        private const val KEY_HAS_PLAYED_GAME = "hasPlayedGame"
     }
 }

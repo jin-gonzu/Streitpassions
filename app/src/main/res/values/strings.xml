@@ -147,6 +147,12 @@
     <string name="onboarding_footer">Mit diesen Regeln spielen – später änderbar im Spiel über ⋮</string>
     <string name="onboarding_icon">♠</string>
 
+    <!-- Issue #66: Hinweis-Dialog vor der Hausregeln-Abfrage (nach der ersten Partie) -->
+    <string name="rules_hint_title">Hausregeln</string>
+    <string name="rules_hint_message">Hat sich beim Spielen etwas falsch oder unübersichtlich angefühlt? Dann kannst du jetzt die Hausregeln anpassen. Später jederzeit über „Hausregeln“ im Startmenü oder im Spiel-Menü änderbar.</string>
+    <string name="rules_hint_open">Hausregeln einstellen</string>
+    <string name="rules_hint_skip">Überspringen</string>
+
     <!-- Zonen-Layout: HUD-Leiste oben -->
     <string name="zone_timer_format">%1$d:%2$02d</string>
     <string name="zone_turn_player">Du bist am Zug</string>

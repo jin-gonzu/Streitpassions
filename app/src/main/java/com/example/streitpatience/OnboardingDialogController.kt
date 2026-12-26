@@ -9,22 +9,30 @@ import android.widget.Button
 import android.widget.LinearLayout
 
 /**
- * Onboarding-Dialog (Issue #39): beim allerersten App-Start einmalige Abfrage
- * der Hausregeln – im neuen Design (Compose-Vorlage des Users, portiert auf
+ * Onboarding-Dialog (Issue #39, Ablauf seit Issue #66 geändert): einmalige
+ * Abfrage der Hausregeln – im neuen Design (Compose-Vorlage des Users, portiert auf
  * das klassische View-System, Layout `dialog_onboarding`): runde Karte auf
  * CardWhite, Kopf mit Terracotta-Icon-Kasten + Titel, die gemeinsamen
  * Hausregel-Zeilen ([HouseRulesControls]) sowie Button-Row und Fußzeile.
+ *
+ * Erscheint nicht mehr beim allerersten App-Start, sondern nach der ersten
+ * Partie bei der Rückkehr ins Startmenü (Issue #66): Vorher zeigt
+ * MainActivity.showRulesHintDialog() einen Hinweis, dessen Primaerbutton
+ * diesen Dialog öffnet. Der Dialog ist abbrechbar: Abbrechen (Tippen neben
+ * den Dialog/Zurück-Taste) behält die Standardregeln und markiert das
+ * Onboarding als erledigt – es gibt nie wieder eine Abfrage.
  *
  * - „Standardregeln“: setzt alle Regeln im Dialog auf die dokumentierten
  *   Standardwerte ([GameRules]-Defaults) zurück, ohne zu schließen.
  * - „Loslegen“: die gewählten Regeln werden über [GameSettings] gespeichert
  *   und gelten als Standard für neue Partien (Startmenü-Start und Neustart).
  *
- * Mit „Loslegen“ wird das Prefs-Flag `onboardingDone` ([GameStateStore])
- * gesetzt, damit der Dialog nie wieder erscheint. Laufende oder gespeicherte
- * Partien werden nicht berührt: Deren Regeln sind Teil des serialisierten
- * Spielzustands (Game.serialize, Issue #24), und der Dialog erscheint nur im
- * Startmenü ohne wiederhergestellte Partie.
+ * Mit „Loslegen“ (oder Abbrechen/Überspringen) wird das Prefs-Flag
+ * `onboardingDone` ([GameStateStore]) gesetzt, damit der Dialog nie wieder
+ * erscheint. Laufende oder gespeicherte Partien werden nicht berührt: Deren
+ * Regeln sind Teil des serialisierten Spielzustands (Game.serialize,
+ * Issue #24), und der Dialog erscheint nur im Startmenü ohne wiederhergestellte
+ * Partie.
  */
 internal class OnboardingDialogController(
     private val activity: Activity,
@@ -41,7 +49,9 @@ internal class OnboardingDialogController(
 
         val dialog = Dialog(activity)
         dialog.setContentView(R.layout.dialog_onboarding)
-        dialog.setCancelable(false)
+        dialog.setCancelable(true)
+        // Abbrechen behält die Standardregeln und fragt nie wieder (Issue #66)
+        dialog.setOnCancelListener { persistence.markOnboardingDone() }
         // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
