@@ -172,4 +172,23 @@
     <string name="house_rules_dialog_message">Gilt sofort für das laufende Spiel und für alle neuen Partien.</string>
     <string name="dialog_back_arrow">←</string>
     <string name="dialog_back">Zurück</string>
+
+    <!-- Issue #68: Stopp-Dialog (dialog_stopp.xml) und Remis-Dialog -->
+    <string name="stopp_title">Stopp!</string>
+    <string name="stopp_caller">%1$s ruft „Stopp!“ gegen %2$s.</string>
+    <string name="stopp_mistake_label">Gemachter Fehler</string>
+    <string name="stopp_mistake_text">%1$s hat %2$s von %3$s auf %4$s gelegt – der Zug wurde rückgängig gemacht.</string>
+    <string name="stopp_missed_label">Übersehener Pflichtzug</string>
+    <string name="stopp_missed_text">%1$s von %2$s hätte auf den Ass-Stapel gelegt werden müssen.</string>
+    <string name="stopp_ok">Verstanden</string>
+    <string name="pile_name_tableau">dem Tableau</string>
+    <string name="pile_name_reserve">dem Dreizehner-Stapel</string>
+    <string name="pile_name_hand">der Hand</string>
+    <string name="pile_name_waste">der Ablage</string>
+    <string name="pile_name_foundation">dem Ass-Stapel</string>
+    <string name="pile_name_unknown">?</string>
+    <string name="draw_title">Remis?</string>
+    <string name="draw_message">Dieselbe Stellung wurde zum dritten Mal erreicht.\n\nMöchtest du das Remis annehmen oder weiterspielen?</string>
+    <string name="draw_accept">Annehmen</string>
+    <string name="draw_decline">Ablehnen</string>
 </resources>

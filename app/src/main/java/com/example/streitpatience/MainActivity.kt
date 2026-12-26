@@ -1,7 +1,6 @@
 package com.example.streitpatience
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
@@ -41,10 +40,10 @@ class MainActivity : Activity() {
     private lateinit var zonesGameView: ZonesGameView
     private lateinit var extraGameView: ExtraGameView
     private lateinit var extraVerticalGameView: ExtraVerticalGameView
-    private var stoppDialog: AlertDialog? = null
+    private var stoppDialog: Dialog? = null
     /** Inhaltsschlüssel des zuletzt angezeigten Stopp-Dialogs (Dedup beim State-Sync). */
     private var lastShownStoppKey: String? = null
-    private var drawDialog: AlertDialog? = null
+    private var drawDialog: Dialog? = null
 
     // Multiplayer (Online über Relay-Server)
     private lateinit var multiplayerManager: MultiplayerManager
@@ -775,25 +774,54 @@ class MainActivity : Activity() {
         val offenderName = gameView.name(info.offender)
         val callerName = gameView.name(info.caller)
         fun cardText(c: Card?) = c?.let { "${it.suit.symbol}${it.rankText}" } ?: "?"
-        val message = buildString {
-            append("$callerName ruft „Stopp!“ gegen $offenderName.\n\n")
-            append("Gemachter Fehler: $offenderName hat ${cardText(info.playedCard)} von ${pileName(info.playedFrom)} auf ${pileName(info.playedTo)} gelegt – der Zug wurde rückgängig gemacht.\n\n")
-            append("Übersehener Pflichtzug: ${cardText(info.missedCard)} von ${pileName(info.missedFrom)} hätte auf den Ass-Stapel gelegt werden müssen.")
+
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_stopp)
+        dialog.setCancelable(true)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<TextView>(R.id.stopp_title).setText(R.string.stopp_title)
+        dialog.findViewById<TextView>(R.id.stopp_caller).text =
+            getString(R.string.stopp_caller, callerName, offenderName)
+        dialog.findViewById<TextView>(R.id.stopp_mistake_label).setText(R.string.stopp_mistake_label)
+        dialog.findViewById<TextView>(R.id.stopp_mistake_text).text =
+            getString(
+                R.string.stopp_mistake_text,
+                offenderName,
+                cardText(info.playedCard),
+                pileName(info.playedFrom),
+                pileName(info.playedTo)
+            )
+        dialog.findViewById<TextView>(R.id.stopp_missed_label).setText(R.string.stopp_missed_label)
+        dialog.findViewById<TextView>(R.id.stopp_missed_text).text =
+            getString(
+                R.string.stopp_missed_text,
+                cardText(info.missedCard),
+                pileName(info.missedFrom)
+            )
+        dialog.findViewById<Button>(R.id.stopp_ok).setText(R.string.stopp_ok)
+        dialog.findViewById<Button>(R.id.stopp_ok).setOnClickListener {
+            dialog.dismiss()
         }
-        stoppDialog = AlertDialog.Builder(this)
-            .setTitle("Stopp!")
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
+        DialogScrollFix.apply(dialog)
+
+        stoppDialog = dialog
     }
 
     private fun pileName(p: Pile?): String = when (p?.type) {
-        PileType.TABLEAU -> "dem Tableau"
-        PileType.RESERVE -> "dem Dreizehner-Stapel"
-        PileType.HAND -> "der Hand"
-        PileType.WASTE -> "der Ablage"
-        PileType.FOUNDATION -> "dem Ass-Stapel"
-        null -> "?"
+        PileType.TABLEAU -> getString(R.string.pile_name_tableau)
+        PileType.RESERVE -> getString(R.string.pile_name_reserve)
+        PileType.HAND -> getString(R.string.pile_name_hand)
+        PileType.WASTE -> getString(R.string.pile_name_waste)
+        PileType.FOUNDATION -> getString(R.string.pile_name_foundation)
+        null -> getString(R.string.pile_name_unknown)
     }
 
     private fun showDrawOfferDialogIfNeeded() {
@@ -808,27 +836,41 @@ class MainActivity : Activity() {
         stoppDialog?.dismiss()
         stoppDialog = null
         drawDialog?.dismiss()
-        drawDialog = AlertDialog.Builder(this)
-            .setTitle("Remis?")
-            .setMessage(
-                "Dieselbe Stellung wurde zum dritten Mal erreicht.\n\n" +
-                    "Möchtest du das Remis annehmen oder weiterspielen?"
-            )
-            .setPositiveButton("Annehmen") { _, _ ->
-                game.acceptDrawOffer()
-                drawDialog = null
-                invalidateGameViews()
-                gameView.onLocalAction?.invoke()
-            }
-            .setNegativeButton("Ablehnen") { _, _ ->
-                game.declineDrawOffer()
-                drawDialog = null
-                invalidateGameViews()
-                gameView.onLocalAction?.invoke()
-                if (game.vsAi) gameView.kickAi()
-            }
-            .setCancelable(false)
-            .show()
+
+        val dialog = Dialog(this)
+        dialog.setContentView(R.layout.dialog_exit_confirm)
+        dialog.setCancelable(false)
+        // Runde Karte: Dialog-Fenster transparent, Ecken macht das Layout
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        dialog.findViewById<TextView>(R.id.exit_confirm_title).setText(R.string.draw_title)
+        dialog.findViewById<TextView>(R.id.exit_confirm_message).setText(R.string.draw_message)
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setText(R.string.draw_accept)
+        dialog.findViewById<Button>(R.id.exit_confirm_quit).setOnClickListener {
+            game.acceptDrawOffer()
+            drawDialog = null
+            invalidateGameViews()
+            gameView.onLocalAction?.invoke()
+            dialog.dismiss()
+        }
+        dialog.findViewById<Button>(R.id.exit_confirm_stay).setText(R.string.draw_decline)
+        dialog.findViewById<Button>(R.id.exit_confirm_stay).setOnClickListener {
+            game.declineDrawOffer()
+            drawDialog = null
+            invalidateGameViews()
+            gameView.onLocalAction?.invoke()
+            if (game.vsAi) gameView.kickAi()
+            dialog.dismiss()
+        }
+        dialog.show()
+
+        // Karte fast über die volle Breite (wie Onboarding-Dialog)
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
+        DialogScrollFix.apply(dialog)
+
+        drawDialog = dialog
     }
 
     private fun invalidateGameViews() {
