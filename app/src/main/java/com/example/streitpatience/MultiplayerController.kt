@@ -43,7 +43,8 @@ internal class MultiplayerController(
     private var onlineHost: String? = null
     private var onlinePort: Int = OnlineSettings.DEFAULT_PORT
 
-    /** Online-Dialog im Host-Modus: Raumcode wird vorbelegt/erzeugt. */
+    /** Online-Dialog im Host-Modus: Raumcode-Feld entfällt (Issue #83),
+     *  der Code wird erst beim Bestätigen erzeugt. */
     fun startOnlineHost() = showOnlineDialog(hostMode = true)
 
     /** Online-Dialog im Gast-Modus: Raumcode wird abgefragt. */
@@ -62,7 +63,10 @@ internal class MultiplayerController(
      * Spiegelung der Startmenü-Buttons) und modusabhängigem Titel, beige
      * Eingabefelder, Terrakotta-Primärbutton. Abbrechbar per
      * Tippen neben den Dialog oder Zurück-Taste.
-     * Host-Modus: Raumcode wird zufällig vorbelegt („Raum erstellen“).
+     * Host-Modus (Issue #83): kein Raumcode-Feld – der Code wird erst beim
+     * Bestätigen („Raum erstellen“) zufällig erzeugt und erscheint im
+     * Warte-Dialog. Das Server-Feld liegt in der aufklappbaren Sektion
+     * „Erweiterte Einstellungen“ (default zugeklappt).
      * Eingaben werden in [OnlineSettings] persistiert; bei Fehleingabe bleibt
      * der Dialog offen und das Feld zeigt den Fehler.
      */
@@ -82,15 +86,45 @@ internal class MultiplayerController(
         val serverInput = dialog.findViewById<EditText>(R.id.online_server)
         val nameInput = dialog.findViewById<EditText>(R.id.online_name)
         val roomInput = dialog.findViewById<EditText>(R.id.online_room)
+        val advancedToggle = dialog.findViewById<TextView>(R.id.online_advanced_toggle)
+        val serverSection = dialog.findViewById<View>(R.id.online_server_section)
+        val roomContainer = dialog.findViewById<View>(R.id.online_room_container)
+        val nameContainer = dialog.findViewById<View>(R.id.online_name_container)
+        val hostHint = dialog.findViewById<TextView>(R.id.online_host_hint)
         serverInput.setText(settings.loadServer())
         nameInput.setText(settings.loadName())
-        if (hostMode) roomInput.setText(MultiplayerProtocol.randomRoomCode())
+
+        // Issue #83: Aufklappbare Sektion „Erweiterte Einstellungen“
+        // (Server-Feld), default zugeklappt. Die Validierung des Servers
+        // gilt auch bei zugeklappter Sektion – bei einem Fehler klappt
+        // [setAdvancedExpanded] sie auf, damit die Meldung am Feld sichtbar ist.
+        var advancedExpanded = false
+        fun setAdvancedExpanded(expanded: Boolean) {
+            advancedExpanded = expanded
+            serverSection.visibility = if (expanded) View.VISIBLE else View.GONE
+            advancedToggle.setText(
+                if (expanded) R.string.mp_online_advanced_expanded
+                else R.string.mp_online_advanced_collapsed
+            )
+        }
+        advancedToggle.setOnClickListener { setAdvancedExpanded(!advancedExpanded) }
+
+        // Issue #83: Host-Modus ohne Raumcode-Feld – der Container wird
+        // ausgeblendet, das Namensfeld bekommt die volle Breite, und der
+        // Code wird erst beim Bestätigen erzeugt (siehe Confirm-Listener).
+        if (hostMode) {
+            roomContainer.visibility = View.GONE
+            (nameContainer.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = 0
+            hostHint.visibility = View.VISIBLE
+        }
         // Join-Link („Partie teilen“): Server und Raumcode aus dem Link
         // vorbelegen – überschreibt die gespeicherten Einstellungen nur in
-        // den Feldern, persistiert wird erst beim Bestätigen.
+        // den Feldern, persistiert wird erst beim Bestätigen. Die Sektion
+        // klappt auf, damit der Server aus dem Link sichtbar ist.
         if (prefill != null) {
             serverInput.setText("${prefill.host}:${prefill.port}")
             roomInput.setText(prefill.room)
+            setAdvancedExpanded(true)
         }
 
         // Kopf und Primärbutton spiegeln den Modus (Host ♥ / Gast ♦)
@@ -111,13 +145,25 @@ internal class MultiplayerController(
         confirmButton.setOnClickListener {
             val server = OnlineSettings.parseServerAddress(serverInput.text.toString())
             if (server == null) {
+                // Issue #83: Sektion aufklappen, damit der Fehler am Feld
+                // sichtbar ist (Validierung gilt auch bei zugeklappter Sektion)
+                setAdvancedExpanded(true)
                 serverInput.error = activity.getString(R.string.mp_online_server_invalid)
                 return@setOnClickListener
             }
-            val room = MultiplayerProtocol.normalizeRoomCode(roomInput.text.toString())
-            if (!MultiplayerProtocol.isValidRoomCode(room)) {
-                roomInput.error = activity.getString(R.string.mp_online_room_invalid)
-                return@setOnClickListener
+            // Issue #83: Host-Modus ohne Raumcode-Feld – der Code wird erst
+            // beim Bestätigen („Raum erstellen“) erzeugt und erscheint im
+            // Warte-Dialog (UiState.OnlineWaiting). Join-Modus: bestehendes
+            // Pflichtfeld mit unveränderter Validierung.
+            val room = if (hostMode) {
+                MultiplayerProtocol.randomRoomCode()
+            } else {
+                val entered = MultiplayerProtocol.normalizeRoomCode(roomInput.text.toString())
+                if (!MultiplayerProtocol.isValidRoomCode(entered)) {
+                    roomInput.error = activity.getString(R.string.mp_online_room_invalid)
+                    return@setOnClickListener
+                }
+                entered
             }
             val name = nameInput.text.toString().trim().ifEmpty { "Spieler" }
             settings.save(serverInput.text.toString().trim(), name)
