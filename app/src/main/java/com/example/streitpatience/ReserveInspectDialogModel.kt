@@ -4,8 +4,8 @@ package com.example.streitpatience
  * Issue #84: Reine Inhalts-Modellfunktionen für den Reserve-Inspektions-Dialog
  * ([ReserveInspectDialogController], `dialog_reserve_inspect.xml`). Bewusst
  * ohne Android-Abhängigkeiten, damit die Dialog-Inhalte in Unit-Tests prüfbar
- * sind (Muster: [ReserveInspectionTest]). Die Fachlogik selbst bleibt in
- * [ReserveInspection] unverändert.
+ * sind (Muster: [ReserveInspectionTest]). Die Fachlogik liegt in
+ * [ReserveInspection].
  */
 
 /** Eine Zelle des Inspektions-Rasters: eine AUFGEDECKTE Karte plus
@@ -24,11 +24,6 @@ fun ReserveInspection.gridRows(columns: Int): List<List<ReserveInspectCell>> {
         row.map { card -> ReserveInspectCell(card, isOpponent = card.owner != owner) }
     }
 }
-
-/** Gegner-Karten gesamt (aufgedeckt + verdeckt) – nur Anzahlen, niemals
- *  Identitäten verdeckter Karten (Regelfrage-Entscheidung). */
-val ReserveInspection.opponentTotalCount: Int
-    get() = opponentFaceUpCount + faceDownOpponentCount
 
 /** Spreadlicher Rang einer Karte für TalkBack (Ass/Bube/Dame/König statt A/B/D/K). */
 fun Card.rankSpeech(): String = when (rank) {

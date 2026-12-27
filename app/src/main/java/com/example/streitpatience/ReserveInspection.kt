@@ -1,18 +1,17 @@
 package com.example.streitpatience
 
 /**
- * Issue #41: Inhalt der Inspektions-Ansicht eines 13er-Stapels (Reserve).
+ * Issue #41/#84: Inhalt der Inspektions-Ansicht eines 13er-Stapels (Reserve).
  *
- * **Regelfrage-Entscheidung (konservativ):** Verdeckte Gegner-Karten auf dem
- * 13er-Stapel werden ausschließlich gezählt ([faceDownOpponentCount]), nie mit
- * ihrer Identität (Farbe/Rang) angezeigt – weder im Hotseat noch im
- * Multiplayer. Begründung: Die Identität einer verdeckten Karte ist
- * nach den Streitpatience-Regeln keine zulässige Information; würde die
- * Ansicht sie zeigen, könnte ein Spieler beim Bluffen erwischt bzw. im
- * Multiplayer Information von der Anzeige des Gegners mitnehmen, die dort
- * verdeckt bleiben muss. Aufgedeckte Karten sind dagegen ohnehin offen auf
- * dem Tisch sichtbar und werden vollständig mit Identität angezeigt – eigene
- * wie gegnerische ([faceUpCards], oberste zuerst).
+ * **Ist-Zustand (PO-Entscheidung zu #84):** Verdeckte Gegner-Karten kommen
+ * regulär nicht vor – verdeckte Reserve-Karten gehören immer dem
+ * Stapel-Besitzer. Deshalb gibt es keine Gegner-Anzahl für verdeckte Karten;
+ * der Dialog-Footer zeigt nur „Offen: N Karten“ und „Verdeckt: M Karten“.
+ * Verdeckte Karten werden grundsätzlich NUR als Anzahl gezählt, nie mit
+ * Identität (Farbe/Rang) angezeigt. Aufgedeckte Karten sind dagegen ohnehin
+ * offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt
+ * – eigene wie gegnerische ([faceUpCards], oberste zuerst); aufgedeckte
+ * Gegner-Karten zusätzlich klar als „Gegner“ gekennzeichnet.
  */
 data class ReserveInspection(
     /** Besitzer des 13er-Stapels (0 = Rot, 1 = Schwarz). */
@@ -22,20 +21,13 @@ data class ReserveInspection(
     /** Alle aufgedeckten Karten, oberste zuerst (mit Identität – öffentlich). */
     val faceUpCards: List<Card>,
     /** Anzahl der verdeckten Karten (ohne Identität). */
-    val faceDownCount: Int,
-    /** Anzahl der verdeckten Gegner-Karten (nur Anzahl, nie Identität). */
-    val faceDownOpponentCount: Int
-) {
-    /** Aufgedeckte Gegner-Karten (Identität zulässig – offen auf dem Tisch). */
-    val opponentFaceUpCount: Int
-        get() = faceUpCards.count { it.owner != owner }
-}
+    val faceDownCount: Int
+)
 
 /**
  * Baut die Inspektions-Daten des 13er-Stapels. Nur für Reserven
  * ([PileType.RESERVE]); andere Stapel werfen, damit ein versehentlicher Aufruf
- * (z. B. Waste mit verdeckten Gegner-Karten) sofort auffällt statt still
- * verbotene Identitäten zu liefern.
+ * (z. B. Waste) sofort auffällt statt still eine unpassende Sicht zu liefern.
  */
 fun Pile.reserveInspection(): ReserveInspection {
     require(type == PileType.RESERVE) {
@@ -47,7 +39,6 @@ fun Pile.reserveInspection(): ReserveInspection {
         owner = this.owner,
         totalCount = cards.size,
         faceUpCards = faceUp,
-        faceDownCount = faceDown.size,
-        faceDownOpponentCount = faceDown.count { it.owner != this.owner }
+        faceDownCount = faceDown.size
     )
 }

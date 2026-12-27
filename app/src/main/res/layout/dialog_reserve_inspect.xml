@@ -82,16 +82,16 @@
         </HorizontalScrollView>
     </ScrollView>
 
-    <!-- Footer: Gegner-Anzahlen und verdeckte Karten NUR als Anzahl
-         (Regelfrage-Entscheidung, siehe ReserveInspection) -->
+    <!-- Footer (PO-Entscheidung #84): nur noch Offen/Verdeckt-Anzahlen –
+         verdeckte Karten NUR als Anzahl (siehe ReserveInspection) -->
     <TextView
-        android:id="@+id/reserve_inspect_opponent_counts"
+        android:id="@+id/reserve_inspect_faceup"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:textColor="@color/onboarding_terracotta"
+        android:textColor="@color/onboarding_ink_soft"
         android:textSize="13sp"
-        tools:text="Gegner-Karten: 3 (aufgedeckt 2, verdeckt 1)" />
+        tools:text="Offen: 3 Karten" />
 
     <TextView
         android:id="@+id/reserve_inspect_facedown"

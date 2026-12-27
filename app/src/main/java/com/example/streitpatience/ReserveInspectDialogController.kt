@@ -19,12 +19,12 @@ import android.widget.TextView
  * [BaseGameView.onReserveInspectClick], erzeugt und gezeigt wird der Dialog
  * hier (nicht aus der View heraus).
  *
- * Inhalt (Regelfrage-Entscheidung siehe [ReserveInspection]): Titel mit
- * Besitzer und Gesamtanzahl, scrollbares Raster aller AUFGEDECKTEN Karten
- * (oberste zuerst, feste Kartenbreite, 4 Spalten, aufgedeckte Gegner-Karten
- * klar als „Gegner“ gekennzeichnet), verdeckte Karten NUR als Anzahl im
- * Footer – verdeckte Gegner-Karten niemals mit Identität. Rein lesend: Der
- * Dialog verändert den Spielzustand nie.
+ * Inhalt (Ist-Zustand siehe [ReserveInspection]): Titel mit Besitzer und
+ * Gesamtanzahl, scrollbares Raster aller AUFGEDECKTEN Karten (oberste zuerst,
+ * feste Kartenbreite, 4 Spalten, aufgedeckte Gegner-Karten klar als „Gegner“
+ * gekennzeichnet), Footer mit „Offen: N Karten“ / „Verdeckt: M Karten“ –
+ * verdeckte Karten nur als Anzahl (verdeckte Gegner-Karten kommen regulär
+ * nicht vor). Rein lesend: Der Dialog verändert den Spielzustand nie.
  *
  * Veralteter Inhalt: Der Dialog zeigt einen Snapshot zum Öffnungszeitpunkt.
  * MainActivity schließt ihn bei jeder Spielzustands-Änderung über
@@ -62,19 +62,12 @@ class ReserveInspectDialogController(private val activity: Activity) {
 
         buildGrid(dialog, inspection)
 
-        dialog.findViewById<TextView>(R.id.reserve_inspect_opponent_counts).text =
-            activity.getString(
-                R.string.reserve_inspect_opponent_counts,
-                inspection.opponentTotalCount,
-                inspection.opponentFaceUpCount,
-                inspection.faceDownOpponentCount
-            )
+        // Footer (PO-Entscheidung #84): nur noch Offen/Verdeckt-Anzahlen –
+        // verdeckte Karten grundsätzlich nur als Anzahl, nie mit Identität.
+        dialog.findViewById<TextView>(R.id.reserve_inspect_faceup).text =
+            activity.getString(R.string.reserve_inspect_faceup_count, inspection.faceUpCards.size)
         dialog.findViewById<TextView>(R.id.reserve_inspect_facedown).text =
-            if (inspection.faceDownCount > 0) {
-                activity.getString(R.string.reserve_inspect_facedown_count, inspection.faceDownCount)
-            } else {
-                activity.getString(R.string.reserve_inspect_all_faceup)
-            }
+            activity.getString(R.string.reserve_inspect_facedown_count, inspection.faceDownCount)
 
         dialog.findViewById<Button>(R.id.reserve_inspect_close).setOnClickListener {
             dialog.dismiss()

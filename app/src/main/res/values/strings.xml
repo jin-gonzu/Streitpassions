@@ -249,8 +249,7 @@
     <string name="reserve_inspect_title">13er-Stapel %1$s – %2$d Karten</string>
     <string name="reserve_inspect_card_face">%1$s %2$s</string>
     <string name="reserve_inspect_opponent">Gegner</string>
-    <string name="reserve_inspect_opponent_counts">Gegner-Karten: %1$d (aufgedeckt %2$d, verdeckt %3$d)</string>
+    <string name="reserve_inspect_faceup_count">Offen: %1$d Karten</string>
     <string name="reserve_inspect_facedown_count">Verdeckt: %1$d Karten</string>
-    <string name="reserve_inspect_all_faceup">Alle Karten aufgedeckt</string>
     <string name="reserve_inspect_no_faceup">Keine aufgedeckten Karten</string>
 </resources>

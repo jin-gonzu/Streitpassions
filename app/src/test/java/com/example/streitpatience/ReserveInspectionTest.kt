@@ -7,10 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Tests zur 13er-Stapel-Inspektion (Issue #41): Aufgedeckte Karten vollständig
- * mit Identität und oberste zuerst, verdeckte Karten ausschließlich als
- * Anzahl – verdeckte Gegner-Karten NUR zählen, nie identifizieren
- * (konservative Regelfrage-Entscheidung, siehe ReserveInspection).
+ * Tests zur 13er-Stapel-Inspektion (Issue #41/#84): Aufgedeckte Karten
+ * vollständig mit Identität und oberste zuerst, verdeckte Karten
+ * ausschließlich als Anzahl (Offen/Verdeckt-Zählung für den Dialog-Footer).
+ * Verdeckte Gegner-Karten kommen regulär nicht vor (PO-Entscheidung #84,
+ * siehe ReserveInspection).
  */
 class ReserveInspectionTest {
 
@@ -38,7 +39,7 @@ class ReserveInspectionTest {
     }
 
     @Test
-    fun counts_total_faceDown_opponent() {
+    fun counts_total_and_faceDown() {
         val reserve = reserveOf(0)
         reserve.cards.addAll(
             listOf(ownCard(5), ownCard(6), ownCard(7, faceUp = true), opponentCard(8, faceUp = true))
@@ -46,25 +47,21 @@ class ReserveInspectionTest {
         val inspection = reserve.reserveInspection()
         assertEquals(4, inspection.totalCount)
         assertEquals(2, inspection.faceDownCount)
-        assertEquals(1, inspection.opponentFaceUpCount)
-        // Im Regelbetrieb sind verdeckte Karten immer vom Besitzer ...
-        assertEquals(0, inspection.faceDownOpponentCount)
     }
 
-    // ========== Verdeckte Gegner-Karten: nur Anzahl, nie Identität ==========
+    // ========== Verdeckte Karten: nur Anzahl, nie Identität ==========
 
     @Test
-    fun faceDownOpponentCards_countedButNeverIdentified() {
+    fun faceDownCards_countedButNeverIdentified() {
         val reserve = reserveOf(0)
-        // Künstlicher Zustand (regulär liegen verdeckte Karten nur im Eigendeal):
-        // Falls doch je eine verdeckte Gegner-Karte auf dem Stapel landet, darf
-        // die Ansicht sie nur zählen – die Identität bleibt aus faceUpCards raus.
+        // Künstlicher Zustand (regulär liegen verdeckte Karten nur im
+        // Eigendeal): Verdeckte Karten – gleich von wem – werden nur gezählt,
+        // ihre Identität bleibt aus faceUpCards raus.
         reserve.cards.addAll(
             listOf(ownCard(5), opponentCard(9, faceUp = false), ownCard(7, faceUp = true))
         )
         val inspection = reserve.reserveInspection()
         assertEquals(2, inspection.faceDownCount)
-        assertEquals(1, inspection.faceDownOpponentCount)
         // Keine verdeckte Karte (egal von wem) mit Identität geliefert
         assertTrue(inspection.faceUpCards.all { it.faceUp })
         assertFalse(inspection.faceUpCards.any { it.rank == 9 })
@@ -76,8 +73,6 @@ class ReserveInspectionTest {
         assertEquals(0, inspection.totalCount)
         assertTrue(inspection.faceUpCards.isEmpty())
         assertEquals(0, inspection.faceDownCount)
-        assertEquals(0, inspection.faceDownOpponentCount)
-        assertEquals(0, inspection.opponentFaceUpCount)
     }
 
     @Test
@@ -86,7 +81,6 @@ class ReserveInspectionTest {
         reserve.cards.add(opponentCard(13, faceUp = true))
         val inspection = reserve.reserveInspection()
         assertEquals(0, inspection.faceDownCount)
-        assertEquals(0, inspection.opponentFaceUpCount)
     }
 
     // ========== Absicherung: nur Reserven sind inspizierbar ==========
@@ -152,20 +146,17 @@ class ReserveInspectionTest {
     }
 
     @Test
-    fun opponentTotalCount_sumsFaceUpAndFaceDownOpponent() {
+    fun counts_faceUpPlusFaceDown_equalsTotal() {
+        // Footer des Dialogs (PO #84): „Offen: N Karten“ / „Verdeckt: M Karten“
         val reserve = reserveOf(0)
         reserve.cards.addAll(
-            listOf(
-                ownCard(5),
-                opponentCard(9),               // verdeckte Gegner-Karte (nur Anzahl!)
-                opponentCard(7, faceUp = true),
-                ownCard(8, faceUp = true)
-            )
+            listOf(ownCard(5), ownCard(6), opponentCard(7, faceUp = true), ownCard(8, faceUp = true))
         )
         val inspection = reserve.reserveInspection()
-        assertEquals(1, inspection.opponentFaceUpCount)
-        assertEquals(1, inspection.faceDownOpponentCount)
-        assertEquals(2, inspection.opponentTotalCount)
+        assertEquals(2, inspection.faceUpCards.size) // „Offen: 2 Karten“
+        assertEquals(2, inspection.faceDownCount)    // „Verdeckt: 2 Karten“
+        assertEquals(inspection.totalCount,
+            inspection.faceUpCards.size + inspection.faceDownCount)
     }
 
     // ========== Issue #84: TalkBack-Beschriftung (reine Funktionen) ==========
