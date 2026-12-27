@@ -11,7 +11,6 @@
     <color name="card_invalid">#DC1E1E</color>  <!-- Ungültiger Zug (Rahmen beim Drag/Snap) -->
 
     <!-- UI -->
-    <color name="accent_orange">#FA500F</color>  <!-- Akzent: Reserve-Badge, Gegner-Kennzeichnung, Reserve-Platzhalter -->
     <color name="highlight_valid">#A5D6A7</color>  <!-- Gültiges Ziel (helles Grün, Issue #79: Kontrast) -->
     <color name="highlight_opponent_move">#90CAF9</color>  <!-- Letzter Gegnerzug (hellblau; Alpha im View, Issue #79: Kontrast) -->
     <color name="highlight_opponent_move_start">#FFD166</color>  <!-- Start-Stapel des letzten Gegnerzugs (Gold; Issue #85: Start/Ziel farblich unterscheiden) -->

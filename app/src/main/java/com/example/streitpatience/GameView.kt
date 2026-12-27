@@ -22,7 +22,7 @@ private const val TAG = "GameView"
  */
 class GameView(context: Context) : BaseGameView(context) {
 
-    /** Eigenes Spiel dieses Layouts (die anderen Layouts bekommen es von außen gesetzt). */
+    /** Eigenes Spiel dieser View. */
     public override val game = Game()
 
     internal var cardW = 0f
@@ -33,8 +33,7 @@ class GameView(context: Context) : BaseGameView(context) {
     /**
      * Untere Interaktionszeile (Issue #29b): transparenter Hintergrund mit
      * leichter Schattierung, Buttons „Klopfen“ („Stopp!“-Ruf, Logik Issue
-     * #22/#23) und – nur gegen die KI (Issue #80) – „Undo“ – identisch zur
-     * unteren Zeile der anderen Layouts.
+     * #22/#23) und – nur gegen die KI (Issue #80) – „Undo“.
      */
     internal val actionsRect = RectF()
 
@@ -389,10 +388,9 @@ class GameView(context: Context) : BaseGameView(context) {
 
     /**
      * Index der obersten (zuletzt gezeichneten) Tableau-Karte unter (x, y)
-     * oder -1. Nur Tableau-Stapel lassen Kartenfolgen greifen. (Überschreibt
-     * den Default der Basis: Das klassische Layout prüft jedes Karten-Rechteck
-     * direkt statt über Basis-Rechteck + Fächerung – fächernde Reihen können
-     * über das Basis-Rechteck hinausreichen.)
+     * oder -1. Nur Tableau-Stapel lassen Kartenfolgen greifen. Das klassische
+     * Layout prüft jedes Karten-Rechteck direkt statt über Basis-Rechteck +
+     * Fächerung – fächernde Reihen können über das Basis-Rechteck hinausreichen.
      */
     override fun hitCardIndex(pile: Pile, x: Float, y: Float): Int {
         if (pile.type != PileType.TABLEAU) return -1
@@ -403,8 +401,8 @@ class GameView(context: Context) : BaseGameView(context) {
         return hit
     }
 
-    /** Geometrie-Vertrag der Basis (Touch-Skelett der anderen Layouts); das
-     *  klassische Layout greift über eigene Wege (Drag-Controller/Renderer) zu. */
+    /** Geometrie-Vertrag der Basis; das klassische Layout greift über eigene
+     *  Wege (Drag-Controller/Renderer) zu. */
     override fun baseRectOf(pile: Pile): RectF = topRect(pile)
 
     override fun tableauCardRect(pile: Pile, index: Int): RectF = cardRect(pile, index)

@@ -3,41 +3,12 @@ package com.example.streitpatience
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 
 /**
- * Lädt die PNG-Kartengrafiken (CardStyle.CLASSIC) als Bitmap – von allen
- * Layout-Views nutzbar, die den klassischen Stil rendern. Zusätzlich der
- * gemeinsame Schatten-Helper des MODERN-Stils (Styling-Paket), damit beide
- * Render-Pfade (BaseGameView und GameViewRenderer) identisch zeichnen.
+ * Lädt die PNG-Kartengrafiken (CardStyle.CLASSIC) als Bitmap inkl. Cache –
+ * genutzt vom [GameViewRenderer] des klassischen Layouts.
  */
 class CardArt(private val context: Context) {
-
-    companion object {
-        /** Alpha des weichen, versetzten Schattens hinter MODERN-Karten
-         *  (Styling-Paket, Punkt 8). */
-        const val MODERN_SHADOW_ALPHA = 70
-    }
-
-    /**
-     * Weicher, versetzter Schatten hinter einer Karte (MODERN-Stil,
-     * Styling-Paket Punkt 8): um 2u/3v versetzt, Alpha 70 – VOR der Karte
-     * zeichnen. Von BaseGameView und GameViewRenderer gemeinsam genutzt.
-     */
-    fun drawCardShadow(canvas: Canvas, paint: Paint, rect: RectF, u: Float) {
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(MODERN_SHADOW_ALPHA, 0, 0, 0)
-        canvas.drawRoundRect(
-            RectF(
-                rect.left + 2f * u, rect.top + 3f * u,
-                rect.right + 2f * u, rect.bottom + 3f * u
-            ),
-            CARD_RADIUS * u, CARD_RADIUS * u, paint
-        )
-    }
 
     private val bitmapCache = mutableMapOf<String, Bitmap>()
 
@@ -113,8 +84,6 @@ class CardArt(private val context: Context) {
     fun resourceKey(card: Card): String =
         if (card.faceUp) "card_${card.rank}_${suitToSymbol(card.suit)}"
         else "back_${if (card.owner == 0) "red" else "black"}"
-
-    fun backResourceKey(owner: Int): String = "back_${if (owner == 0) "red" else "black"}"
 
     /** Bitmap zur Karte in Zielgröße [w] x [h]; bei fehlender Ressource eine leere Bitmap.
      *  Der Cache-Schlüssel enthält Breite UND Höhe (Issue #27): Die Layouts

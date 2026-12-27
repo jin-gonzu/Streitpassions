@@ -97,7 +97,7 @@ internal class GameViewRenderer(private val view: GameView) {
     private val cardU: Float get() = view.cardW / CARD_W
 
     /** Ecken-Radius der Karten (Styling-Paket Punkt 4): cardW * 0.09 statt
-     *  fixer 10f – passend zu CARD_RADIUS*u der Basis-View. */
+     *  fixer 10f. */
     private val cardRadius: Float get() = view.cardW * 0.09f
 
     /** Gibt den Bitmap-Cache der Kartenbilder frei (Speicherdruck); der Cache
@@ -460,8 +460,7 @@ internal class GameViewRenderer(private val view: GameView) {
     /** Klopfen-Pille („Stopp!“-Ruf) der unteren Interaktionszeile (Spielfeld-
      *  Redesign Punkt 6): Füllung knock_terracotta. Aktiviert: satt gefüllt,
      *  Text Weiß 100 %. Deaktiviert: nur Umriss (Weiß Alpha 28, 1.5u) plus
-     *  schwache Füllung (Alpha 20), Text Weiß 55 % – identisch zur
-     *  Klopfen-Pille in BaseGameView.drawKnockPill. Geometrie (und die
+     *  schwache Füllung (Alpha 20), Text Weiß 55 %. Geometrie (und die
      *  Undo-Pille rechts daneben, Issue #80) kommt aus der zentralen
      *  BaseGameView.layoutActionButtons, damit Renderer und Basis-View identisch
      *  bleiben. */

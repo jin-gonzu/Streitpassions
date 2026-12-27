@@ -13,7 +13,6 @@ const val ACTIONS_H = 48f
 const val CARD_W = 40f
 const val CARD_H = 46f
 const val CARD_GAP = 4f
-const val CARD_RADIUS = 4f
 
 /**
  * Berechnet alle Positionen des Spielfelds.
