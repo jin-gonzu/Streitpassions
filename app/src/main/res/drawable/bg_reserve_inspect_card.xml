@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #84: Karten-Kachel im Reserve-Inspektions-Dialog (weiße Karte mit
+     zartem Rand, Farben wie die Canvas-Karten card_face_up/card_border) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="8dp" />
+    <solid android:color="@color/card_face_up" />
+    <stroke android:width="1dp" android:color="@color/card_border" />
+</shape>

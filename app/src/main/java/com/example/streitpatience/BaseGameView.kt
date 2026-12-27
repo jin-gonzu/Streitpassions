@@ -23,8 +23,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.min
 
 /**
  * Gemeinsame Basis aller vier Spielfeld-Layouts ([GameView], [ZonesGameView],
@@ -71,12 +69,6 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  verlangt ein TextPaint, das getrennte Exemplar haelt den Zustand des
      *  gemeinsamen [paint] unberuehrt. */
     private val hudTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-
-    /** Text-Paint fuer Ellipsize-Messungen in Overlays (Issue #77: Titel der
-     *  Reserve-Inspektion) – wie [hudTextPaint] ein eigenes Exemplar, damit
-     *  [TextUtils.ellipsize] den Zustand des gemeinsamen [paint] nicht
-     *  veraendert. */
-    private val overlayTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
     /** Referenz auf das laufende Spiel (wird von MainActivity gesetzt; null = keins). */
     protected open val game: Game? = null
@@ -561,130 +553,20 @@ abstract class BaseGameView(context: Context) : View(context) {
     protected fun stoppClaimAllowed(): Boolean =
         game?.stoppClaimAllowedFor(localPlayer) ?: false
 
-    // ========== 13er-Stapel-Inspektion (Issue #41) ==========
+    // ========== 13er-Stapel-Inspektion (Issue #84) ==========
 
     /**
-     * Gerade inspizierter 13er-Stapel (Reserve) oder null. Tap auf einen der
-     * beiden 13er-Stapel (beide Spieler-Slots) öffnet die zentrale Ansicht
-     * ([drawReserveInspectOverlay]); ein beliebiger Tap schließt sie wieder.
-     * Rein lesend: Der Spielzustand bleibt unverändert, und Drag/Undo/Stopp
-     * werden nicht gestört – solange die Ansicht offen ist, startet kein Drag,
-     * Klopfen und Einstellungen feuern nicht.
+     * Issue #84: Feuert, wenn ein Tap die Inspektion eines 13er-Stapels
+     * (Reserve) öffnen soll – für beide Spieler-Slots, rein lesend und auch
+     * während des KI-Zugs. Die Anzeige liegt NICHT in der View: MainActivity
+     * zeigt den CardWhite-Dialog ([ReserveInspectDialogController],
+     * `dialog_reserve_inspect.xml`). Solange der modale Dialog offen ist,
+     * erreicht kein Touch diese View – die früheren inspectReserve-Touch-
+     * Guards entfallen damit ersatzlos. Inhaltliche Regeln (aufgedeckte
+     * Karten mit Identität, oberste zuerst; verdeckte Karten nur als Anzahl,
+     * verdeckte Gegner-Karten niemals mit Identität) siehe [ReserveInspection].
      */
-    internal var inspectReserve: Pile? = null
-
-    /**
-     * Issue #41: Ansicht eines 13er-Stapels (Reserve) über dem Brett – zentral
-     * in der Basis, damit alle Layouts dieselbe Ansicht zeigen. Inhalt (siehe
-     * [ReserveInspection] zur Regelfrage-Entscheidung):
-     * - Titel mit Besitzer und Gesamtanzahl der Karten,
-     * - alle aufgedeckten Karten, oberste zuerst, mit vollständiger Identität
-     *   (öffentlich, da offen auf dem Tisch) – aufgedeckte Gegner-Karten
-     *   zusätzlich klar als „Gegner“ gekennzeichnet,
-     * - verdeckte Karten NUR als Anzahl (nie Identität, auch nicht bei
-     *   Gegner-Karten: Die Identität einer verdeckten Karte ist regulär keine
-     *   zulässige Information – im Multiplayer könnte der Gegner
-     *   sonst bluffen bzw. Information von der Anzeige des anderen Geräts
-     *   mitnehmen; konservative Entscheidung, dokumentiert in README und
-     *   ReserveInspection).
-     * Ein beliebiger Tap schließt die Ansicht; der Spielzustand ändert sich
-     * dabei nicht.
-     */
-    protected fun drawReserveInspectOverlay(canvas: Canvas) {
-        val pile = inspectReserve ?: return
-        val g = game ?: return
-        // Partieende oder neues Spiel (anderes Game-Objekt) unter offener
-        // Ansicht: still schließen statt veraltete Daten zu zeigen.
-        if (g.isGameOver() || g.reserves.none { it === pile }) {
-            inspectReserve = null
-            return
-        }
-        val inspection = pile.reserveInspection()
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val u = w / REF_W
-        val accentOrange = context.getColor(R.color.accent_orange)
-
-        // Abdunkelung wie im Detail-Overlay des klassischen Layouts
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(170, 0, 0, 0)
-        canvas.drawRect(0f, 0f, w, h, paint)
-
-        fun centerText(text: String, centerY: Float, size: Float, color: Int) {
-            paint.style = Paint.Style.FILL
-            paint.textAlign = Paint.Align.CENTER
-            paint.textSize = size
-            paint.color = color
-            canvas.drawText(text, w / 2f, centerY - (paint.descent() + paint.ascent()) / 2f, paint)
-        }
-
-        // Titel: Besitzer + Gesamtanzahl (Akzeptanzkriterium „Anzahl der Karten“)
-        // Issue #77: auf die View-Breite ellipsisieren (Sicherheitsnetz für
-        // lange Spielernamen) – gemessen mit derselben Schriftgröße und
-        // Typeface, die centerText gleich zum Zeichnen setzt.
-        val titleFull = "13er-Stapel ${playerNames[inspection.owner]} – ${inspection.totalCount} Karten"
-        overlayTextPaint.textSize = 14f * u
-        overlayTextPaint.typeface = paint.typeface
-        val titleShown = TextUtils.ellipsize(
-            titleFull, overlayTextPaint, w * 0.94f, TextUtils.TruncateAt.END
-        ).toString()
-        centerText(titleShown, h * 0.08f, 14f * u, Color.WHITE)
-
-        // Nur aufgedeckte Karten, oberste zuerst – verdeckte Karten nur als
-        // Anzahl im Footer (nie als Grid, Regelfrage-Entscheidung siehe
-        // ReserveInspection).
-        val cards = inspection.faceUpCards
-        if (cards.isNotEmpty()) {
-            val cols = min(4, cards.size)
-            val rows = ceil(cards.size / cols.toFloat()).toInt()
-            // Platz für die „Gegner“-Kennzeichnung unter aufgedeckten
-            // Gegner-Karten, falls vorhanden
-            val labelH = if (inspection.opponentFaceUpCount > 0) 0.24f else 0.08f
-            val gridTop = h * 0.13f
-            val gridH = h * 0.64f
-            val availW = w * 0.94f
-            val cw = min(availW / cols, gridH / (rows * (1f + labelH) * 1.45f))
-            val ch = cw * 1.45f
-            val gap = cw * 0.08f
-            val rowStep = ch * (1f + labelH)
-            val totalW = cols * cw + (cols - 1) * gap
-            val totalH = (rows - 1) * rowStep + ch
-            val left = (w - totalW) / 2f
-            val top = gridTop + (gridH - totalH) / 2f
-            cards.forEachIndexed { i, card ->
-                val col = i % cols
-                val row = i / cols
-                val rect = RectF(
-                    left + col * (cw + gap), top + row * rowStep,
-                    left + col * (cw + gap) + cw, top + row * rowStep + ch
-                )
-                drawCardFace(canvas, card, rect, highlighted = i == 0, u)
-                // Aufgedeckte Gegner-Karten klar kennzeichnen
-                if (card.owner != inspection.owner) {
-                    paint.style = Paint.Style.FILL
-                    paint.textAlign = Paint.Align.CENTER
-                    paint.textSize = 10f * u
-                    paint.color = accentOrange
-                    canvas.drawText("Gegner", rect.centerX(), rect.bottom + ch * 0.18f, paint)
-                }
-            }
-        }
-
-        // Verdeckte Karten: NUR Anzahl, nie Identität (Regelfrage-Entscheidung)
-        val footerY = h * 0.85f
-        val opponentTotal = inspection.opponentFaceUpCount + inspection.faceDownOpponentCount
-        centerText(
-            "Gegner-Karten: $opponentTotal " +
-                "(aufgedeckt ${inspection.opponentFaceUpCount}, verdeckt ${inspection.faceDownOpponentCount})",
-            footerY, 12f * u, accentOrange
-        )
-        centerText(
-            if (inspection.faceDownCount > 0) "Verdeckt: ${inspection.faceDownCount} Karten"
-            else "Alle Karten aufgedeckt",
-            footerY + 16f * u, 12f * u, Color.WHITE
-        )
-        centerText("Tippen zum Schließen", footerY + 32f * u, 11f * u, withAlpha(Color.WHITE, 180))
-    }
+    var onReserveInspectClick: ((Pile) -> Unit)? = null
 
     // ========== Touch-/Drop-Skelett ==========
 
@@ -700,14 +582,13 @@ abstract class BaseGameView(context: Context) : View(context) {
                 // die Zählung läuft bereits in Game nach jeder Aktion.
                 val gOver = game?.let { it.isGameOver() } == true
                 downOnBack = !gOver && backRect.contains(x, y)
-                downOnMenu = !gOver && !downOnBack && inspectReserve == null &&
-                    menuRect.contains(x, y)
+                downOnMenu = !gOver && !downOnBack && menuRect.contains(x, y)
                 downOnKnock = !gOver && !downOnBack && !downOnMenu &&
-                    inspectReserve == null && knockRect.contains(x, y)
+                    knockRect.contains(x, y)
                 downOnUndo = !gOver && !downOnBack && !downOnMenu && !downOnKnock &&
-                    inspectReserve == null && undoButtonShown() && undoRect.contains(x, y)
+                    undoButtonShown() && undoRect.contains(x, y)
                 if (!downOnBack && !downOnMenu && !downOnKnock && !downOnUndo && !gOver &&
-                    inspectReserve == null && inputAllowed()
+                    inputAllowed()
                 ) {
                     val g = game ?: return true
                     // Karten greifen: im Tableau jede Karte, sonst nur die oberste
@@ -757,10 +638,6 @@ abstract class BaseGameView(context: Context) : View(context) {
                         handleEndScreenTap(x, y)
                     downOnBack && backRect.contains(x, y) -> performTopBarBack()
                     downOnMenu && menuRect.contains(x, y) -> performTopBarMenu(x, y)
-                    // Issue #41: Offene 13er-Stapel-Ansicht schließt ein
-                    // beliebiger Tap; Drag (dragFrom == null, siehe ACTION_DOWN)
-                    // und Klopfen feuern dabei nicht.
-                    inspectReserve != null -> inspectReserve = null
                     // Undo-Button in der Aktionsleiste (Issue #80): nur gegen die
                     // KI sichtbar; performUndo prüft die aktuelle Berechtigung.
                     downOnUndo && undoRect.contains(x, y) &&
@@ -783,7 +660,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                             // Verdeckte oberste Karte: manuell umdrehen (freie
                             // Aktion ohne Zugwechsel; der Stapel war als Quelle
                             // greifbar, also sind Eingaben erlaubt). Offene
-                            // oberste Karte: Inspektions-Ansicht öffnen.
+                            // oberste Karte: Inspektions-Dialog öffnen (Issue #84).
                             // Issue #46 (Defense in Depth): Umdrehen nur auf dem
                             // eigenen Slot des Spielers am Zug – ein Tap auf die
                             // verdeckte Gegner-Karte bleibt wirkungslos
@@ -795,7 +672,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                                     onAfterAction?.invoke()
                                 }
                             } else {
-                                inspectReserve = from
+                                onReserveInspectClick?.invoke(from)
                             }
                         } else if (g != null && from != null) {
                             // Drop: Ziel = Stapel, in dessen belegtem Gebiet die Mitte der gezogenen Karte liegt
@@ -838,8 +715,8 @@ abstract class BaseGameView(context: Context) : View(context) {
                             // manuell um (freie Aktion, nur auf dem eigenen Slot
                             // des Spielers am Zug – Issue #46, Defense in
                             // Depth –, nur wenn Eingaben erlaubt). Ist sie
-                            // offen, öffnet sich die Inspektions-Ansicht (rein
-                            // lesend, unabhängig vom Zug).
+                            // offen, öffnet sich der Inspektions-Dialog (rein
+                            // lesend, unabhängig vom Zug, Issue #84).
                             g.reserves.firstOrNull { p ->
                                 val r = baseRectOf(p)
                                 r != null && r.contains(x, y) && r.contains(touchStart.x, touchStart.y)
@@ -853,7 +730,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                                         onAfterAction?.invoke()
                                     }
                                 } else {
-                                    inspectReserve = pile
+                                    onReserveInspectClick?.invoke(pile)
                                 }
                             }
                         }

@@ -99,4 +99,99 @@ class ReserveInspectionTest {
             waste.reserveInspection()
         }
     }
+
+    // ========== Issue #84: Dialog-Raster-Modell (reine Funktionen) ==========
+
+    @Test
+    fun gridRows_topFirst_chunkedToColumns() {
+        val reserve = reserveOf(0)
+        // 9 aufgedeckte Karten (unten 1 … oben 9); faceUpCards ist oberste zuerst
+        reserve.cards.addAll((1..9).map { ownCard(it, faceUp = true) })
+        val rows = reserve.reserveInspection().gridRows(4)
+        assertEquals(listOf(4, 4, 1), rows.map { it.size })
+        assertEquals((9 downTo 1).toList(), rows.flatten().map { it.card.rank })
+    }
+
+    @Test
+    fun gridRows_marksOpponentCards() {
+        val reserve = reserveOf(0)
+        // unten nach oben: eigene 5, Gegner-7, eigene 8 → oberste zuerst: 8, 7, 5
+        reserve.cards.addAll(
+            listOf(ownCard(5, faceUp = true), opponentCard(7, faceUp = true), ownCard(8, faceUp = true))
+        )
+        val cells = reserve.reserveInspection().gridRows(4).flatten()
+        assertEquals(listOf(false, true, false), cells.map { it.isOpponent })
+    }
+
+    @Test
+    fun gridRows_neverContainsFaceDownCards() {
+        val reserve = reserveOf(0)
+        // Künstlicher Zustand mit verdeckten Karten (auch Gegner): Das Raster
+        // darf NUR aufgedeckte Karten enthalten – verdeckte nur als Anzahl.
+        reserve.cards.addAll(
+            listOf(ownCard(5), opponentCard(9), ownCard(7, faceUp = true))
+        )
+        val cells = reserve.reserveInspection().gridRows(4).flatten()
+        assertEquals(1, cells.size)
+        assertTrue(cells.all { it.card.faceUp })
+        assertEquals(7, cells[0].card.rank)
+    }
+
+    @Test
+    fun gridRows_emptyReserve_noRows() {
+        assertTrue(reserveOf(1).reserveInspection().gridRows(4).isEmpty())
+    }
+
+    @Test
+    fun gridRows_invalidColumns_rejected() {
+        val reserve = reserveOf(0)
+        reserve.cards.add(ownCard(5, faceUp = true))
+        assertThrows(IllegalArgumentException::class.java) {
+            reserve.reserveInspection().gridRows(0)
+        }
+    }
+
+    @Test
+    fun opponentTotalCount_sumsFaceUpAndFaceDownOpponent() {
+        val reserve = reserveOf(0)
+        reserve.cards.addAll(
+            listOf(
+                ownCard(5),
+                opponentCard(9),               // verdeckte Gegner-Karte (nur Anzahl!)
+                opponentCard(7, faceUp = true),
+                ownCard(8, faceUp = true)
+            )
+        )
+        val inspection = reserve.reserveInspection()
+        assertEquals(1, inspection.opponentFaceUpCount)
+        assertEquals(1, inspection.faceDownOpponentCount)
+        assertEquals(2, inspection.opponentTotalCount)
+    }
+
+    // ========== Issue #84: TalkBack-Beschriftung (reine Funktionen) ==========
+
+    @Test
+    fun speechLabel_ownCard_andOpponentCard() {
+        val own = ReserveInspectCell(ownCard(8, faceUp = true), isOpponent = false)
+        assertEquals("Herz 8, aufgedeckt", own.speechLabel())
+        val opponent = ReserveInspectCell(opponentCard(12, faceUp = true), isOpponent = true)
+        assertEquals("Pik Dame, aufgedeckt, Gegner-Karte", opponent.speechLabel())
+    }
+
+    @Test
+    fun rankSpeech_faceCardsAndNumbers() {
+        assertEquals("Ass", ownCard(1).rankSpeech())
+        assertEquals("Bube", ownCard(11).rankSpeech())
+        assertEquals("Dame", ownCard(12).rankSpeech())
+        assertEquals("König", ownCard(13).rankSpeech())
+        assertEquals("8", ownCard(8).rankSpeech())
+    }
+
+    @Test
+    fun suitSpeechName_allSuits() {
+        assertEquals("Herz", Suit.HERZ.speechName())
+        assertEquals("Karo", Suit.KARO.speechName())
+        assertEquals("Kreuz", Suit.KREUZ.speechName())
+        assertEquals("Pik", Suit.PIK.speechName())
+    }
 }

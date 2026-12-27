@@ -148,8 +148,8 @@ class ZonesGameView(context: Context) : BaseGameView(context) {
         // Gezogene Karte(n) als Geist oben aufzeichnen (Computer-Zone kopfüber)
         drawDraggedCards(canvas, u, v) { isTopZonePile(it) }
 
-        // 13er-Stapel-Inspektion (Issue #41): über allem außer dem End-Screen
-        drawReserveInspectOverlay(canvas)
+        // 13er-Stapel-Inspektion (Issue #84): CardWhite-Dialog aus MainActivity
+        // (onReserveInspectClick), kein Canvas-Overlay mehr.
 
         // End-Screen-Overlay (Issue #4): Ergebnis, Statistik und Buttons über allem.
         // Nur Sieg oder angenommenes Remis zeigen den End-Screen;

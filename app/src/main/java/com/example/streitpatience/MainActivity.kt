@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 class MainActivity : Activity() {
     private lateinit var updateManager: UpdateManager
     private lateinit var updateDialogs: UpdateDialogController
+    private lateinit var reserveInspectDialogs: ReserveInspectDialogController
     private lateinit var gameView: GameView
     private lateinit var zonesGameView: ZonesGameView
     private lateinit var extraGameView: ExtraGameView
@@ -108,6 +109,10 @@ class MainActivity : Activity() {
             }
         )
 
+        // Issue #84: Reserve-Inspektion als CardWhite-Dialog (ersetzt das
+        // Canvas-Overlay der Views; siehe ReserveInspectDialogController)
+        reserveInspectDialogs = ReserveInspectDialogController(this)
+
         // TopBar des Zonen-Layouts (Design-Skizze des Users): Zurueck-Pfeil
         // oeffnet den Sicherheits-Dialog „Spiel beenden?“, das Überlauf-Menü
         // (⋮) das Popup-Menü (Neues Spiel / Einstellungen)
@@ -166,6 +171,22 @@ class MainActivity : Activity() {
         zonesGameView.onKnockClick = { claimStoppFromKnock(zonesGameView.localPlayer) }
         extraGameView.onKnockClick = { claimStoppFromKnock(extraGameView.localPlayer) }
         extraVerticalGameView.onKnockClick = { claimStoppFromKnock(extraVerticalGameView.localPlayer) }
+
+        // Issue #84: 13er-Stapel-Inspektion – die Views melden nur den
+        // öffnenden Tap, gezeigt wird der Dialog hier in der Activity
+        // (nicht aus der View heraus).
+        gameView.onReserveInspectClick = { pile ->
+            reserveInspectDialogs.show(pile, gameView.name(pile.owner))
+        }
+        zonesGameView.onReserveInspectClick = { pile ->
+            reserveInspectDialogs.show(pile, zonesGameView.name(pile.owner))
+        }
+        extraGameView.onReserveInspectClick = { pile ->
+            reserveInspectDialogs.show(pile, extraGameView.name(pile.owner))
+        }
+        extraVerticalGameView.onReserveInspectClick = { pile ->
+            reserveInspectDialogs.show(pile, extraVerticalGameView.name(pile.owner))
+        }
 
         // Gespeicherte Punkte, letzte Spielernamen und
         // KI-Schwierigkeit (Issue #17) laden
@@ -367,6 +388,7 @@ class MainActivity : Activity() {
     }
 
     private fun startGame() {
+        dismissReserveInspect() // Issue #84: neues Spiel
         // Issue #66: Erste Partie gestartet – ab jetzt darf der
         // Hausregeln-Hinweis bei der Rückkehr ins Startmenü erscheinen.
         persistence.markGamePlayed()
@@ -411,6 +433,7 @@ class MainActivity : Activity() {
      */
     private fun startAiVsAi() {
         if (!BuildConfig.DEBUG) return
+        dismissReserveInspect() // Issue #84: neues Spiel
         playerRed = ScoreStore.normalize(
             startMenuController.nameRedInput.text.toString(), ScoreStore.DEFAULT_RED
         )
@@ -751,6 +774,7 @@ class MainActivity : Activity() {
      * des Wartens auf einen Ersatzspieler (ReconnectWaiting).
      */
     private fun startNewGameFromMenu() {
+        dismissReserveInspect() // Issue #84: neues Spiel
         val mpState = multiplayerManager.state.value
         val onlineSession = mpState is MultiplayerManager.UiState.Playing ||
             mpState is MultiplayerManager.UiState.ReconnectWaiting
@@ -773,6 +797,7 @@ class MainActivity : Activity() {
 
     /** Speichert das Ergebnis einer beendeten Partie dauerhaft. */
     private fun recordResult(winner: Int?) {
+        dismissReserveInspect() // Issue #84: Partieende schließt die Inspektion
         gameStarted = false // Partie beendet: laufenden Spielstand nicht mehr sichern
         persistence.recordResult(playerRed, playerBlack, winner)
     }
@@ -966,6 +991,14 @@ class MainActivity : Activity() {
         drawDialog = dialog
     }
 
+    /** Issue #84: Schließt eine offene Reserve-Inspektion bei
+     *  Spielzustands-Änderung, damit der Dialog (Snapshot zum Öffnungs-
+     *  zeitpunkt) nie veraltete Inhalte zeigt – das frühere Canvas-Overlay
+     *  las bei jedem Frame live aus dem Spielzustand. */
+    private fun dismissReserveInspect() {
+        reserveInspectDialogs.dismiss()
+    }
+
     private fun invalidateGameViews() {
         gameView.invalidate()
         zonesGameView.invalidate()
@@ -1032,6 +1065,7 @@ class MainActivity : Activity() {
     /** Verbindet Manager- und GameView-Callbacks. */
     private fun wireMultiplayerCallbacks() {
         multiplayerManager.onSessionStarted = { localPlayer, resume ->
+            dismissReserveInspect() // Issue #84: neue Partie/Session
             gameView.localPlayer = localPlayer
             zonesGameView.localPlayer = localPlayer
             extraGameView.localPlayer = localPlayer
@@ -1075,6 +1109,7 @@ class MainActivity : Activity() {
             // existiert die Zug-Historie des Säumigen für das Rückgängigmachen.
             val g = gameView.game
             if (g.claimStopp(caller)) {
+                dismissReserveInspect() // Issue #84: Zustandsänderung
                 showStoppDialogIfNew(g.lastStopp)
                 gameView.invalidate()
                 zonesGameView.invalidate()
@@ -1090,6 +1125,9 @@ class MainActivity : Activity() {
                 // Karten-Eindeutigkeit), damit kein präparierter Stand
                 // eingeschmuggelt werden kann.
                 gameView.game.deserialize(gameJson, strict = true)
+                // Issue #84: Remote-Zustandsänderung schließt eine offene
+                // Reserve-Inspektion (kein veralteter Inhalt).
+                dismissReserveInspect()
                 gameView.invalidate()
                 zonesGameView.invalidate()
                 extraGameView.invalidate()
@@ -1107,6 +1145,7 @@ class MainActivity : Activity() {
             }
         }
         multiplayerManager.onRestartRequested = {
+            dismissReserveInspect() // Issue #84: neues Spiel
             gameView.game.newGame()
             gameStarted = true
             gameView.invalidate()
@@ -1116,6 +1155,10 @@ class MainActivity : Activity() {
             multiplayerManager.sendNewGame(gameView.game.serialize())
         }
         gameView.onLocalAction = {
+            // Issue #84: Bei jeder Spielzustands-Änderung eine offene
+            // Reserve-Inspektion schließen (kein veralteter Inhalt) – das
+            // feuert nach jedem lokalen Zug und nach jedem KI-Schritt.
+            dismissReserveInspect()
             multiplayerManager.sendState(gameView.game.serialize())
             saveGameState() // Spielstand sofort persistieren
         }
@@ -1204,6 +1247,7 @@ class MainActivity : Activity() {
         super.onDestroy()
         // Multiplayer-Sitzung sauber beenden, Dialoge und CoroutineScope bereinigen
         multiplayerController.destroy()
+        reserveInspectDialogs.dismiss()
         drawDialog?.dismiss()
         drawDialog = null
         updateDialogs.dismissAll()

@@ -461,9 +461,8 @@ class GameView(context: Context) : BaseGameView(context) {
         // menschlichen Spieler – die KI könnte klopfen.
         renderer.drawStoppIndicator(canvas)
         renderer.drawInspectOverlay(canvas)
-        // 13er-Stapel-Inspektion (Issue #41): zentrale Ansicht der Basis,
-        // über allem außer dem End-Screen.
-        drawReserveInspectOverlay(canvas)
+        // 13er-Stapel-Inspektion (Issue #84): jetzt CardWhite-Dialog aus
+        // MainActivity (onReserveInspectClick), kein Canvas-Overlay mehr.
         renderer.drawEndScreen(canvas)
     }
 
@@ -507,10 +506,10 @@ class GameView(context: Context) : BaseGameView(context) {
                 val gOver = game.isGameOver()
                 downOnBack = !gOver && backRect.contains(x, y)
                 downOnMenu = !gOver && !downOnBack &&
-                    inspectPile == null && inspectReserve == null && menuRect.contains(x, y)
+                    inspectPile == null && menuRect.contains(x, y)
                 // Undo-Button in der Aktionsleiste (Issue #80): nur gegen die KI
                 downOnUndo = !gOver && !downOnBack && !downOnMenu &&
-                    inspectPile == null && inspectReserve == null &&
+                    inspectPile == null &&
                     undoButtonShown() && undoRect.contains(x, y)
                 if (downOnBack || downOnMenu || downOnUndo) {
                     // Aktion folgt bei ACTION_UP
@@ -521,7 +520,7 @@ class GameView(context: Context) : BaseGameView(context) {
                     // !game.isGameOver() schließt Sieg, Remis und das offene
                     // Remis-Angebot ein; die Zählung läuft in Game nach jeder Aktion.
                     val pile = game.allPiles
-                        .takeIf { inspectPile == null && inspectReserve == null && !game.isGameOver() && inputAllowed() }
+                        .takeIf { inspectPile == null && !game.isGameOver() && inputAllowed() }
                         ?.firstOrNull { p ->
                             game.isSource(p) &&
                                 (if (p.type == PileType.TABLEAU) hitCardIndex(p, x, y) >= 0
@@ -566,10 +565,6 @@ class GameView(context: Context) : BaseGameView(context) {
                     -> performUndo()
                     // Detail-Overlay offen: beliebiger Tap schließt es
                     inspectPile != null -> inspectPile = null
-                    // 13er-Stapel-Inspektion offen: beliebiger Tap schließt sie
-                    // (Issue #41); Drag ist bei offener Ansicht nicht möglich
-                    // (siehe ACTION_DOWN), Klopfen feuert nicht.
-                    inspectReserve != null -> inspectReserve = null
                     // Klopfen („Stopp!“-Ruf) in der unteren Interaktionszeile:
                     // die Claim-Logik (caller = Nicht-Säumiger, claimStopp,
                     // Stopp-Dialog, Sync) liegt in MainActivity (Issue #29b/#23)
@@ -585,12 +580,12 @@ class GameView(context: Context) : BaseGameView(context) {
                             // Verdeckte oberste Karte: manuell umdrehen (freie Aktion
                             // ohne Zugwechsel; Issue #46 Defense in Depth: nur auf
                             // dem eigenen Slot des Spielers am Zug). Offene
-                            // oberste Karte: Inspektions-Ansicht.
+                            // oberste Karte: Inspektions-Dialog (Issue #84).
                             val top = from.top
                             if (top != null && !top.faceUp) {
                                 if (from.owner == game.currentPlayer && game.tapReserve(from)) onLocalAction?.invoke()
                             } else {
-                                inspectReserve = from
+                                onReserveInspectClick?.invoke(from)
                             }
                         } else {
                             // Ziel = erster Stapel, über dem mind. DROP_OVERLAP_FRACTION
@@ -613,7 +608,7 @@ class GameView(context: Context) : BaseGameView(context) {
                         }
                     }
                     // Während des KI-Zugs sind keine Züge möglich; die rein
-                    // lesende 13er-Stapel-Inspektion (Issue #41) bleibt auch
+                    // lesende 13er-Stapel-Inspektion (Issue #41/#84) bleibt auch
                     // dann erlaubt – für beide Spieler-Slots.
                     else -> {
                         if (!drag.moved) {
@@ -625,7 +620,8 @@ class GameView(context: Context) : BaseGameView(context) {
                                 // oberste Karte: umdrehen (soweit Eingaben erlaubt,
                                 // nur auf dem eigenen Slot des Spielers am Zug –
                                 // Issue #46, Defense in Depth). Offene oberste
-                                // Karte: Inspektions-Ansicht öffnen (rein lesend).
+                                // Karte: Inspektions-Dialog öffnen (rein lesend,
+                                // Issue #84).
                                 val top = pile.top
                                 if (top != null && !top.faceUp &&
                                     pile.owner == game.currentPlayer && inputAllowed()
@@ -634,7 +630,7 @@ class GameView(context: Context) : BaseGameView(context) {
                                         onLocalAction?.invoke()
                                     }
                                 } else {
-                                    inspectReserve = pile
+                                    onReserveInspectClick?.invoke(pile)
                                 }
                             }
                         }

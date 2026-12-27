@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 13er-Stapel-Inspektion (Reserve) als CardWhite-Dialog im Onboarding-Design
+     (Issue #84, ersetzt das frühere Canvas-Overlay drawReserveInspectOverlay
+     aus BaseGameView). Kopf mit Icon-Kasten + Titel, scrollbares Karten-Raster
+     (vom ReserveInspectDialogController per findViewById befüllt), Anzahlen-
+     Footer und Terrakotta-Primärbutton „Schließen“. Abbrechbar: Zurück-Taste
+     und Tippen neben den Dialog schließen ihn (entspricht dem früheren
+     „beliebiger Tap schließt“). Verdeckte Karten erscheinen nur als Anzahl
+     im Footer – niemals mit Identität (Regelfrage-Entscheidung, siehe
+     ReserveInspection). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="18dp">
+
+    <!-- Kopf: Icon-Kasten (44dp, 12dp-Rundung) + Titel -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_onboarding_icon">
+
+            <TextView
+                android:id="@+id/reserve_inspect_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="@string/reserve_inspect_icon"
+                android:textColor="@color/onboarding_terracotta"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:importantForAccessibility="no"
+                tools:text="13" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/reserve_inspect_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
+            android:textColor="@color/onboarding_ink"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            tools:text="13er-Stapel Rot – 13 Karten" />
+    </LinearLayout>
+
+    <!-- Scrollbares Raster der aufgedeckten Karten (Issue #84): vertikal
+         scrollbar bei vielen Karten (DialogScrollFix deckelt die Höhe über
+         reserve_inspect_scroll), horizontal scrollbar auf sehr schmalen
+         Screens. Die Zeilen baut der ReserveInspectDialogController. -->
+    <ScrollView
+        android:id="@+id/reserve_inspect_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <HorizontalScrollView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/reserve_inspect_grid"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal" />
+        </HorizontalScrollView>
+    </ScrollView>
+
+    <!-- Footer: Gegner-Anzahlen und verdeckte Karten NUR als Anzahl
+         (Regelfrage-Entscheidung, siehe ReserveInspection) -->
+    <TextView
+        android:id="@+id/reserve_inspect_opponent_counts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:textColor="@color/onboarding_terracotta"
+        android:textSize="13sp"
+        tools:text="Gegner-Karten: 3 (aufgedeckt 2, verdeckt 1)" />
+
+    <TextView
+        android:id="@+id/reserve_inspect_facedown"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/onboarding_ink_soft"
+        android:textSize="13sp"
+        tools:text="Verdeckt: 10 Karten" />
+
+    <!-- Sichtbarer Schließen-Button (Terrakotta-Primärbutton) -->
+    <Button
+        android:id="@+id/reserve_inspect_close"
+        android:layout_width="wrap_content"
+        android:layout_height="46dp"
+        android:layout_marginTop="20dp"
+        android:layout_gravity="end"
+        android:background="@drawable/bg_onboarding_btn_primary"
+        android:stateListAnimator="@null"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingStart="22dp"
+        android:paddingEnd="22dp"
+        android:textAllCaps="false"
+        android:text="@string/update_close"
+        android:textColor="@color/onboarding_card_white"
+        android:textSize="14sp"
+        tools:text="Schließen" />
+
+</LinearLayout>

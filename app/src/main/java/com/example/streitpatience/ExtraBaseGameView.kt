@@ -168,8 +168,8 @@ abstract class ExtraBaseGameView(context: Context) : BaseGameView(context) {
         // Gezogene Karte(n) als Geist oben aufzeichnen
         drawDraggedCards(canvas, u, v)
 
-        // 13er-Stapel-Inspektion (Issue #41): über allem außer dem End-Screen
-        drawReserveInspectOverlay(canvas)
+        // 13er-Stapel-Inspektion (Issue #84): CardWhite-Dialog aus MainActivity
+        // (onReserveInspectClick), kein Canvas-Overlay mehr.
 
         // End-Screen nur nach Sieg oder angenommenem Remis;
         // ein offenes Remis-Angebot pausiert ohne Overlay.
