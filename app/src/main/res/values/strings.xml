@@ -5,7 +5,6 @@
     <string name="splash_tagline">Kartenspiel für zwei Spieler</string>
     
     <!-- Game -->
-    <string name="undo_label">Rückgängig</string>
 
     <!-- End-Screen (Issue #4) -->
     <string name="end_title">Spiel beendet</string>
@@ -58,7 +57,6 @@
     <string name="menu_highscore_rank">%1$d.</string>
     <string name="menu_highscore_wins">%1$d Siege</string>
     <string name="menu_no_highscores">Noch keine Partien gespielt</string>
-    <string name="menu_button">Menü</string>
     <!-- Issue #66: Hausregeln-Button im Startmenü -->
     <string name="menu_house_rules">Hausregeln</string>
     <!-- Issue #71: Einstellungen-Button im Startmenü -->
@@ -118,8 +116,6 @@
     <string name="settings_debug_log">Debug-Log exportieren</string>
     <string name="settings_debug_dropzones_title">Drop-Zonen beim Ziehen anzeigen (Debug)</string>
     <string name="settings_debug_dropzones_desc">Zeigt beim Ziehen die exakten Drop-Zonen und Überlappung in Prozent.</string>
-    <string name="settings_section_misc">Sonstiges</string>
-    <string name="settings_open">Einstellungen</string>
     <string name="settings_stopp_rule">„Klopfen“-Regel</string>
     <string name="settings_stopp_desc">Übergeht ein Spieler einen Pflichtzug auf den Ass-Stapel, darf der Gegner klopfen, übernimmt den Zug – und der Gegner muss seine Handkarte zurücklegen.</string>
     <string name="settings_hand_title">Handkarte sofort spielen</string>
