@@ -23,6 +23,66 @@ import kotlin.math.min
  */
 internal class GameViewRenderer(private val view: GameView) {
 
+    /** Größen der Karten-Texte (Rang + Suit-Symbol) in px – Ergebnis von
+     *  [computeCardTextSizes] (Issue #76), als reine Datenklasse damit die
+     *  Berechnung in Unit-Tests prüfbar ist. */
+    internal data class CardTextSizes(val rankSize: Float, val suitSize: Float)
+
+    companion object {
+        /** Maximaler Wachstumsfaktor der Karten-Texte bei großer Systemschrift
+         *  (Begründung siehe [computeCardTextSizes]). */
+        private const val MAX_FONT_FACTOR = 1.3f
+
+        /** Maximale Textbreite als Anteil der Kartenbreite: Der Text ist um
+         *  0.28w (bzw. 0.72w bei alignRight) zentriert – bei 52 % bleiben
+         *  links/rechts je ~2 % Kartenbreite Rand, der Text verlässt die
+         *  Karte also horizontal nie. */
+        private const val MAX_TEXT_W = 0.52f
+
+        /**
+         * Issue #76: Größen der Karten-Texte (Rang + Suit) in px – reine
+         * Funktion (Breitenmessung als Lambda), damit sie in Unit-Tests
+         * prüfbar ist. [fontScale] ist der System-Schriftfaktor
+         * (scaledDensity / density), bewusst geräteunabhängig statt absoluter
+         * sp-Werte, damit kleine Displays nicht brechen:
+         * - font_scale 1.0 = Faktor 1.0 = exakt heutiges Aussehen
+         *   (Rang w*0.40, Suit w*0.42).
+         * - Kleinere Systemschrift verkleinert die Karten-Texte NIE unter das
+         *   heutige Maß (Faktor nach unten auf 1.0 geclampt).
+         * - Wachsen ist bis [MAX_FONT_FACTOR] erlaubt. Die Grenze ist vertikal
+         *   begründet: Rang- und Suit-Grundlinie bleiben fest bei 0.28h/0.58h
+         *   (h = 1.45w) – mit den echten Glyphenhöhen (Roboto-Ziffern 0.72em,
+         *   Kreuz-Symbol 0.75em) lägen Rang-Oberkante bzw. die Vertikal-Lücke
+         *   zwischen Rang und Suit ab Faktor ~1.4 am Kartenrand/überlappend;
+         *   1.3 hält beides sicher auf der Karte.
+         * - Zusätzlich fit-clampt die Breitenmessung [measure] auf
+         *   [MAX_TEXT_W] der Kartenbreite, damit der zentrierte Text die
+         *   Karte horizontal nie verlässt – das betrifft vor allem den
+         *   zweistelligen Rank „10" bei großer Systemschrift. Die heutigen
+         *   Größen (Faktor 1.0) liegen deutlich unter der Grenze und werden
+         *   daher nie angetastet.
+         */
+        internal fun computeCardTextSizes(
+            cardW: Float,
+            rankText: String,
+            suitSymbol: String,
+            fontScale: Float,
+            measure: (String, Float) -> Float
+        ): CardTextSizes {
+            val factor = fontScale.coerceIn(1f, MAX_FONT_FACTOR)
+            var rankSize = cardW * 0.40f * factor
+            var suitSize = cardW * 0.42f * factor
+            val maxW = cardW * MAX_TEXT_W
+            // Breitenverhältnisse skalieren linear mit der Schriftgröße –
+            // ein proportionaler Clamp-Schritt genügt daher exakt.
+            val rankW = measure(rankText, rankSize)
+            if (rankW > maxW) rankSize *= maxW / rankW
+            val suitW = measure(suitSymbol, suitSize)
+            if (suitW > maxW) suitSize *= maxW / suitW
+            return CardTextSizes(rankSize, suitSize)
+        }
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val highlightColor = view.context.getColor(R.color.highlight_valid)
@@ -876,9 +936,24 @@ internal class GameViewRenderer(private val view: GameView) {
             if (card.suit.isRed) R.color.card_text_red else R.color.card_text_black
         )
         val cx = if (alignRight) x + w * 0.72f else x + w * 0.28f
+        // Issue #76: Karten-Texte skalieren mit der System-Schriftgröße.
+        // scaledDensity ist ab compileSdk 37 deprecated; der direkte Zugriff
+        // bleibt hier bewusst (Muster wie EndScreen), da er die tatsächliche
+        // System-Schriftgröße inkl. OEM-Anpassungen abbildet. Der Faktor
+        // scaledDensity/density ist geräteunabhängig (1.0 = heutiges
+        // Aussehen); Clamping und Fit-Grenzen siehe computeCardTextSizes.
+        @Suppress("DEPRECATION")
+        val scaledDensity = view.context.resources.displayMetrics.scaledDensity
+        val density = view.context.resources.displayMetrics.density
         paint.isFakeBoldText = true
-        drawText(canvas, card.rankText, cx, y + h * 0.28f, w * 0.4f, color)
-        drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, w * 0.42f, color)
+        val sizes = computeCardTextSizes(
+            w, card.rankText, card.suit.symbol, scaledDensity / density
+        ) { s, sz ->
+            paint.textSize = sz
+            paint.measureText(s)
+        }
+        drawText(canvas, card.rankText, cx, y + h * 0.28f, sizes.rankSize, color)
+        drawText(canvas, card.suit.symbol, cx, y + h * 0.58f, sizes.suitSize, color)
         paint.isFakeBoldText = false
     }
 

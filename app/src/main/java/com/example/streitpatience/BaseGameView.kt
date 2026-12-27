@@ -54,6 +54,15 @@ data class HudStatus(
     val alert: Boolean,
 )
 
+/** Ergebnis von [BaseGameView.selectStatusTextLayout] (Issue #76): gewählte
+ *  Schriftgröße, Zeilen und ob der Ellipsize-Fallback greift (dann ist
+ *  [lines] leer und der Aufrufer ellipsisiert bei [size]). */
+internal data class StatusTextLayout(
+    val size: Float,
+    val lines: List<String>,
+    val ellipsizeFallback: Boolean
+)
+
 abstract class BaseGameView(context: Context) : View(context) {
 
     protected val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -222,6 +231,109 @@ abstract class BaseGameView(context: Context) : View(context) {
         internal fun withAlpha(color: Int, alpha: Int): Int =
             Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 
+        /**
+         * Issue #76: Bricht den Zugstatus-Text der TopBar auf höchstens zwei
+         * Zeilen um, statt ihn zu verkleinern oder zu ellipsisieren (kritische
+         * Statusinformation darf nicht abgeschnitten werden). Zeile 1 darf
+         * höchstens [availTop] breit sein (sie sitzt neben dem Timer), Zeile 2
+         * höchstens [availBottom] (sie darf unter dem Timer bis kurz vors
+         * Menü-Recht reichen). Der Umbruch erfolgt greedy an Leerzeichen:
+         * Zeile 1 wird so voll wie möglich gefüllt, dadurch ist Zeile 2 so
+         * kurz wie möglich – passt selbst das nicht, gibt die Funktion eine
+         * leere Liste zurück (der Aufrufer senkt dann die Schriftgröße
+         * Richtung Mindestgröße). Passt der komplette Text in [availTop],
+         * bleibt es bei einer Zeile. Reine Funktion (Breitenmessung als
+         * Lambda), damit sie in Unit-Tests prüfbar ist.
+         */
+        internal fun wrapStatusText(
+            text: String,
+            size: Float,
+            availTop: Float,
+            availBottom: Float,
+            measure: (String, Float) -> Float
+        ): List<String> {
+            if (measure(text, size) <= availTop) return listOf(text)
+            val words = text.split(' ')
+            var line1 = ""
+            var i = 0
+            while (i < words.size) {
+                val candidate = if (line1.isEmpty()) words[i] else "$line1 ${words[i]}"
+                if (measure(candidate, size) <= availTop) {
+                    line1 = candidate
+                    i++
+                } else break
+            }
+            if (line1.isEmpty()) return emptyList()
+            val line2 = words.subList(i, words.size).joinToString(" ")
+            if (line2.isEmpty()) return listOf(line1)
+            return if (measure(line2, size) <= availBottom) {
+                listOf(line1, line2)
+            } else emptyList()
+        }
+
+        /**
+         * Issue #76 (PO-Hybrid): Wählt Schriftgröße und Zeilen für den
+         * Zugstatus der TopBar – reine Funktion (Breitenmessung [measure] und
+         * Pillenhöhe [pillHeight] als Lambdas injiziert), damit sie in
+         * Unit-Tests prüfbar ist. Ablauf:
+         * 1. Initialer Aufruf von [wrapStatusText] bei [baseSize].
+         * 2. Nur bei ZWEIZEILIGEM Ergebnis: zuerst EINZEILIG mit maximal
+         *    ~10 % Verkleinerung versuchen (Schritte um [shrinkStep],
+         *    Untergrenze baseSize * 0.9) – sobald der komplette Text in
+         *    [availTop] passt, wird er einzeilig bei dieser Größe verwendet.
+         *    Bei font_scale 1.0 reproduziert das exakt das alte Aussehen
+         *    (alter Code: ein 0.5u-Schritt, einzeilig).
+         * 3. Gelingt das nicht, bleibt die zweizeilige Variante bei VOLLER
+         *    [baseSize] erhalten (bei großer Systemschrift bleibt der Text
+         *    so groß und bricht um).
+         * 4. Nur bei initial leerem Ergebnis (und als vertikaler Guard,
+         *    solange die Pille höher als [maxPillHeight] ist) wird Richtung
+         *    [minSize] verkleinert und dabei neu umgebrochen – das kann
+         *    dann auch einzeilig liefern (vom PO ausdrücklich so freigegeben).
+         * 5. Passt selbst bei [minSize] nichts, meldet das Ergebnis
+         *    [StatusTextLayout.ellipsizeFallback] (letztes Sicherheitsnetz).
+         */
+        internal fun selectStatusTextLayout(
+            text: String,
+            baseSize: Float,
+            minSize: Float,
+            shrinkStep: Float,
+            availTop: Float,
+            availBottom: Float,
+            maxPillHeight: Float,
+            measure: (String, Float) -> Float,
+            pillHeight: (lineCount: Int, size: Float) -> Float
+        ): StatusTextLayout {
+            var size = baseSize
+            var lines = wrapStatusText(text, size, availTop, availBottom, measure)
+            if (lines.size > 1) {
+                val shrinkFloor = baseSize * 0.9f
+                var s = baseSize
+                var fitted = false
+                while (s > shrinkFloor && !fitted) {
+                    s = maxOf(s - shrinkStep, shrinkFloor)
+                    fitted = measure(text, s) <= availTop
+                }
+                if (fitted) {
+                    size = s
+                    lines = listOf(text)
+                } else {
+                    size = baseSize
+                }
+            }
+            while (size > minSize &&
+                (lines.isEmpty() || pillHeight(lines.size, size) > maxPillHeight)
+            ) {
+                size = (size - shrinkStep).coerceAtLeast(minSize)
+                lines = wrapStatusText(text, size, availTop, availBottom, measure)
+            }
+            return if (lines.isEmpty() || pillHeight(lines.size, size) > maxPillHeight) {
+                StatusTextLayout(minSize, emptyList(), ellipsizeFallback = true)
+            } else {
+                StatusTextLayout(size, lines, ellipsizeFallback = false)
+            }
+        }
+
         // Issue #70: virtuelle Knoten-IDs des TalkBack-Providers
         private const val A11Y_NEW_GAME = 1
         private const val A11Y_TO_MENU = 2
@@ -229,6 +341,7 @@ abstract class BaseGameView(context: Context) : View(context) {
         private const val A11Y_OPEN_MENU = 4
         private const val A11Y_UNDO = 5
         private const val A11Y_RESULT = 6
+        private const val A11Y_STATUS = 7
 
         // Issue #70: sichtbarer Knoten-Satz des TalkBack-Providers
         private const val A11Y_SET_NONE = 0
@@ -879,6 +992,18 @@ abstract class BaseGameView(context: Context) : View(context) {
     private val a11yLastUndoRect = RectF()
     private val a11yLastResultRect = RectF()
     private var a11yLastResultText = ""
+    private val a11yLastStatusRect = RectF()
+    private var a11yLastStatusText = ""
+
+    /** Aktuell gezeichneter Pillen-Bereich des Zugstatus (Issue #76) – gesetzt
+     *  in [drawTopBar]; leer, solange keine Status-Pille gezeichnet wird. */
+    private val statusPillRect = RectF()
+
+    /** VOLLSTÄNDIGER Zugstatus-Text zur zuletzt gezeichneten Pille (Issue #76) –
+     *  Inhalt des TalkBack-Knotens [A11Y_STATUS], damit die ggf. zweizeilig
+     *  umgebrochene (oder im Fallback ellipsisierte) Anzeige die volle
+     *  Information behält. */
+    private var statusPillText = ""
 
     /** Voller Ergebnistext des End-Screens (Issue #77): „… gewinnt!“ bzw.
      *  „Unentschieden!“ mit VOLLEM Spielernamen – Inhalt des nicht-klickbaren
@@ -906,7 +1031,9 @@ abstract class BaseGameView(context: Context) : View(context) {
             endScreen.menuRect.sameRect(a11yLastEndMenuRect) &&
             undoRect.sameRect(a11yLastUndoRect) &&
             endScreen.resultRect.sameRect(a11yLastResultRect) &&
-            resultText == a11yLastResultText
+            resultText == a11yLastResultText &&
+            statusPillRect.sameRect(a11yLastStatusRect) &&
+            statusPillText == a11yLastStatusText
         ) return
         a11yLastSet = set
         a11yLastBackRect.set(backRect)
@@ -916,6 +1043,8 @@ abstract class BaseGameView(context: Context) : View(context) {
         a11yLastUndoRect.set(undoRect)
         a11yLastResultRect.set(endScreen.resultRect)
         a11yLastResultText = resultText
+        a11yLastStatusRect.set(statusPillRect)
+        a11yLastStatusText = statusPillText
         a11yHelper.invalidateRoot()
     }
 
@@ -927,8 +1056,9 @@ abstract class BaseGameView(context: Context) : View(context) {
     /**
      * Virtuelle TalkBack-Knoten für die Canvas-Buttons (Issue #70/#80): End-Screen
      * ("Neues Spiel"/"Zum Menü") plus – nicht klickbar – der volle Ergebnistext
-     * (Issue #77, [A11Y_RESULT]), TopBar ("Zurück"/"Menü öffnen") und – nur gegen
-     * die KI – der Undo-Button der Aktionsleiste. ACTION_CLICK
+     * (Issue #77, [A11Y_RESULT]), TopBar ("Zurück"/"Menü öffnen") plus – nicht
+     * klickbar – der volle Zugstatus-Text (Issue #76, [A11Y_STATUS]) und – nur
+     * gegen die KI – der Undo-Button der Aktionsleiste. ACTION_CLICK
      * führt exakt dieselbe Logik wie der Touch-Pfad aus
      * ([performEndScreenNewGame], [performEndScreenToMenu], [performTopBarBack],
      * [performTopBarMenu], [performUndo]); performClick() der View bleibt bewusst ohne
@@ -948,6 +1078,7 @@ abstract class BaseGameView(context: Context) : View(context) {
                     backRect.contains(x, y) -> A11Y_BACK
                     menuRect.contains(x, y) -> A11Y_OPEN_MENU
                     undoButtonShown() && undoRect.contains(x, y) -> A11Y_UNDO
+                    statusPillRect.contains(x, y) -> A11Y_STATUS
                     else -> INVALID_ID
                 }
                 else -> INVALID_ID
@@ -968,6 +1099,9 @@ abstract class BaseGameView(context: Context) : View(context) {
                     virtualViewIds.add(A11Y_OPEN_MENU)
                     // Issue #80: Undo-Knoten nur gegen die KI (vsAi, nicht aiVsAi)
                     if (undoButtonShown()) virtualViewIds.add(A11Y_UNDO)
+                    // Issue #76: Zugstatus-Knoten nur, solange die Status-Pille
+                    // gezeichnet wurde (Bounds bekannt)
+                    if (!statusPillRect.isEmpty) virtualViewIds.add(A11Y_STATUS)
                 }
             }
         }
@@ -990,6 +1124,18 @@ abstract class BaseGameView(context: Context) : View(context) {
                 node.isClickable = false
                 val bounds = Rect()
                 endScreen.resultRect.round(bounds)
+                node.setBoundsInParent(bounds)
+                return
+            }
+            if (virtualViewId == A11Y_STATUS) {
+                // Issue #76: NICHT-klickbarer Knoten, der den VOLLSTÄNDIGEN
+                // Zugstatus ansagt – die Anzeige kann zweizeilig umgebrochen
+                // (oder im Sicherheitsnetz-Fallback ellipsisiert) sein.
+                node.contentDescription = statusPillText
+                node.className = "android.widget.TextView"
+                node.isClickable = false
+                val bounds = Rect()
+                statusPillRect.round(bounds)
                 node.setBoundsInParent(bounds)
                 return
             }
@@ -1091,6 +1237,20 @@ abstract class BaseGameView(context: Context) : View(context) {
      * transparenter) und rechts das Überlauf-Menü (⋮) – tippen meldet
      * [onMenuClick] mit der Tipp-Position.
      *
+     * Issue #76 (PO-Hybrid): Der Status-Text skaliert mit der System-
+     *  schriftgröße (Basis 14sp über scaledDensity, Untergrenze 11.5u für
+     *  exakt heutiges Aussehen bei font_scale 1.0). Passt er nicht auf eine
+     *  Zeile, wird zunächst EINZEILIG mit maximal ~10 % Verkleinerung
+     *  versucht (Schritte um 0.5u, Untergrenze 90 % der Basisgröße) – bei
+     *  font_scale 1.0 reproduziert das exakt das alte Aussehen. Gelingt das
+     *  nicht, wird über [wrapStatusText] auf ZWEI Zeilen bei VOLLER Größe
+     *  umgebrochen (Zeile 2 darf unter dem Timer bis kurz vors Menü-Recht
+     *  reichen); die Pille wird dann entsprechend höher (vertikal zentriert,
+     *  auf die TopBar-Höhe begrenzt). Erst wenn auch das nicht passt, senkt
+     *  [selectStatusTextLayout] die Größe Richtung Mindestgröße, und
+     *  Ellipsize bleibt das letzte Sicherheitsnetz. Timer und übrige
+     *  Elemente bleiben unverändert.
+     *
      * [fg] ist die Icon-/Textfarbe: INK auf den hellen Layouts (Basis),
      * Weiß im klassischen Layout (Renderer, dunkler Tisch) – Geometrie und
      * Touch-Rechtecke sind damit in beiden Render-Pfaden identisch.
@@ -1144,49 +1304,125 @@ abstract class BaseGameView(context: Context) : View(context) {
         val timerW = paint.measureText(timerText)
         paint.typeface = null
 
-        // Zug-Status-Pille zwischen Zurück-Pfeil und Timer
+        // Zug-Status-Pille zwischen Zurück-Pfeil und Timer (Issue #76,
+        // PO-Hybrid: Der Text skaliert mit der System-Schriftgröße; passt er
+        // nicht auf eine Zeile, wird zuerst EINZEILIG mit max. ~10 % Shrink
+        // versucht – bei font_scale 1.0 exakt das alte Aussehen –, sonst
+        // ZWEIZEILIG bei voller Größe umgebrochen. Die kritische Statusinfo
+        // darf nicht verloren gehen; ellipsisiert wird nur noch als letztes
+        // Sicherheitsnetz. Details: selectStatusTextLayout.)
         if (g != null && status != null) {
-            val pillH = 17f * u
-            val pillR = pillH / 2f
+            // scaledDensity ist ab compileSdk 37 deprecated; der direkte Zugriff
+            // bleibt hier bewusst (Issue #76), da er die tatsächliche System-
+            // schriftgröße inkl. OEM-Anpassungen abbildet (Muster wie EndScreen).
+            @Suppress("DEPRECATION")
+            val scaledDensity = resources.displayMetrics.scaledDensity
             val dotR = 4.2f * u          // ~10 dp Punkt
             val dotGap = 4.5f * u       // Punkt → Text
-            val padH = 7f * u           // Innenrand der Pille
+            val padH = 7f * u           // Innenrand der Pille (horizontal)
+            val padV = 1.5f * u         // Innenrand der Pille (vertikal)
+            val lineGap = 1f * u        // Abstand zwischen zwei Textzeilen
             val pillLeft = touchW + 2f * u
-            // Pille darf nicht in den Timer hineinragen
-            val avail = (
+            val textX = pillLeft + padH + 2 * dotR + dotGap
+            // Zeile 1 sitzt wie bisher neben dem Timer (Pillen-Rechtskante
+            // bleibt 6u links vom Timer); Zeile 2 darf unter dem Timer bis
+            // kurz vors Menü-Recht reichen (Pillen-Rechtskante bleibt dabei
+            // 2u links vom Menü – der Timer bleibt durch die nur halb-
+            // transparente Pillenfüllung gut lesbar).
+            val availTop = (
                 (rect.centerX() - timerW / 2f - 6f * u) - pillLeft -
                     2 * padH - 2 * dotR - dotGap
                 ).coerceAtLeast(2f * u)
-            var size = 11.5f * u        // ~14 sp auf dem Referenzgerät
-            hudTextPaint.textSize = size
+            val availBottom = (menuRect.left - 2f * u - padH - textX).coerceAtLeast(2f * u)
+            // Basis 14sp über scaledDensity; die 11.5u-Untergrenze sichert, dass
+            // font_scale 1.0 auf JEDEM Gerät exakt das bisherige Aussehen
+            // reproduziert (auf dem Referenzgerät gilt 11.5u ≈ 14sp).
+            val baseSize = maxOf(14f * scaledDensity, 11.5f * u)
+            // Mindestgröße: Darunter wird der Status unleserlich – erst dann
+            // greift der Ellipsize-Fallback (sollte praktisch nie nötig sein,
+            // da vorher zweizeilig umgebrochen und ggf. vertikal eingepasst wird).
+            val minSize = maxOf(10f * scaledDensity, 9f * u)
+            // Fake-Bold VOR dem Messen setzen, damit Messung und Zeichnung
+            // übereinstimmen (der alte Code maß faktisch ebenfalls mit Fake-Bold,
+            // da das Flag frameübergreifend gesetzt blieb).
+            hudTextPaint.isFakeBoldText = true
             hudTextPaint.textAlign = Paint.Align.LEFT
-            while (size > 8f * u && hudTextPaint.measureText(status.text) > avail) {
-                size -= 0.5f * u
-                hudTextPaint.textSize = size
+            val measure: (String, Float) -> Float = { s, sz ->
+                hudTextPaint.textSize = sz
+                hudTextPaint.measureText(s)
             }
-            val label = if (hudTextPaint.measureText(status.text) > avail)
-                TextUtils.ellipsize(status.text, hudTextPaint, avail, TextUtils.TruncateAt.END).toString()
-            else status.text
-            val textW = hudTextPaint.measureText(label)
+            fun lineHeight(sz: Float): Float {
+                hudTextPaint.textSize = sz
+                return hudTextPaint.descent() - hudTextPaint.ascent()
+            }
+            fun pillHeight(lineCount: Int, sz: Float): Float {
+                val lh = lineHeight(sz)
+                // Einzeilig bleibt die Pille mindestens so hoch wie bisher
+                // (17u) – bei font_scale 1.0 exakt das heutige Aussehen.
+                return if (lineCount <= 1) maxOf(17f * u, lh + 2 * padV)
+                else lineCount * lh + (lineCount - 1) * lineGap + 2 * padV
+            }
+            // Größen-/Zeilen-Auswahl als reine Funktion (Issue #76, PO-Hybrid:
+            // zweizeiliges Ergebnis zuerst einzeilig mit max. ~10 % Shrink
+            // versuchen, sonst Umbruch bei voller Größe behalten; Details und
+            // vertikaler Guard siehe selectStatusTextLayout).
+            val selection = selectStatusTextLayout(
+                status.text, baseSize, minSize, 0.5f * u,
+                availTop, availBottom, rect.height(),
+                measure
+            ) { count, sz -> pillHeight(count, sz) }
+            val size = selection.size
+            var lines = selection.lines
+            if (selection.ellipsizeFallback) {
+                // Letztes Sicherheitsnetz (sollte praktisch nie greifen): bei
+                // Mindestgröße auf eine Zeile neben dem Timer ellipsisieren.
+                hudTextPaint.textSize = size
+                lines = listOf(
+                    TextUtils.ellipsize(
+                        status.text, hudTextPaint, availTop, TextUtils.TruncateAt.END
+                    ).toString()
+                )
+            }
+            hudTextPaint.textSize = size
+            val textW = lines.maxOf { hudTextPaint.measureText(it) }
+            // Pille: bei zwei Zeilen entsprechend höher, vertikal zentriert und
+            // auf die TopBar-Höhe begrenzt; ragt weder in den Zurück-Pfeil noch
+            // ins Menü (Zeile 1 bleibt außerdem links vom Timer).
+            val pillH = minOf(pillHeight(lines.size, size), rect.height())
+            val pillR = pillH / 2f
             val pill = RectF(
                 pillLeft, centerY - pillH / 2f,
-                pillLeft + 2 * padH + 2 * dotR + dotGap + textW,
-                centerY + pillH / 2f
+                textX + textW + padH, centerY + pillH / 2f
             )
             // Halbtransparente Pille (Skizze: Weiß mit Alpha 0.18 ≈ 46/255)
             paint.style = Paint.Style.FILL
             paint.color = withAlpha(fg, 46)
             canvas.drawRoundRect(pill, pillR, pillR, paint)
             // Farbiger Punkt: eigene Farbe im eigenen Zug, Bernstein im Gegnerzug
+            // (vertikal zentriert in der Pille, also auch bei zwei Zeilen mittig)
             val dotCx = pill.left + padH + dotR
             paint.color = if (status.ownTurn) fg
             else context.getColor(R.color.hud_turn_dot_opponent)
             canvas.drawCircle(dotCx, centerY, dotR, paint)
-            // Text (semibold; Stopp-Pflichtzug-Hinweis rot, Issue #27)
-            hudTextPaint.isFakeBoldText = true
+            // Text (semibold; Stopp-Pflichtzug-Hinweis rot, Issue #27) –
+            // zeilenweise, der Textblock ist vertikal in der Pille zentriert.
             hudTextPaint.color = if (status.alert) Color.rgb(165, 32, 40) else fg
-            val textTop = centerY - (hudTextPaint.descent() + hudTextPaint.ascent()) / 2f
-            canvas.drawText(label, dotCx + dotR + dotGap, textTop, hudTextPaint)
+            val lh = lineHeight(size)
+            val blockH = lines.size * lh + (lines.size - 1) * lineGap
+            val blockTop = centerY - blockH / 2f
+            lines.forEachIndexed { i, line ->
+                val lineCenterY = blockTop + i * (lh + lineGap) + lh / 2f
+                val baseline = lineCenterY - (hudTextPaint.descent() + hudTextPaint.ascent()) / 2f
+                canvas.drawText(line, textX, baseline, hudTextPaint)
+            }
+            hudTextPaint.isFakeBoldText = false
+            // TalkBack-Knoten (Issue #76): der Knoten meldet den VOLLSTÄNDIGEN
+            // status.text, nicht die umgebrochenen (oder ellipsisierten) Zeilen.
+            statusPillRect.set(pill)
+            statusPillText = status.text
+        } else {
+            statusPillRect.setEmpty()
+            statusPillText = ""
         }
 
         // TalkBack-Knoten bei Zustands-/Geometrie-Änderung invalidieren (Issue #70)
