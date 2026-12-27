@@ -13,8 +13,7 @@ import kotlin.math.max
 /**
  * End-Screen-Overlay (Issue #4): Ergebnis, Statistik (Züge, Spieldauer,
  * Punktestand) und die Buttons "Neues Spiel" und "Zum Menü" über dem
- * Spielfeld. Wird von GameView und ZonesGameView identisch verwendet,
- * damit der End-Screen in beiden Layouts konsistent aussieht.
+ * Spielfeld. Wird vom GameView (klassisches Layout) verwendet.
  *
  * Die Button-Rechtecke ([newGameRect], [menuRect]) werden beim Zeichnen
  * aktualisiert und stehen den Views für Touch-Tests bereit.

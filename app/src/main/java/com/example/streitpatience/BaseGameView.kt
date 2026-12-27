@@ -25,20 +25,20 @@ import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 
 /**
- * Gemeinsame Basis aller vier Spielfeld-Layouts ([GameView], [ZonesGameView],
- * [ExtraGameView], [ExtraVerticalGameView]): HUD-Leiste, Karten-/Stapel-Zeichnung,
- * das komplette Touch-/Drop-Skelett, der "Stopp!"-Ruf (Klopfen-Button) und der
- * End-Screen existieren hier nur noch einmal (Issue: Duplikate der Custom Views).
+ * Gemeinsame Basis der Spielfeld-View ([GameView], klassisches Layout – die
+ * früheren Zusatz-Layouts Zonen/Extra sind seit Issue #73 entfernt):
+ * HUD-Leiste, Karten-/Stapel-Zeichnung, das komplette Touch-/Drop-Skelett,
+ * der "Stopp!"-Ruf (Klopfen-Button) und der End-Screen existieren hier nur
+ * noch einmal (Issue: Duplikate der Custom Views).
  *
- * Die Unterklassen liefern die layout-spezifische Geometrie ([baseRectOf],
- * [tableauCardRect]) und überschreiben bei Bedarf die offenen Hooks
+ * Die Unterklasse liefert die layout-spezifische Geometrie ([baseRectOf],
+ * [tableauCardRect]) und überschreibt bei Bedarf die offenen Hooks
  * [hitCardIndex], [pileAreaRect], [hudStatus] u. a.). Das klassische
  * [GameView] nutzt das Touch-Skelett nicht (eigener onTouchEvent mit
  * Drag-Controller, Snap-/Drop-Animationen und KI) und implementiert die
  * Geometrie-Verträge über seine eigenen Rechteck-Helfer.
  *
- * Das [game] ist hier ein val (null = kein Spiel gesetzt); [ZonesGameView] und
- * [ExtraBaseGameView] überschreiben es mit einem setzbaren var, das klassische
+ * Das [game] ist hier ein val (null = kein Spiel gesetzt); das klassische
  * [GameView] mit einem Nicht-Null-val, das sein Spiel selbst besitzt.
  */
 /**
@@ -211,9 +211,6 @@ abstract class BaseGameView(context: Context) : View(context) {
     }
 
     companion object {
-        /** Text-/Linienfarbe der hellen Layouts (Zonen/Extra). */
-        internal val INK = Color.parseColor("#171717")
-
         /** Rand der hervorgehobenen (obersten) Karte. */
         internal val GOLD = Color.parseColor("#FFC107")
 
@@ -400,8 +397,7 @@ abstract class BaseGameView(context: Context) : View(context) {
      * Status-Pille, ob der lokale Spieler am Zug ist (Punkt-Farbe: eigene
      * Farbe im eigenen Zug, Bernstein #FFD166 im Gegnerzug) und ob es sich
      * um einen Warn-Hinweis handelt (Stopp-Pflichtzug, roter Text).
-     * Default: Sicht von Spieler 0 wie in der Extra-Vorlage;
-     * ZonesGameView überschreibt für lokale Sicht + Stopp-Hinweis.
+     * Default: Sicht von Spieler 0 (bzw. localPlayer im Online-Modus).
      */
     protected open fun hudStatus(g: Game): HudStatus {
         // Online-Multiplayer: eigene Sicht (localPlayer), sonst Spieler 0
@@ -417,17 +413,8 @@ abstract class BaseGameView(context: Context) : View(context) {
     }
 
     /**
-     * Stößt die nächste Timer-Aktualisierung an (Default: immer; ZonesGameView
-     * überschreibt: nur solange eine Partie läuft, Issue #16).
-     */
-    protected open fun scheduleHudInvalidation(g: Game?) {
-        postInvalidateDelayed(1000)
-    }
-
-    /**
      * True, wenn der Klopfen-Button nur mit offenem, einlösbarem Stopp-Anspruch
-     * feuert (Default). Das Extra-Senkrecht-Layout überschreibt mit false und
-     * überlässt die Claim-Prüfung MainActivity.
+     * feuert (Default; die Claim-Prüfung liegt in MainActivity).
      */
     protected open val stoppRequiredForKnock: Boolean = true
 
@@ -1082,28 +1069,6 @@ abstract class BaseGameView(context: Context) : View(context) {
     // ========== HUD-Leiste (oben) ==========
 
     /**
-     * HUD-Leiste der hellen Layouts (Zonen/Extra): Der Inhalt der TopBar
-     * (TopBar-Design-Skizze des Users) zeichnet [drawTopBar] mit Text-/Icon-
-     * Farbe INK; das klassische GameView ruft dieselbe Funktion über seinen
-     * Renderer mit Weiß (dunkler Tisch). Die Trennlinie unten und der
-     * Invalidierungs-Rhythmus ([scheduleHudInvalidation]) bleiben hier.
-     */
-    protected fun drawHud(canvas: Canvas, rect: RectF, u: Float, v: Float) {
-        val g = game
-        drawTopBar(canvas, rect, u, INK)
-
-        // Trennlinie nach unten
-        paint.style = Paint.Style.STROKE
-        paint.strokeCap = Paint.Cap.BUTT
-        paint.strokeWidth = 1f
-        paint.color = withAlpha(INK, 77) // 30 %
-        canvas.drawLine(2f * u, rect.bottom, rect.right - 2f * u, rect.bottom, paint)
-
-        // Nächste Timer-Aktualisierung anstoßen (layout-spezifischer Hook)
-        scheduleHudInvalidation(g)
-    }
-
-    /**
      * TopBar-Inhalt (TopBar-Design-Skizze des Users, portiert von Compose auf
      * Canvas; KEIN Compose, AGENTS.md): links Zurück-Pfeil (mind. 48 dp
      * Touchfläche) – tippen meldet [onBackClick] (Sicherheits-Dialog in
@@ -1128,9 +1093,9 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  Ellipsize bleibt das letzte Sicherheitsnetz. Timer und übrige
      *  Elemente bleiben unverändert.
      *
-     * [fg] ist die Icon-/Textfarbe: INK auf den hellen Layouts (Basis),
-     * Weiß im klassischen Layout (Renderer, dunkler Tisch) – Geometrie und
-     * Touch-Rechtecke sind damit in beiden Render-Pfaden identisch.
+     * [fg] ist die Icon-/Textfarbe: Weiß im klassischen Layout (Renderer,
+     * dunkler Tisch) – Geometrie und Touch-Rechtecke sind damit in allen
+     * Render-Pfaden identisch.
      */
     internal fun drawTopBar(canvas: Canvas, rect: RectF, u: Float, fg: Int) {
         val density = resources.displayMetrics.density
@@ -1420,23 +1385,6 @@ abstract class BaseGameView(context: Context) : View(context) {
         )
         // Undo-Pille rechts neben Klopfen (Issue #80: nur gegen die KI sichtbar)
         drawUndoPill(canvas, u, undoAvailable())
-    }
-
-    // ========== Zonen-/Block-Rahmen ==========
-
-    /**
-     * Zonen-/Block-Rahmen wie im Mockup: Füllung 7 % der Zonenfarbe, Strich
-     * 1.5u (inaktiv) bzw. 2.5u (aktiv, 90 % Deckkraft), Eckenradius 8u.
-     */
-    protected fun drawZoneFrame(canvas: Canvas, rect: RectF, color: Int, active: Boolean, u: Float) {
-        val r = ZONE_RADIUS * u
-        paint.style = Paint.Style.FILL
-        paint.color = withAlpha(color, 18) // 7 %
-        canvas.drawRoundRect(rect, r, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = (if (active) 2.5f else 1.5f) * u
-        paint.color = withAlpha(color, if (active) 230 else 204) // 90 % / 80 %
-        canvas.drawRoundRect(rect, r, r, paint)
     }
 
     // ========== Stapel & Karten ==========

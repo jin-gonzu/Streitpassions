@@ -160,10 +160,9 @@
     <string name="rules_hint_open">Hausregeln einstellen</string>
     <string name="rules_hint_skip">Überspringen</string>
 
-    <!-- Zonen-Layout: HUD-Leiste oben -->
+    <!-- HUD-Leiste oben (TopBar, von BaseGameView.drawTopBar genutzt) -->
     <string name="zone_timer_format">%1$d:%2$02d</string>
     <string name="zone_turn_player">Du bist am Zug</string>
-    <string name="zone_turn_computer">Computer ist am Zug</string>
     <!-- Issue #17: kompakter HUD-Status, damit die Schwierigkeit nicht abgeschnitten wird -->
     <string name="zone_turn_computer_difficulty">Computer · %1$s</string>
 

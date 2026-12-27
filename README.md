@@ -18,10 +18,10 @@
 - **KI-Gegner mit drei Schwierigkeitsgraden** (Leicht / Mittel / Schwer, Issue #17) – Auswahl im Startmenü, Anzeige im Spiel
 - **Online-Multiplayer** für zwei Geräte über einen Relay-Server (Host/Gast mit Raumcode, Zustands-Sync inkl. Hausregeln und Stopp-Anspruch mid-turn, `MultiplayerProtocol`, `TcpGameConnection`; Server: `server/`-Modul)
 - **Multiplayer-Härtung:** Die App verbindet immer mit TLS (der TLS-Schalter ist entfallen, kein Klartext mehr); der Transport lehnt Klartext in Release-Builds generell ab. Der Relay-Server lässt nur Spiel-Nachrichten zu und begrenzt Puffer, Lesefristen und Outbound-Queues.
-- **Vier Spielfeld-Layouts** (klassisch, Zonen, Extra, Extra senkrecht) mit konsistenten Aktions-Buttons (Issue #29)
-- **13er-Stapel inspizieren** (Issue #41): Tap auf einen 13er-Stapel (Reserve) öffnet in allen Layouts eine Ansicht mit Kartenanzahl, allen aufgedeckten Karten (oberste zuerst) und den Gegner-Karten; ein Tap schließt sie, der Spielzustand bleibt unverändert
+- **Klassisches Spielfeld-Layout** (`GameView`) mit konsistenten Aktions-Buttons (Issue #29) – die früheren Zusatz-Layouts (Zonen, Extra, Extra senkrecht) sind seit Issue #73 komplett entfernt
+- **13er-Stapel inspizieren** (Issue #41): Tap auf einen 13er-Stapel (Reserve) öffnet eine Ansicht mit Kartenanzahl, allen aufgedeckten Karten (oberste zuerst) und den Gegner-Karten; ein Tap schließt sie, der Spielzustand bleibt unverändert
 - Drag & Drop auf einem selbst gezeichneten Spieltisch (`GameView.kt`), gültige Ziele werden beim Ziehen hervorgehoben
-- **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder Multiplayer-Gegner) werden farbig markiert (`Game.lastMove`, blau in allen Layouts)
+- **Gegnerzug-Highlight:** Start- und Zielfeld des zuletzt gegnerischen Zuges (KI oder Multiplayer-Gegner) werden farbig markiert (`Game.lastMove`, blau)
 - **Rückgängig (Undo)** über die Zug-Historie (`MoveHistory.kt`), auch nach Rotation/Prozess-Tod (Parcelable, Issue #20)
 - **Kartenstil** wählbar (Modern / Klassisch); im Release-Build nur Modern, klassisch nur in Debug (Issue #28, #18)
 - **Remis durch Dreifachwiederholung:** Beim dritten Vorkommen derselben vollständigen Stellung pausiert eine menschliche Partie und öffnet einen Dialog. **Annehmen** beendet die Partie als Remis, **Ablehnen** setzt den Wiederholungszähler auf 0 und lässt sie weiterspielen; KI-vs-KI nimmt automatisch an. Die frühere automatische Blockade-zu-Remis-Regel ist entfernt.
@@ -70,8 +70,9 @@ Streitpassions/
 │   ├── GreedyAi.kt / EasyAi.kt / KiStrategy.kt
 │   ├── ai/core/                    # Policy-API, Legal Moves, Loop-Schutz, Diagnose
 │   ├── ai/policy/EasyPolicy.kt     # Lernfreundliche EASY-Strategie
-│   ├── BaseGameView.kt             # Gemeinsame Basis aller vier Layout-Views
-│   ├── GameView.kt / ZonesGameView.kt / ExtraGameView.kt
+│   ├── BaseGameView.kt             # Gemeinsame Basis der Spielfeld-View
+│   ├── GameView.kt                 # Klassisches Spielfeld-Layout (einzige View, Issue #73)
+│   ├── LayoutSettings.kt           # Persistenz (Kartenstil, Hilfe, KI-Tempo)
 │   ├── GameViewRenderer.kt / GameDragController.kt
 │   ├── CardArt.kt / CardStyle.kt   # Kartengrafiken + Bitmap-Cache
 │   ├── MainActivity.kt / SplashActivity.kt
@@ -156,11 +157,11 @@ Im Spiel lässt sich im Überlauf-Menü (⋮) der TopBar unter „Hausregeln“ 
 
 Hausregel des Product Owners („In meinen Regeln darf man auch immer Karten von Waste nehmen und legen“): Die oberste aufgedeckte Karte der eigenen Ablage (Waste) darf jederzeit als Zug-Quelle genommen und gelegt werden – auf die Ass-Stapel, das Tableau oder als Streit auf gegnerische Stapel. Ein solcher Zug beendet den Zug nicht, und der eigene Waste bleibt als *Ziel* der Handkarte vorbehalten (Ablegen beendet weiterhin den Zug). Nur die oberste Karte zählt; die darunterliegenden werden erst über das Wenden der Ablage auf die Hand zurückgeholt.
 
-Die Regel greift an allen Stellen gleichzeitig: Zug-Validierung (`isSource()`), Stopp-Pflichtzug-Prüfung (Waste zählt als Pflichtzug-Quelle der Stufe P2: Tableau → Ass-Stapel hat immer Vorrang, danach zählt jeder eigene Stapel – Dreizehner/Waste/Hand), Drag & Drop in allen Layouts (der eigene Waste wird greifbar), Zug-Hinweise/Priorisierung (`MovePrioritizer`) und der Computergegner, der Waste-Züge wie Hand- und Dreizehner-Züge bewertet. Bei ausgeschalteter Regel gilt das Standardverhalten der Vollregeln (der Waste bleibt dann als normale Zug-Quelle gesperrt, die P2-Pflichtzug-Prüfung erfolgt direkt nach der Ass-Stapel-Regel).
+Die Regel greift an allen Stellen gleichzeitig: Zug-Validierung (`isSource()`), Stopp-Pflichtzug-Prüfung (Waste zählt als Pflichtzug-Quelle der Stufe P2: Tableau → Ass-Stapel hat immer Vorrang, danach zählt jeder eigene Stapel – Dreizehner/Waste/Hand), Drag & Drop (der eigene Waste wird greifbar), Zug-Hinweise/Priorisierung (`MovePrioritizer`) und der Computergegner, der Waste-Züge wie Hand- und Dreizehner-Züge bewertet. Bei ausgeschalteter Regel gilt das Standardverhalten der Vollregeln (der Waste bleibt dann als normale Zug-Quelle gesperrt, die P2-Pflichtzug-Prüfung erfolgt direkt nach der Ass-Stapel-Regel).
 
 ## 13er-Stapel inspizieren (Issue #41)
 
-Ein Tap auf einen der beiden 13er-Stapel (Reserve, beide Spieler-Slots) öffnet in allen vier Layouts dieselbe Ansicht (`BaseGameView.drawReserveInspectOverlay`, zentral in der Basis-View): Gesamtanzahl der Karten, alle aufgedeckten Karten vergrößert – **oberste zuerst, mit vollständiger Identität** – und die Gegner-Karten klar gekennzeichnet („Gegner“-Label unter aufgedeckten Gegner-Karten, Anzahl-Zeile für die verdeckten). Ein beliebiger Tap schließt die Ansicht wieder; der Spielzustand bleibt dabei unverändert. Die Ansicht ist rein lesend: Während sie offen ist, startet kein Drag, Klopfen/„Stopp!“ und Undo feuern nicht – und umgekehrt stört der Hook keine dieser Interaktionen. Inspezieren ist auch am Zug des Gegners bzw. des Computergegners möglich. Die Inhaltsaufbereitung liegt bewusst testbar außerhalb der View in `ReserveInspection`/`Pile.reserveInspection()` (`ReserveInspectionTest`).
+Ein Tap auf einen der beiden 13er-Stapel (Reserve, beide Spieler-Slots) öffnet dieselbe Ansicht (Issue #84: als CardWhite-Dialog über `ReserveInspectDialogController`): Gesamtanzahl der Karten, alle aufgedeckten Karten vergrößert – **oberste zuerst, mit vollständiger Identität** – und die Gegner-Karten klar gekennzeichnet („Gegner“-Label unter aufgedeckten Gegner-Karten, Anzahl-Zeile für die verdeckten). Ein beliebiger Tap schließt die Ansicht wieder; der Spielzustand bleibt dabei unverändert. Die Ansicht ist rein lesend: Während sie offen ist, startet kein Drag, Klopfen/„Stopp!“ und Undo feuern nicht – und umgekehrt stört der Hook keine dieser Interaktionen. Inspezieren ist auch am Zug des Gegners bzw. des Computergegners möglich. Die Inhaltsaufbereitung liegt bewusst testbar außerhalb der View in `ReserveInspection`/`Pile.reserveInspection()` (`ReserveInspectionTest`).
 
 **Regelfrage-Entscheidung – verdeckte Gegner-Karten:** Verdeckte Gegner-Karten auf dem 13er-Stapel werden **nur als Anzahl** angezeigt, nie mit Identität (Farbe/Rang). Begründung: Die Identität einer verdeckten Karte ist nach den Streitpatience-Regeln keine zulässige Information; würde die Ansicht sie zeigen, könnte im Online-Multiplayer ein Spieler Information von der Anzeige des gegnerischen Geräts mitnehmen bzw. ein Bluff des Gegners wäre aufdeckbar, ohne eine Karte zu spielen. Aufgedeckte Karten (eigene wie gegnerische) sind dagegen ohnehin offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt.
 
@@ -180,21 +181,18 @@ Die KI belegt ihre Ass-Stapel in fester Reihenfolge **Herz → Karo → Kreuz �
 
 Nur EASY zieht seine Zufälligkeit aus einem seeded `Random` (Konstruktor-Parameter von `AiPlayer`), damit Unit-Tests deterministisch sind (`AiDifficultyTest`); im Spiel bekommt jede Partie einen frischen Seed. MEDIUM und HARD wählen deterministisch. Die Stufe ist bewusst **nicht** Teil von `Game.serialize()`/Parcel – das Format bleibt für Multiplayer und alte Spielstände unverändert.
 
-## Layouts und Aktions-Buttons (Konsistenz, Issue #29)
+## Spielfeld-Layout und Aktions-Buttons (Issue #29, #73)
 
-Es gibt vier Spielfeld-Layouts (klassisch, Zonen, Extra, Extra senkrecht). **Referenz für die Darstellung ist das Extra-Layout (horizontal, `ExtraGameView`)**; alle Layouts nutzen dieselben Symbole, Platzierungen und Größen für die Aktions-Buttons:
+Es gibt nur noch das **klassische Layout** (`GameView` mit `GameViewRenderer`) – die früheren Zusatz-Layouts (Zonen, Extra, Extra senkrecht) sind seit Issue #73 komplett entfernt. Symbole, Platzierungen und Größen der Aktions-Buttons:
 
-- **HUD-Leiste oben** (in allen vier Layouts identisch, `BaseGameView.drawHud` bzw. `GameViewRenderer.drawHud`): Zurück-Pfeil (←) ganz links, Settings-Zahnrad (⚙) direkt daneben (je mind. 48 dp Touchfläche), Timer mittig (m:ss, startet bei jeder neuen Partie neu), Zugstatus rechts, Trennlinie unten.
-- **Aktionsleiste unten** (in allen vier Layouts identisch): einziger Button „Klopfen“ („Stopp!“-Ruf) als flache Pille über die volle Breite, desaturiert solange kein Stopp-Anspruch offen ist.
-- **End-Screen** (in allen vier Layouts dieselbe `EndScreen`-Instanz): Buttons „Neues Spiel“ (hervorgehoben) und „Zum Menü“.
-- **Einstellungen / Zurück** öffnen in allen Layouts dieselben Ziele (Einstellungs-Dialog über `SettingsController` bzw. Startmenü), verdrahtet in `MainActivity`.
+- **HUD-Leiste oben** (`GameViewRenderer.drawHud`, TopBar-Inhalt aus `BaseGameView.drawTopBar`): Zurück-Pfeil (←) ganz links, Überlauf-Menü (⋮) rechts (je mind. 48 dp Touchfläche), Timer mittig (m:ss, startet bei jeder neuen Partie neu), Zugstatus-Pille, Trennlinie unten.
+- **Aktionsleiste unten**: Button „Klopfen“ („Stopp!“-Ruf) als flache Pille, desaturiert solange kein Stopp-Anspruch offen ist; gegen die KI rechts daneben der **Undo-Button** (Issue #80).
+- **End-Screen** (`EndScreen`): Buttons „Neues Spiel“ (hervorgehoben) und „Zum Menü“.
+- **Einstellungen / Zurück** öffnen dieselben Ziele (Einstellungs-Dialog über `SettingsController` bzw. Startmenü), verdrahtet in `MainActivity`.
 
-**Dokumentierte Ausnahmen (bewusste Alleinstellungsmerkmale):**
+**Bewusste Alleinstellungsmerkmale des klassischen Layouts:**
 
-- **Klassisches Layout:** HUD-Icons und -Texte in Weiß auf dem grünen Tisch (statt Dunkel auf Hell); Karten der Gegner-Zone stehen kopfüber (180°); im Online-Multiplayer sieht der Gast (Spieler 1) seine eigene Zone unten – die Spielerzonen werden vertikal getauscht statt links-rechts gespiegelt (`BoardLayout.bottomPlayer`); Suit-Symbole als Slot-Hintergrund; Rückgängig nur gegen die KI über den **Undo-Button** in der Aktionsleiste (Issue #80, zuvor Zwei-Finger-Tap-Geste); Detail-Overlay per Tap auf eine lange Reihe.
-- **Zonen-Layout:** HUD-Zugstatus aus Sicht des lokalen Spielers inkl. Stopp-Hinweis.
-- **Extra-Senkrecht:** Klopfen feuert ohne Vorab-Prüfung des Stopp-Anspruchs (`stoppRequiredForKnock = false`; die Claim-Prüfung macht `MainActivity`); engere Karten-Lücken in den Blöcken; Häuser fächern horizontal.
-- **Extra-Layouts:** Accessibility-Klick (`performClick`) öffnet die Einstellungen (`ExtraBaseGameView`).
+- HUD-Icons und -Texte in Weiß auf dem grünen Tisch; Karten der Gegner-Zone stehen kopfüber (180°); im Online-Multiplayer sieht der Gast (Spieler 1) seine eigene Zone unten – die Spielerzonen werden vertikal getauscht statt links-rechts gespiegelt (`BoardLayout.bottomPlayer`); Suit-Symbole als Slot-Hintergrund; Rückgängig nur gegen die KI über den **Undo-Button** in der Aktionsleiste (Issue #80, zuvor Zwei-Finger-Tap-Geste); Detail-Overlay per Tap auf eine lange Reihe.
 
 ## Release-Prozess
 

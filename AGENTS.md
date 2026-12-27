@@ -24,7 +24,7 @@ Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projek
 
 ### Verbindliche UI-Konvention
 
-- **Spielbrett:** Custom View mit Canvas-Zeichnung (`GameView` und Layout-Varianten), programmatisch ohne XML-Layout für das Spielfeld.
+- **Spielbrett:** Custom View mit Canvas-Zeichnung (`GameView`, klassisches Layout – die Zusatz-Layouts sind seit Issue #73 entfernt), programmatisch ohne XML-Layout für das Spielfeld.
 - **Neben-Screens:** Startmenü, Einstellungen, Splash und Dialoge verwenden XML-Layouts aus `res/layout/` und `findViewById`.
 - **ViewBinding:** Projektweit deaktiviert (`viewBinding = false`).
 - **Jetpack Compose:** Nicht verwenden.
@@ -38,7 +38,8 @@ Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projek
 - `GreedyAi.kt`: Greedy-Auswahl für MEDIUM und HARD; `EasyAi.kt` und `KiStrategy.kt` halten Kompatibilität zur früheren Strategie-API.
 - `ai/core/`: `AiPolicy`, Legal-Move-Generierung, Loop-Schutz, Ausführungs- und Diagnosebausteine.
 - `ai/policy/EasyPolicy.kt`: lernfreundliche EASY-Strategie.
-- `BaseGameView.kt`, `GameView.kt`, `ZonesGameView.kt`, `ExtraGameView.kt`, `ExtraVerticalGameView.kt`: vier Spielfeld-Layouts.
+- `BaseGameView.kt`, `GameView.kt` (mit `GameViewRenderer.kt`, `GameDragController.kt`, `BoardLayout.kt`): Spielfeld-View – nur noch das klassische Layout (Issue #73).
+- `LayoutSettings.kt`: Persistenz der App-Einstellungen (Kartenstil, Zug-Hinweise, Debug-Drop-Zonen, KI-Geschwindigkeit; ehemals auch Layout-Auswahl).
 - `MoveHistory.kt`: Undo-Historie und Parcelable-Wiederherstellung.
 - `multiplayer/`: Online-Multiplayer über TCP/Relay-Server (`GameConnection`, `TcpGameConnection`, `MultiplayerManager`, `MultiplayerProtocol`); Bluetooth ist entfernt.
 - `update/`: `ReleaseInfo.kt` und `UpdateManager.kt` für GitHub-Releases.
@@ -241,6 +242,7 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-25 | Join-Link produktiv geschaltet: Link-Domain `jin-gonzu.github.io` (GitHub Pages, Repo `jin-gonzu.github.io`, Source `main`/`(root)`, HTTPS erzwungen) mit veröffentlichter `assetlinks.json` (SHA256-Fingerprint gegen Release-APK v1.5.0 verifiziert) und Fallback-Seite unter `/join`; leere `.nojekyll`-Datei im Pages-Repo nötig (Jekyll ignoriert `.well-known`); `joinLinkHost` in `app/build.gradle.kts` umgestellt, `compileDebugKotlin` + `JoinLinkTest` grün | Mistral Vibe |
 | 2026-12-26 | UI/UX-Review-Batch (Issues #66–#72, Branch `ui-ux-review`): #69 EndScreen-Gewinner in Gold mit Spieler-Farb-Chip; #72 Update-Dialoge mit GitHub/SHA-256-Hinweis; #68 Stopp-/Remis-Dialoge ins Card-Design migriert (neues `dialog_stopp.xml`, Remis nutzt `dialog_exit_confirm.xml` wieder, alle Texte in `strings.xml`); #66 Hausregeln-Abfrage erst nach der ersten Partie (neues `hasPlayedGame`-Flag, Info-Dialog `showRulesHintDialog`, Onboarding abbrechbar) plus Hausregeln-Button im Startmenü; #67 Regeln-Ansicht (`showRulesDialog` + `rules_content.xml`) im ⋮-Menü und als Text-Button im Startmenü; #71 Layout-Auswahl aus dem UI entfernt (`layoutMode` fest `CLASSIC`, Einstellungen-Kacheln/Sketch-Layouts/Strings entfernt – komplette Layout-Entfernung in Issue #73) plus Einstellungen-Button im Startmenü (Zweier-Reihe mit Hausregeln); #70 EndScreen-Textgrößen auf `sp` umgestellt (`computeTextSizes` mit Clamping + Panel-Guard, `EndScreenTest` erweitert) und TalkBack-Knoten für Canvas-Buttons (`CanvasButtonA11yHelper`/`ExploreByTouchHelper` in `BaseGameView`, gemeinsame `perform*`-Aktionspfade für Touch und Accessibility). Verifikation: 672 Unit-Tests grün, `lintDebug` ohne Fehler/neue Warnungen, `assembleDebug` grün. Offene #65-Restpakete als Einzel-Issues angelegt | Mistral Vibe |
 | 2026-12-26 | UI/UX-Runde 2 (Branch `ui-ux-rest`, inkl. Merge von `vibe/ui-first-slice`): #78 UI-Begriff vereinheitlicht auf „Klopfen“ (alle „Stopp!“-UI-Texte umgestellt, hartkodierte Texte als String-Ressourcen ausgelagert; Code-Bezeichner/Protokoll unverändert); #80 Undo-Button in der Aktionsleiste nur gegen die KI (rechts 1/3, Klopfen 2/3, sonst Klopfen volle Breite; Zwei-Finger-Tap komplett entfernt; TalkBack-Knoten `A11Y_UNDO`); #75 Startmenü scrollbar mit fixiertem „Spielen“-Footer, Online-Dialog mit ScrollView + `DialogScrollFix`, interaktive Controls auf ≥48dp; #77 Spielernamen auf 20 Zeichen begrenzt (`ScoreStore.MAX_NAME_LENGTH`, `maxLength` auf Startmenü- und Online-Dialog-Feldern, `MultiplayerProtocol.sanitizeDisplayName`), Gewinnertexte/13er-Titel ellipsisiert, TalkBack-Knoten `A11Y_RESULT` mit vollem Ergebnistext; Merge `vibe/ui-first-slice` (Stapel-Beschriftungen + Count-Chips, kompakter HUD-Status) mit subsequentem Fix: Chips werden pro Zone geclampt und mit Mindestabstand gelayoutet (überlappen keine Panel-Ränder mehr); KI-Geschwindigkeits-Segment horizontal über volle Breite umstrukturiert. Hilfe-(Zug-Hinweise)-Default auf aus gestellt. Verifikation: 675 Unit-Tests grün, `assembleDebug` grün, Optik auf Emulator verifiziert | Mistral Vibe |
+| 2026-12-27 | Issue #73 „Komplette Layout-Entfernung“: `ZonesGameView.kt`, `ExtraGameView.kt`, `ExtraVerticalGameView.kt`, `ExtraBaseGameView.kt` und das `LayoutMode`-Enum gelöscht; `MainActivity` verdrahtet nur noch `GameView` (classic); `LayoutMode.kt` in `LayoutSettings.kt` umbenannt und um die Layout-Anteile reduziert (KI-Geschwindigkeit/Kartenstil/Hilfe bleiben, Prefs-Name unverändert); in `BaseGameView` die nur von den Zusatz-Layouts genutzten Teile entfernt (`drawHud`-Wrapper, `scheduleHudInvalidation`, `drawZoneFrame`, `INK`); `ZONE_MARGIN`/`ZONE_RADIUS`/`ZONE_PAD` aus `BoardLayout.kt` entfernt; verwaister String `zone_turn_computer` gelöscht (`zone_timer_format`/`zone_turn_*` bleiben, werden von `drawTopBar`/`hudStatus` genutzt). Verifikation: 707 Unit-Tests grün, `compileDebugKotlin`/`assembleDebug`/`lintDebug` grün | Mistral Vibe |
 
 ---
 
@@ -276,4 +278,4 @@ integriert in `master` mit `9e9b628`; Experiment- und Revert-Commits der Mess-Se
 
 ---
 
-*Letzte Aktualisierung: 2026-12-26*
+*Letzte Aktualisierung: 2026-12-27*

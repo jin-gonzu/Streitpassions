@@ -22,9 +22,8 @@ import androidx.core.content.ContextCompat
  *   Sichtbarkeit wie der Debug-Log über die Sektion settings_misc_section):
  *   speichert sofort und meldet [onDebugDropZonesChanged].
  *
- * Issue #71: Die Layout-Auswahl (2x2-Kacheln) ist vorerst aus dem UI
- * entfernt – es gilt nur noch das klassische Layout. Die Layout-Klassen
- * bleiben im Code, die komplette Entfernung folgt in einem gesonderten Issue.
+ * Issue #73: Die Layout-Auswahl und die Zusatz-Layouts (Zonen/Extra) sind
+ * komplett entfernt – es gilt nur noch das klassische Layout (GameView).
  */
 internal class SettingsController(
     private val context: Context,

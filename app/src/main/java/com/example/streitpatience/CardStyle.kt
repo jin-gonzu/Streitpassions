@@ -4,7 +4,7 @@ package com.example.streitpatience
  * Darstellungsstil der Karten:
  * - MODERN: Symbol + Zahl, direkt per Canvas gezeichnet.
  * - CLASSIC: PNG-Kartengrafiken (Bitmap) aus res/drawable.
- * Pro Layout (LayoutMode) in LayoutSettings gespeichert.
+ * Global in LayoutSettings gespeichert (Issue #73: nicht mehr pro Layout).
  */
 enum class CardStyle(val value: String) {
     MODERN("modern"),

@@ -97,7 +97,7 @@ internal class GameViewRenderer(private val view: GameView) {
     private val cardU: Float get() = view.cardW / CARD_W
 
     /** Ecken-Radius der Karten (Styling-Paket Punkt 4): cardW * 0.09 statt
-     *  fixer 10f – passend zu CARD_RADIUS*u der übrigen Layouts. */
+     *  fixer 10f – passend zu CARD_RADIUS*u der Basis-View. */
     private val cardRadius: Float get() = view.cardW * 0.09f
 
     /** Gibt den Bitmap-Cache der Kartenbilder frei (Speicherdruck); der Cache
@@ -438,8 +438,7 @@ internal class GameViewRenderer(private val view: GameView) {
      * Untere Interaktionszeile: dezenter transluzenter Schwarz-Verlauf über
      * dem grünen Tisch (transparenter Hintergrund, passt sich wie die HUD-
      * Leiste oben an). Darin der „Klopfen“-Button („Stopp!“-Ruf, Issue #22/#23)
-     * als flache Pille im Stil der Extra-Vorlage – identisch zur unteren Zeile
-     * der anderen drei Layouts – und gegen die KI rechts daneben der
+     * als flache Pille – und gegen die KI rechts daneben der
      * „Undo“-Button (Issue #80). Solange kein Anspruch offen ist, liegt in der
      * Zeile stattdessen die Statuszeile (der Zugstatus steht zusätzlich in der
      * HUD oben); die Pille verdeckt sie nur vorübergehend.
@@ -464,7 +463,7 @@ internal class GameViewRenderer(private val view: GameView) {
      *  schwache Füllung (Alpha 20), Text Weiß 55 % – identisch zur
      *  Klopfen-Pille in BaseGameView.drawKnockPill. Geometrie (und die
      *  Undo-Pille rechts daneben, Issue #80) kommt aus der zentralen
-     *  BaseGameView.layoutActionButtons, damit beide Layouts identisch
+     *  BaseGameView.layoutActionButtons, damit Renderer und Basis-View identisch
      *  bleiben. */
     private fun drawKnockButton(canvas: Canvas, enabled: Boolean) {
         val u = view.width / REF_W
@@ -501,8 +500,8 @@ internal class GameViewRenderer(private val view: GameView) {
      * Pille, Timer, Überlauf-Menü) zeichnet die gemeinsame Funktion
      * [BaseGameView.drawTopBar] – mit Weiß als Icon-/Textfarbe (passt sich dem
      * dunklen Tisch des klassischen Layouts an). Geometrie und Touch-Rechtecke
-     * (view.backRect/view.menuRect) sind damit identisch zu den übrigen drei
-     * Layouts. Tippen auf ← meldet [GameView.onBackClick] (Sicherheits-Dialog),
+     * (view.backRect/view.menuRect) werden von der Basis-View gestellt.
+     * Tippen auf ← meldet [GameView.onBackClick] (Sicherheits-Dialog),
      * auf ⋮ [GameView.onMenuClick].
      */
     fun drawHud(canvas: Canvas) {
@@ -651,8 +650,8 @@ internal class GameViewRenderer(private val view: GameView) {
      *   dezente Füllung (Alpha 30) plus dünner gestrichelter Rand (2f*u) –
      *   der Form-Unterschied (gestrichelt/dünn vs. durchgezogen/kräftig)
      *   dient als nicht-farblicher Hinweis.
-     * - Ziel-Stapel (move.second): Hellblau (highlight_opponent_move) wie in
-     *   den anderen Layouts, Füllung Alpha 50 wie bisher plus kräftiger
+     * - Ziel-Stapel (move.second): Hellblau (highlight_opponent_move),
+     *   Füllung Alpha 50 wie bisher plus kräftiger
      *   durchgezogener Rand (3.5f*u).
      * Nach den Karten zeichnen, damit die Färbung auch die bewegte Karte
      * überdeckt.

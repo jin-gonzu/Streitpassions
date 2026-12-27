@@ -345,7 +345,7 @@ class GameView(context: Context) : BaseGameView(context) {
         drag.resetDrag()
         positions.clear()
         // HUD-Leiste oben (Issue #29): Das Spielfeld beginnt unterhalb der Leiste
-        // (Höhe wie in der Vorlage ExtraBaseGameView: 38 von 448 Referenz-Einheiten)
+        // (Höhe: 38 von 448 Referenz-Einheiten)
         // + TOP_ZONE_GAP: obere Spielerzone rutscht sichtbar unter die weiße
         // Trennlinie des Headers (Überlappung in der klassischen Ansicht)
         boardTop = (HUD_H + GAP_AFTER_HUD + TOP_ZONE_GAP) * (h / REF_H)
@@ -424,7 +424,7 @@ class GameView(context: Context) : BaseGameView(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(android.graphics.Color.rgb(24, 92, 60))
 
-        // HUD-Leiste oben (Issue #29): identisch zur Vorlage ExtraBaseGameView
+        // HUD-Leiste oben (Issue #29)
         renderer.drawHud(canvas)
 
         // Dauerhafte Zonen-Panels (Gegner oben, Spieler unten); die Zone des
@@ -501,7 +501,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 // End-Screen-Tap (BaseGameView.handleEndScreenTap) prüft ihn.
                 touchStart.set(x, y)
                 // TopBar oben (Issue #29, TopBar-Design-Skizze): Zurück-Pfeil
-                // und Überlauf-Menü (⋮) wie in ExtraBaseGameView; im End-Screen
+                // und Überlauf-Menü (⋮); im End-Screen
                 // reagieren sie nicht.
                 val gOver = game.isGameOver()
                 downOnBack = !gOver && backRect.contains(x, y)

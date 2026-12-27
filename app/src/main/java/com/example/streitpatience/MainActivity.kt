@@ -26,8 +26,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Einstiegspunkt der App: verdrahtet die vier Layout-Views (klassisch,
- * Zonen, Extra, Extra senkrecht) mit Spiel-Logik, Multiplayer und
+ * Einstiegspunkt der App: verdrahtet die Spielfeld-View ([GameView],
+ * klassisches Layout) mit Spiel-Logik, Multiplayer und
  * Selbst-Update. Menü-Aufbau ([StartMenuController]), Multiplayer-Koordination
  * ([MultiplayerController]) und Update-Dialoge ([UpdateDialogController]) sind
  * in eigene Controller ausgelagert; Persistenz (Punktestand, Spielernamen,
@@ -38,9 +38,6 @@ class MainActivity : Activity() {
     private lateinit var updateDialogs: UpdateDialogController
     private lateinit var reserveInspectDialogs: ReserveInspectDialogController
     private lateinit var gameView: GameView
-    private lateinit var zonesGameView: ZonesGameView
-    private lateinit var extraGameView: ExtraGameView
-    private lateinit var extraVerticalGameView: ExtraVerticalGameView
     private var stoppDialog: Dialog? = null
     /** Inhaltsschlüssel des zuletzt angezeigten Stopp-Dialogs (Dedup beim State-Sync). */
     private var lastShownStoppKey: String? = null
@@ -63,9 +60,6 @@ class MainActivity : Activity() {
     // Menü-Sichtbarkeit oder einem evtl. vorhandenen alten Spielstand abzuleiten
     private var gameStarted = false
 
-    // Layout-Auswahl (klassisch / Zonen); das Zonen-Layout selbst folgt später
-    private var layoutMode: LayoutMode = LayoutMode.CLASSIC
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -78,13 +72,6 @@ class MainActivity : Activity() {
         // Multiplayer aufbauen
         multiplayerManager = MultiplayerManager(this)
         gameView = GameView(this)
-        zonesGameView = ZonesGameView(this)
-        extraGameView = ExtraGameView(this)
-        extraVerticalGameView = ExtraVerticalGameView(this)
-        // Beide alternative Layouts zeigen dasselbe Spiel-Objekt wie das klassische Layout
-        zonesGameView.game = gameView.game
-        extraGameView.game = gameView.game
-        extraVerticalGameView.game = gameView.game
         gameView.game.onDrawOffer = { showDrawOfferDialog() }
 
         // Controller: Update-Dialoge und Multiplayer-Koordination
@@ -99,13 +86,9 @@ class MainActivity : Activity() {
             manager = multiplayerManager,
             onError = {
                 gameView.localPlayer = null
-                zonesGameView.localPlayer = null
             },
             onSessionEnd = {
                 gameView.localPlayer = null
-                zonesGameView.localPlayer = null
-                extraGameView.localPlayer = null
-                extraVerticalGameView.localPlayer = null
             }
         )
 
@@ -113,79 +96,28 @@ class MainActivity : Activity() {
         // Canvas-Overlay der Views; siehe ReserveInspectDialogController)
         reserveInspectDialogs = ReserveInspectDialogController(this)
 
-        // TopBar des Zonen-Layouts (Design-Skizze des Users): Zurueck-Pfeil
-        // oeffnet den Sicherheits-Dialog „Spiel beenden?“, das Überlauf-Menü
-        // (⋮) das Popup-Menü (Neues Spiel / Einstellungen)
-        zonesGameView.onMenuClick = { x, y -> showGameMenu(zonesGameView, x, y) }
-        zonesGameView.onBackClick = { showExitConfirmDialog() }
-        // Touch-Callbacks des Zonen-Layouts: lokaler Zug, Partieende, Neustart, KI-Kick
-        zonesGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
-        zonesGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
-        zonesGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
-        zonesGameView.onAfterAction = {
-            zonesGameView.invalidate()
-            if (isMenuHidden()) gameView.kickAi()
-        }
         wireMultiplayerCallbacks()
         gameView.onGameEnd = { winner -> recordResult(winner) }
         // TopBar des klassischen Layouts (Issue #29, Design-Skizze des Users):
         // Zurück-Pfeil öffnet den Sicherheits-Dialog, Überlauf-Menü das Popup
         gameView.onBackClick = { showExitConfirmDialog() }
         gameView.onMenuClick = { x, y -> showGameMenu(gameView, x, y) }
-        // End-Screen (Issue #4): Punktestand-Zeilen und Menü-Rückkehr in beiden Layouts
+        // End-Screen (Issue #4): Punktestand-Zeilen und Menü-Rückkehr
         gameView.endScreenScores = ::endScreenScoreSummary
         gameView.onEndToMenu = { showStartMenu() }
-        zonesGameView.endScreenScores = ::endScreenScoreSummary
-        zonesGameView.onEndToMenu = { showStartMenu() }
-        // ExtraGameView-Callbacks: HUD + Interaktionszeile (gleiche Logik wie ZonesGameView)
-        extraGameView.onMenuClick = { x, y -> showGameMenu(extraGameView, x, y) }
-        extraGameView.onBackClick = { showExitConfirmDialog() }
-        extraGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
-        extraGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
-        extraGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
-        extraGameView.onAfterAction = {
-            extraGameView.invalidate()
-            if (isMenuHidden()) gameView.kickAi()
-        }
-        extraGameView.endScreenScores = ::endScreenScoreSummary
-        extraGameView.onEndToMenu = { showStartMenu() }
-        // ExtraVerticalGameView-Callbacks: gleiche Logik wie ExtraGameView (ohne Rückgängig-Button)
-        extraVerticalGameView.onMenuClick = { x, y -> showGameMenu(extraVerticalGameView, x, y) }
-        extraVerticalGameView.onBackClick = { showExitConfirmDialog() }
-        extraVerticalGameView.onLocalAction = { gameView.onLocalAction?.invoke() }
-        extraVerticalGameView.onGameEnd = { winner -> gameView.onGameEnd?.invoke(winner) }
-        extraVerticalGameView.onRestartRequest = { gameView.onRestartRequest?.invoke() }
-        extraVerticalGameView.onAfterAction = {
-            extraVerticalGameView.invalidate()
-            if (isMenuHidden()) gameView.kickAi()
-        }
-        extraVerticalGameView.endScreenScores = ::endScreenScoreSummary
-        extraVerticalGameView.onEndToMenu = { showStartMenu() }
 
         // Klopfen-Button (Stopp-Ruf) der unteren Interaktionszeile (Issue #29b):
-        // gemeinsame Verdrahtung ALLER vier Layouts mit der Logik aus Issue #23 –
-        // ruft Stopp für den Nicht-Säumigen, sobald ein Pflichtzug übersehen
-        // wurde (auch mitten im Zug des Säumigen), zeigt den Stopp-Dialog,
-        // aktualisiert alle Layout-Views und synchronisiert den Multiplayer-Gast.
+        // Verdrahtung mit der Logik aus Issue #23 – ruft Stopp für den
+        // Nicht-Säumigen, sobald ein Pflichtzug übersehen wurde (auch mitten
+        // im Zug des Säumigen), zeigt den Stopp-Dialog, aktualisiert die View
+        // und synchronisiert den Multiplayer-Gast.
         gameView.onKnockClick = { claimStoppFromKnock(gameView.localPlayer) }
-        zonesGameView.onKnockClick = { claimStoppFromKnock(zonesGameView.localPlayer) }
-        extraGameView.onKnockClick = { claimStoppFromKnock(extraGameView.localPlayer) }
-        extraVerticalGameView.onKnockClick = { claimStoppFromKnock(extraVerticalGameView.localPlayer) }
 
         // Issue #84: 13er-Stapel-Inspektion – die Views melden nur den
         // öffnenden Tap, gezeigt wird der Dialog hier in der Activity
         // (nicht aus der View heraus).
         gameView.onReserveInspectClick = { pile ->
             reserveInspectDialogs.show(pile, gameView.name(pile.owner))
-        }
-        zonesGameView.onReserveInspectClick = { pile ->
-            reserveInspectDialogs.show(pile, zonesGameView.name(pile.owner))
-        }
-        extraGameView.onReserveInspectClick = { pile ->
-            reserveInspectDialogs.show(pile, extraGameView.name(pile.owner))
-        }
-        extraVerticalGameView.onReserveInspectClick = { pile ->
-            reserveInspectDialogs.show(pile, extraVerticalGameView.name(pile.owner))
         }
 
         // Gespeicherte Punkte, letzte Spielernamen und
@@ -194,8 +126,6 @@ class MainActivity : Activity() {
         val savedNames = persistence.loadPlayerNames()
         playerRed = savedNames.red
         playerBlack = savedNames.black
-        // Issue #71: vorerst nur klassisches Layout; komplette Layout-Entfernung in gesondertem Issue
-        layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
         applyMoveHints()
         applyDebugDropZones()
@@ -234,27 +164,6 @@ class MainActivity : Activity() {
                 )
             )
             addView(
-                zonesGameView,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            addView(
-                extraGameView,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            addView(
-                extraVerticalGameView,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            addView(
                 startMenuView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -263,9 +172,6 @@ class MainActivity : Activity() {
             )
         }
         setContentView(root)
-
-        // Layout-Umschaltung: klassisch (GameView), Zonen (ZonesGameView) oder Extra (ExtraGameView)
-        applyLayoutMode()
 
         // Startmenü zeigen; Partie beginnt erst nach "Spiel starten"
         // (ein wiederhergestellter Spielstand überspringt das Menü)
@@ -320,53 +226,28 @@ class MainActivity : Activity() {
     /** True, solange das Startmenü nicht sichtbar ist (Partie im Vordergrund). */
     private fun isMenuHidden(): Boolean = startMenuController.startMenu.visibility != View.VISIBLE
 
-    /**
-     * Lädt den gespeicherten globalen Kartenstil in alle Views.
-     */
-    /** Hilfe-Einstellung (Zug-Hinweise) in alle Views laden. */
+    /** Hilfe-Einstellung (Zug-Hinweise) in die View laden. */
     private fun applyMoveHints() {
         val enabled = LayoutSettings(this).loadMoveHints()
         gameView.moveHintsEnabled = enabled
-        zonesGameView.moveHintsEnabled = enabled
-        extraGameView.moveHintsEnabled = enabled
-        extraVerticalGameView.moveHintsEnabled = enabled
     }
 
-    /** Debug-Einstellung (Drop-Zonen-Overlay, Issue #82) in alle Views laden. */
+    /** Debug-Einstellung (Drop-Zonen-Overlay, Issue #82) in die View laden. */
     private fun applyDebugDropZones() {
         val enabled = LayoutSettings(this).loadDebugDropZones()
         gameView.debugDropZonesEnabled = enabled
-        zonesGameView.debugDropZonesEnabled = enabled
-        extraGameView.debugDropZonesEnabled = enabled
-        extraVerticalGameView.debugDropZonesEnabled = enabled
     }
 
+    /** Lädt den gespeicherten globalen Kartenstil in die View. */
     private fun applyCardStyles() {
         val style = LayoutSettings(this).loadCardStyle()
         gameView.cardStyle = style
-        zonesGameView.cardStyle = style
-        extraGameView.cardStyle = style
-        extraVerticalGameView.cardStyle = style
     }
 
-    /** Verteilt die KI-Schwierigkeit (Issue #17) an alle vier Layout-Views
-     *  (HUD-Anzeige in allen; Zugauswahl der KI im klassischen GameView). */
+    /** Verteilt die KI-Schwierigkeit (Issue #17) an die View
+     *  (HUD-Anzeige; Zugauswahl der KI im GameView). */
     private fun applyAiDifficulty(difficulty: AiDifficulty) {
         gameView.aiDifficulty = difficulty
-        zonesGameView.aiDifficulty = difficulty
-        extraGameView.aiDifficulty = difficulty
-        extraVerticalGameView.aiDifficulty = difficulty
-    }
-
-    /** Blendet abhängig vom LayoutMode GameView (klassisch), ZonesGameView (Zonen), ExtraGameView (Extra) oder ExtraVerticalGameView (Extra - Senkrecht) ein. */
-    private fun applyLayoutMode() {
-        val zones = layoutMode == LayoutMode.ZONES
-        val extra = layoutMode == LayoutMode.EXTRA
-        val extraVertical = layoutMode == LayoutMode.EXTRA_VERTICAL
-        zonesGameView.visibility = if (zones) View.VISIBLE else View.GONE
-        extraGameView.visibility = if (extra) View.VISIBLE else View.GONE
-        extraVerticalGameView.visibility = if (extraVertical) View.VISIBLE else View.GONE
-        gameView.visibility = if (zones || extra || extraVertical) View.GONE else View.VISIBLE
     }
 
     // ========== Startmenü ==========
@@ -409,13 +290,10 @@ class MainActivity : Activity() {
         applyAiDifficulty(aiDifficulty)
         gameView.game.vsAi = vsAi
         gameView.setPlayerNames(playerRed, playerBlack)
-        zonesGameView.setPlayerNames(playerRed, playerBlack)
-        extraGameView.setPlayerNames(playerRed, playerBlack)
-        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         // Hausregeln aus den Einstellungen laden, damit die neue Partie mit
         // den zuletzt gewählten Regeln startet (Issue #66, z. B. nach Änderung
-        // über den Hausregeln-Button im Startmenü). Alle vier Views teilen
-        // dasselbe Game-Objekt (siehe onCreate), eine Zuweisung genügt.
+        // über den Hausregeln-Button im Startmenü). Das Game-Objekt liegt in
+        // gameView (siehe onCreate).
         // Multiplayer-Partien starten nicht über startGame().
         gameView.game.rules = GameSettings(this).load()
         gameView.game.newGame()
@@ -444,9 +322,6 @@ class MainActivity : Activity() {
         gameView.game.vsAi = false
         gameView.game.aiVsAi = true
         gameView.setPlayerNames(playerRed, playerBlack)
-        zonesGameView.setPlayerNames(playerRed, playerBlack)
-        extraGameView.setPlayerNames(playerRed, playerBlack)
-        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         gameView.game.newGame()
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE
@@ -648,23 +523,14 @@ class MainActivity : Activity() {
                 onCardStyleChanged = {
                     applyCardStyles()
                     gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
                 },
                 onMoveHintsChanged = {
                     applyMoveHints()
                     gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
                 },
                 onDebugDropZonesChanged = {
                     applyDebugDropZones()
                     gameView.invalidate()
-                    zonesGameView.invalidate()
-                    extraGameView.invalidate()
-                    extraVerticalGameView.invalidate()
                 },
                 onAiSpeedChanged = { speed ->
                     gameView.aiStepDelayMs = speed.delayMs
@@ -714,9 +580,6 @@ class MainActivity : Activity() {
             ) {
                 gameView.game.rules = rules
                 gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
             }
         }
         showCardDialog(
@@ -786,9 +649,6 @@ class MainActivity : Activity() {
         g.newGame()
         gameStarted = true
         gameView.invalidate()
-        zonesGameView.invalidate()
-        extraGameView.invalidate()
-        extraVerticalGameView.invalidate()
         if (onlineSession) multiplayerManager.sendNewGame(g.serialize())
         gameView.kickAi()
     }
@@ -831,12 +691,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Klopfen-Button der unteren Interaktionszeile (Issue #29b): gemeinsame
-     * Claim-Logik aller vier Layouts (übernommen aus der Extra-Verdrahtung von
-     * Issue #23). Ruft Stopp für den Nicht-Säumigen – im Multiplayer der lokale
-     * Spieler, sonst der Gegner des Säumigen –, sobald ein Pflichtzug übersehen
-     * wurde (auch mitten im Zug des Säumigen), zeigt den Stopp-Dialog, aktualisiert
-     * alle Layout-Views und meldet die Änderung (Multiplayer-Sync, Persistenz).
+     * Klopfen-Button der unteren Interaktionszeile (Issue #29b): Claim-Logik
+     * (übernommen aus der Extra-Verdrahtung von Issue #23). Ruft Stopp für den
+     * Nicht-Säumigen – im Multiplayer der lokale Spieler, sonst der Gegner des
+     * Säumigen –, sobald ein Pflichtzug übersehen wurde (auch mitten im Zug des
+     * Säumigen), zeigt den Stopp-Dialog, aktualisiert die View und meldet die
+     * Änderung (Multiplayer-Sync, Persistenz).
      */
     private fun claimStoppFromKnock(localPlayer: Int?) {
         val g = gameView.game
@@ -854,9 +714,6 @@ class MainActivity : Activity() {
             if (g.claimStopp(caller)) {
                 showStoppDialogIfNew(g.lastStopp)
                 gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
                 gameView.onLocalAction?.invoke()
             }
         }
@@ -1001,9 +858,6 @@ class MainActivity : Activity() {
 
     private fun invalidateGameViews() {
         gameView.invalidate()
-        zonesGameView.invalidate()
-        extraGameView.invalidate()
-        extraVerticalGameView.invalidate()
     }
 
     // ========== Spielstand-Persistenz ==========
@@ -1020,13 +874,7 @@ class MainActivity : Activity() {
         // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
         startMenuController.setVsAi(g.vsAi)
         gameView.setPlayerNames(playerRed, playerBlack)
-        zonesGameView.setPlayerNames(playerRed, playerBlack)
-        extraGameView.setPlayerNames(playerRed, playerBlack)
-        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         gameView.invalidate()
-        zonesGameView.invalidate()
-        extraGameView.invalidate()
-        extraVerticalGameView.invalidate()
         gameStarted = true
         // Offenes Remis-Angebot hat Vorrang; sonst muss die KI nach Prozess-Tod wieder anziehen.
         if (g.drawOfferPending) {
@@ -1048,16 +896,13 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Speicherdruck (Issue #27): Bitmap-Caches der Kartenbilder in allen
-     * Layout-Views freigeben – gemeinsam mehrere MB an ARGB-Bitmaps; sie
-     * werden beim nächsten Zeichnen on demand neu dekodiert.
+     * Speicherdruck (Issue #27): Bitmap-Cache der Kartenbilder freigeben
+     * (mehrere MB an ARGB-Bitmaps); er wird beim nächsten Zeichnen on demand
+     * neu dekodiert.
      */
     override fun onLowMemory() {
         super.onLowMemory()
         gameView.clearCardArtCache()
-        zonesGameView.clearCardArtCache()
-        extraGameView.clearCardArtCache()
-        extraVerticalGameView.clearCardArtCache()
     }
 
     // ========== Multiplayer ==========
@@ -1067,9 +912,6 @@ class MainActivity : Activity() {
         multiplayerManager.onSessionStarted = { localPlayer, resume ->
             dismissReserveInspect() // Issue #84: neue Partie/Session
             gameView.localPlayer = localPlayer
-            zonesGameView.localPlayer = localPlayer
-            extraGameView.localPlayer = localPlayer
-            extraVerticalGameView.localPlayer = localPlayer
             // Online-Namen aus dem hello-Handshake auf die Views anwenden:
             // eigener Name auf den eigenen Spieler-Index, Gegnername auf den anderen.
             val myName = multiplayerManager.localDisplayName
@@ -1078,9 +920,6 @@ class MainActivity : Activity() {
                 val redName = if (localPlayer == 0) myName else otherName
                 val blackName = if (localPlayer == 0) otherName else myName
                 gameView.setPlayerNames(redName, blackName)
-                zonesGameView.setPlayerNames(redName, blackName)
-                extraGameView.setPlayerNames(redName, blackName)
-                extraVerticalGameView.setPlayerNames(redName, blackName)
             }
             startMenuController.startMenu.visibility = View.GONE
             gameStarted = true
@@ -1098,9 +937,6 @@ class MainActivity : Activity() {
                 // nicht am Spieler-Index).
                 gameView.game.newGame()
                 gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
                 multiplayerManager.sendNewGame(gameView.game.serialize())
             }
         }
@@ -1112,9 +948,6 @@ class MainActivity : Activity() {
                 dismissReserveInspect() // Issue #84: Zustandsänderung
                 showStoppDialogIfNew(g.lastStopp)
                 gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
                 // Korrigierten Zustand inkl. lastStopp an den Rufenden zurücksenden
                 multiplayerManager.sendState(g.serialize())
             }
@@ -1129,9 +962,6 @@ class MainActivity : Activity() {
                 // Reserve-Inspektion (kein veralteter Inhalt).
                 dismissReserveInspect()
                 gameView.invalidate()
-                zonesGameView.invalidate()
-                extraGameView.invalidate()
-                extraVerticalGameView.invalidate()
                 showStoppDialogIfNew(gameView.game.lastStopp)
                 if (gameView.game.drawOfferPending) {
                     showDrawOfferDialog()
@@ -1149,9 +979,6 @@ class MainActivity : Activity() {
             gameView.game.newGame()
             gameStarted = true
             gameView.invalidate()
-            zonesGameView.invalidate()
-            extraGameView.invalidate()
-            extraVerticalGameView.invalidate()
             multiplayerManager.sendNewGame(gameView.game.serialize())
         }
         gameView.onLocalAction = {
@@ -1189,9 +1016,6 @@ class MainActivity : Activity() {
         playerRed = savedInstanceState.getString(KEY_NAME_RED) ?: ScoreStore.DEFAULT_RED
         playerBlack = savedInstanceState.getString(KEY_NAME_BLACK) ?: ScoreStore.DEFAULT_BLACK
         gameView.setPlayerNames(playerRed, playerBlack)
-        zonesGameView.setPlayerNames(playerRed, playerBlack)
-        extraGameView.setPlayerNames(playerRed, playerBlack)
-        extraVerticalGameView.setPlayerNames(playerRed, playerBlack)
         startMenuController.nameRedInput.setText(playerRed)
         startMenuController.nameBlackInput.setText(playerBlack)
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
@@ -1208,9 +1032,6 @@ class MainActivity : Activity() {
         // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
         startMenuController.setVsAi(gameView.game.vsAi)
         gameView.invalidate()
-        zonesGameView.invalidate()
-        extraGameView.invalidate()
-        extraVerticalGameView.invalidate()
         if (startMenuController.startMenu.visibility != View.VISIBLE) gameView.kickAi()
     }
 
@@ -1229,15 +1050,9 @@ class MainActivity : Activity() {
         ) {
             gameView.game.rules = GameSettings(this).load()
         }
-        // Issue #71: vorerst nur klassisches Layout; komplette Layout-Entfernung in gesondertem Issue
-        layoutMode = LayoutMode.CLASSIC
         applyCardStyles()
         applyDebugDropZones()
-        applyLayoutMode()
         gameView.invalidate()
-        zonesGameView.invalidate()
-        extraGameView.invalidate()
-        extraVerticalGameView.invalidate()
         showDrawOfferDialogIfNeeded()
         // Versucht, eine ausstehende Installation abzuschließen
         updateManager.tryInstallPending()

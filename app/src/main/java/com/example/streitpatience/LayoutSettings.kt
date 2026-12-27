@@ -3,37 +3,17 @@ package com.example.streitpatience
 import android.content.Context
 
 /**
- * Das wählbare Layout des Spielfelds.
- * CLASSIC: bestehendes Layout in GameView.
- * ZONES:   3-Zonen-Layout (Computer oben, Ass-Stapel Mitte, Spieler unten).
- * EXTRA:   Blöcke 1-4 (Häuser gemeinsam in der Mitte, Stapel/Familien in den Blöcken).
- */
-enum class LayoutMode(val value: String) {
-    CLASSIC("classic"),
-    ZONES("zones"),
-    EXTRA("extra"),
-    EXTRA_VERTICAL("extra_vertical");
-
-    companion object {
-        /** Parst den gespeicherten Wert; unbekannte/fehlende Werte ergeben CLASSIC. */
-        fun fromValue(value: String?): LayoutMode =
-            entries.firstOrNull { it.value == value } ?: CLASSIC
-    }
-}
-
-/**
- * Lädt und speichert die Layout-Auswahl in SharedPreferences.
+ * Lädt und speichert die App-Einstellungen in SharedPreferences
+ * (Kartenstil, Zug-Hinweise, Debug-Drop-Zonen, KI-Geschwindigkeit).
+ *
+ * Issue #73: Die frühere Layout-Auswahl (LayoutMode) ist komplett entfernt –
+ * es gibt nur noch das klassische Layout (GameView). Klassenname und
+ * Prefs-Name bleiben aus Persistenz-Gründen bestehen (bestehende
+ * Einstellungen der Nutzer bleiben erhalten).
  */
 class LayoutSettings(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    /** Aktuell gespeichertes Layout (ohne gespeicherten Wert: CLASSIC). */
-    fun load(): LayoutMode = LayoutMode.fromValue(prefs.getString(KEY_LAYOUT_MODE, null))
-
-    fun save(mode: LayoutMode) {
-        prefs.edit().putString(KEY_LAYOUT_MODE, mode.value).apply()
-    }
 
     /** Gespeicherter globaler Kartenstil (Default: MODERN). */
     fun loadCardStyle(): CardStyle =
@@ -69,7 +49,6 @@ class LayoutSettings(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "streitpatience_layout"
-        const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_CARD_STYLE = "card_style"
         private const val KEY_MOVE_HINTS = "move_hints"
         private const val KEY_DEBUG_DROP_ZONES = "debug_drop_zones"
