@@ -585,24 +585,45 @@ internal class GameViewRenderer(private val view: GameView) {
     }
 
     /**
-     * Gegnerzug-Hervorhebung: halbtransparente Füllung plus kräftiger Rand
-     * auf Start- und Zielfeld des letzten gegnerischen Zuges – dieselbe Farbe
-     * wie in den anderen drei Layouts (colors.xml, highlight_opponent_move).
+     * Gegnerzug-Hervorhebung (Issue #85): Start- und Ziel-Stapel des letzten
+     * gegnerischen Zuges werden mit zwei Farben unterschieden.
+     * - Start-Stapel (move.first): Gold (highlight_opponent_move_start), nur
+     *   dezente Füllung (Alpha 30) plus dünner gestrichelter Rand (2f*u) –
+     *   der Form-Unterschied (gestrichelt/dünn vs. durchgezogen/kräftig)
+     *   dient als nicht-farblicher Hinweis.
+     * - Ziel-Stapel (move.second): Hellblau (highlight_opponent_move) wie in
+     *   den anderen Layouts, Füllung Alpha 50 wie bisher plus kräftiger
+     *   durchgezogener Rand (3.5f*u).
      * Nach den Karten zeichnen, damit die Färbung auch die bewegte Karte
      * überdeckt.
      */
     fun drawOpponentMoveHighlight(canvas: Canvas) {
         val move = view.opponentMove() ?: return
-        val color = view.context.getColor(R.color.highlight_opponent_move)
         val u = view.cardW / CARD_W
-        for (pile in listOf(move.first, move.second)) {
-            val rect = view.opponentMoveRect(pile) ?: continue
+        val startColor = view.context.getColor(R.color.highlight_opponent_move_start)
+        val targetColor = view.context.getColor(R.color.highlight_opponent_move)
+
+        // Start-Stapel: Gold, dezente Füllung, dünner gestrichelter Rand
+        view.opponentMoveRect(move.first)?.let { rect ->
             paint.style = Paint.Style.FILL
-            paint.color = BaseGameView.withAlpha(color, 50) // Issue #79: Füllung dezenter
+            paint.color = BaseGameView.withAlpha(startColor, 30)
             canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2.5f * u
-            paint.color = BaseGameView.withAlpha(color, 255) // Issue #79: Rand voll deckend
+            paint.strokeWidth = 2f * u
+            paint.pathEffect = DashPathEffect(floatArrayOf(6f * u, 4f * u), 0f)
+            paint.color = BaseGameView.withAlpha(startColor, 255)
+            canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
+            paint.pathEffect = null
+        }
+
+        // Ziel-Stapel: Hellblau, Füllung wie bisher, kräftiger durchgezogener Rand
+        view.opponentMoveRect(move.second)?.let { rect ->
+            paint.style = Paint.Style.FILL
+            paint.color = BaseGameView.withAlpha(targetColor, 50) // Issue #79: Füllung dezenter
+            canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3.5f * u
+            paint.color = BaseGameView.withAlpha(targetColor, 255) // Issue #79: Rand voll deckend
             canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
         }
     }
