@@ -408,7 +408,8 @@ class MainActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
-        DialogScrollFix.apply(dialog)
+        // (Titel/Button-Row fix, die Nachricht scrollt im exit_confirm_scroll)
+        DialogScrollFix.apply(dialog, R.id.exit_confirm_scroll)
     }
 
     /**
@@ -626,7 +627,8 @@ class MainActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
-        DialogScrollFix.apply(dialog)
+        // (Titel/Button-Row fix, die Nachricht scrollt im exit_confirm_scroll)
+        DialogScrollFix.apply(dialog, R.id.exit_confirm_scroll)
     }
 
     /**
@@ -784,8 +786,9 @@ class MainActivity : Activity() {
         // Karte fast über die volle Breite (wie Onboarding-Dialog)
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
-        DialogScrollFix.apply(dialog)
+        // Issue #43: Dialog-Höhe deckeln, damit der Button nie abgeschnitten wird
+        // (Titel/Button fix, Aufrufer + Fehler-Sektionen scrollen im stopp_scroll)
+        DialogScrollFix.apply(dialog, R.id.stopp_scroll)
 
         stoppDialog = dialog
     }
@@ -843,7 +846,8 @@ class MainActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         // Issue #43: Dialog-Höhe deckeln, damit die Buttons nie abgeschnitten werden
-        DialogScrollFix.apply(dialog)
+        // (Titel/Button-Row fix, die Nachricht scrollt im exit_confirm_scroll)
+        DialogScrollFix.apply(dialog, R.id.exit_confirm_scroll)
 
         drawDialog = dialog
     }

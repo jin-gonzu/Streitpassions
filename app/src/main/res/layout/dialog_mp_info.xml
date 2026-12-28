@@ -92,7 +92,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:overScrollMode="ifContentScrolls"
-        android:scrollbars="none">
+        android:scrollbars="vertical">
 
         <TextView
             android:id="@+id/mp_info_message"
@@ -121,7 +121,7 @@
             android:background="@null"
             android:stateListAnimator="@null"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:paddingTop="10dp"
@@ -141,7 +141,7 @@
             android:background="@null"
             android:stateListAnimator="@null"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:paddingTop="10dp"
@@ -156,7 +156,7 @@
         <Button
             android:id="@+id/mp_info_btn_main"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_onboarding_btn_primary"
             android:stateListAnimator="@null"
             android:minWidth="0dp"

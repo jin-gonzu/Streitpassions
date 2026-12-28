@@ -24,7 +24,6 @@
     <string name="a11y_undo">Letzten Zug rückgängig machen</string>
     
     <!-- Update -->
-    <string name="update_checking">Prüfe auf Updates...</string>
     <string name="update_available">Update verfügbar: %s</string>
     <string name="update_download">Lade Update herunter: %d%%</string>
     <string name="update_ready">Update bereit zur Installation</string>
@@ -32,13 +31,18 @@
     <string name="update_later">Später</string>
     <string name="update_close">Schließen</string>
     <string name="update_source_hint">Das Update wird direkt von GitHub (Repository jin-gonzu/Streitpassions) geladen und per SHA-256-Prüfsumme verifiziert. Die Installation erfolgt außerhalb des Play Store.</string>
+    <!-- Zustandsspezifische Titel der Update-Dialoge (dialog_update.xml);
+         Nachrichten (update_available/update_download/update_ready) bleiben unverändert -->
+    <string name="update_title_available">Update verfügbar</string>
+    <string name="update_title_download">Update wird heruntergeladen</string>
+    <string name="update_title_ready">Update bereit zur Installation</string>
+    <string name="update_title_error">Update-Fehler</string>
     
     <!-- Startmenü -->
     <string name="menu_title">Streitpatience</string>
     <string name="menu_symbol_heart">♥</string>
     <string name="menu_symbol_spade">♠</string>
     <string name="menu_symbol_diamond">♦</string>
-    <string name="menu_symbol_club">♣</string>
     <string name="menu_player_red_hint">Name Spieler Rot</string>
     <string name="menu_player_black_hint">Name Spieler Schwarz</string>
     <string name="menu_vs_ai">Gegen Computer</string>
@@ -49,7 +53,7 @@
     <string name="ai_difficulty_easy">Leicht</string>
     <string name="ai_difficulty_medium">Mittel</string>
     <string name="ai_difficulty_hard">Schwer</string>
-    <string name="menu_start_game">♠ Spielen</string>
+    <string name="menu_start_game">Spielen</string>
     <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
     <string name="menu_score_stat_format">%1$d S · %2$d N · %3$d U</string>
     <string name="menu_highscores">Highscores</string>
@@ -75,8 +79,8 @@
     <string name="mp_error_lost">Verbindung zum Gegner verloren</string>
 
     <!-- Online-Multiplayer (Relay-Server auf dem Raspberry Pi, server/-Modul) -->
-    <string name="mp_online_host">♥ Online hosten</string>
-    <string name="mp_online_join">♦ Online beitreten</string>
+    <string name="mp_online_host">Online hosten</string>
+    <string name="mp_online_join">Online beitreten</string>
     <string name="mp_online_title_host">Online hosten</string>
     <string name="mp_online_title_join">Online beitreten</string>
     <string name="mp_online_server_label">Server</string>
@@ -94,6 +98,8 @@
     <string name="mp_online_advanced_collapsed">▸ Erweiterte Einstellungen</string>
     <string name="mp_online_advanced_expanded">▾ Erweiterte Einstellungen</string>
     <string name="mp_online_host_hint">Der Raumcode wird beim Erstellen erzeugt und im Warte-Dialog angezeigt.</string>
+    <string name="mp_online_close_room">Raum schließen</string>
+    <string name="mp_online_cancel_connection">Verbindung abbrechen</string>
     <string name="mp_reconnect_title">Verbindung verloren</string>
     <string name="mp_reconnect_hint">Der Raum bleibt offen. Du oder ein Ersatzspieler kann mit diesem Code wieder beitreten – die Partie wird an der aktuellen Stellung fortgesetzt.</string>
     <string name="mp_reconnect_continue">Warten</string>

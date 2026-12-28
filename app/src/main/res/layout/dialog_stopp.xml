@@ -3,7 +3,9 @@
      dialog_exit_confirm.xml): runde Karte auf CardWhite-Hintergrund, Titel
      bold in Ink, Aufrufer-Zeile und Sektionstexte in InkSoft, „Verstanden“
      als Terracotta-Button. Texte werden in MainActivity.showStoppDialog per
-     findViewById aus strings.xml mit Format-Argumenten gesetzt. -->
+     findViewById aus strings.xml mit Format-Argumenten gesetzt. Titel und
+     „Verstanden“-Button bleiben fix, Aufrufer-Zeile und Fehler-Sektionen
+     scrollen gemeinsam (stopp_scroll). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -22,52 +24,69 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/stopp_caller"
+    <!-- Variabler Inhalt: Aufrufer-Zeile und beide Fehler-Sektionen scrollen
+         gemeinsam bei extremer Schriftskalierung, Titel und Button bleiben fix
+         (wie card_scroll in dialog_card.xml) -->
+    <ScrollView
+        android:id="@+id/stopp_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:textColor="@color/onboarding_ink_soft"
-        android:textSize="13sp" />
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
 
-    <!-- Sektion 1: Gemachter Fehler (abgelegter Zug) -->
-    <TextView
-        android:id="@+id/stopp_mistake_label"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:textColor="@color/onboarding_ink"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/stopp_mistake_text"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="@color/onboarding_ink_soft"
-        android:textSize="13sp" />
+            <TextView
+                android:id="@+id/stopp_caller"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="13sp" />
 
-    <!-- Sektion 2: Übersehener Pflichtzug -->
-    <TextView
-        android:id="@+id/stopp_missed_label"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:textColor="@color/onboarding_ink"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+            <!-- Sektion 1: Gemachter Fehler (abgelegter Zug) -->
+            <TextView
+                android:id="@+id/stopp_mistake_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/onboarding_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/stopp_missed_text"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="@color/onboarding_ink_soft"
-        android:textSize="13sp" />
+            <TextView
+                android:id="@+id/stopp_mistake_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="13sp" />
+
+            <!-- Sektion 2: Übersehener Pflichtzug -->
+            <TextView
+                android:id="@+id/stopp_missed_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/onboarding_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/stopp_missed_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </ScrollView>
 
     <Button
         android:id="@+id/stopp_ok"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:layout_marginTop="20dp"
         android:background="@drawable/bg_onboarding_btn_primary"
         android:stateListAnimator="@null"

@@ -96,6 +96,43 @@ class EndScreenTest {
         assertTrue(s.titleSize >= 12f * 3f)
     }
 
+    // ========== EndScreen.fitButtonTextSize (Issue #70) ==========
+
+    /** Lineare Ersatzmessung: Breite = Zeichen * Groesse * 0.5. */
+    private val linearMeasure = { text: String, size: Float -> text.length * size * 0.5f }
+
+    @Test
+    fun fitButtonText_passes_through_when_it_fits() {
+        // 10 Zeichen * 57 * 0.5 = 285 <= 400: Groesse bleibt unveraendert.
+        val size = EndScreen.fitButtonTextSize("x".repeat(10), 57f, 400f, 30f, linearMeasure)
+        assertEquals(57f, size)
+    }
+
+    @Test
+    fun fitButtonText_shrinks_proportionally_when_too_wide() {
+        // 10 Zeichen * 57 * 0.5 = 285 > 250: proportional verkleinert und
+        // passt danach (10 * 50 * 0.5 = 250).
+        val size = EndScreen.fitButtonTextSize("x".repeat(10), 57f, 250f, 25f, linearMeasure)
+        assertEquals(50f, size)
+        assertTrue(linearMeasure("x".repeat(10), size) <= 250f)
+    }
+
+    @Test
+    fun fitButtonText_stops_at_minimum_size() {
+        // 100 Zeichen * 57 * 0.5 = 2850 >> 200: nie unter die Mindestgroesse.
+        val size = EndScreen.fitButtonTextSize("x".repeat(100), 57f, 200f, 30f, linearMeasure)
+        assertEquals(30f, size)
+    }
+
+    @Test
+    fun fitButtonText_ellipsize_precondition_when_min_still_overflows() {
+        // Auch auf Mindestgroesse noch zu breit -> Ellipsize-Vorbedingung:
+        // Rueckgabe ist minSize UND die Messung ueberschreitet maxWidth.
+        val size = EndScreen.fitButtonTextSize("x".repeat(100), 57f, 200f, 30f, linearMeasure)
+        assertEquals(30f, size)
+        assertTrue("min-Size muss noch zu breit sein", linearMeasure("x".repeat(100), size) > 200f)
+    }
+
     // ========== Game: Spieldauer für die End-Screen-Statistik ==========
 
     @Test

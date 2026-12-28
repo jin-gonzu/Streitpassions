@@ -158,8 +158,8 @@ class EndScreen(private val context: Context) {
         val btnTop = panel.bottom - pad - btnH
         newGameRect.set(left + pad, btnTop, left + pad + btnW, btnTop + btnH)
         menuRect.set(newGameRect.right + btnGap, btnTop, newGameRect.right + btnGap + btnW, btnTop + btnH)
-        drawButton(canvas, newGameRect, context.getString(R.string.end_new_game), accent = true)
-        drawButton(canvas, menuRect, context.getString(R.string.end_to_menu), accent = false)
+        drawButton(canvas, newGameRect, context.getString(R.string.end_new_game), accent = true, textPx = sizes.btnTextSize)
+        drawButton(canvas, menuRect, context.getString(R.string.end_to_menu), accent = false, textPx = sizes.btnTextSize)
     }
 
     /** Zeichnet eine Textzeile ab [topY] und gibt die nächste Zeilen-Oberkante zurück. */
@@ -182,8 +182,16 @@ class EndScreen(private val context: Context) {
         return topY + size * 1.4f
     }
 
-    /** Zeichnet einen Button; hervorgehobene Variante mit heller Füllung. */
-    private fun drawButton(canvas: Canvas, rect: RectF, label: String, accent: Boolean) {
+    /** Zeichnet einen Button; hervorgehobene Variante mit heller Füllung.
+     *  [textPx] ist die von computeTextSizes berechnete Beschriftungsgröße,
+     *  damit der Panel-Guard (Issue #70) auch auf die Buttons wirkt. */
+    private fun drawButton(
+        canvas: Canvas,
+        rect: RectF,
+        label: String,
+        accent: Boolean,
+        textPx: Float
+    ) {
         paint.style = Paint.Style.FILL
         paint.color = if (accent) Color.argb(235, 245, 245, 245) else Color.argb(60, 255, 255, 255)
         canvas.drawRoundRect(rect, 10f, 10f, paint)
@@ -193,10 +201,23 @@ class EndScreen(private val context: Context) {
         canvas.drawRoundRect(rect, 10f, 10f, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = rect.height() * 0.42f
+        // Kleiner horizontaler Innenabstand; die Schrift wird begrenzt
+        // verkleinert, ellipsize ist das letzte Netz (Issue #70).
+        val available = rect.width() * 0.90f
+        val minSize = textPx * 0.6f
+        val fitted = fitButtonTextSize(label, textPx, available, minSize) { text, size ->
+            paint.textSize = size
+            paint.measureText(text)
+        }
+        paint.textSize = fitted
         paint.color = if (accent) Color.rgb(24, 92, 60) else Color.WHITE
+        val shown = if (paint.measureText(label) > available) {
+            TextUtils.ellipsize(label, paint, available, TextUtils.TruncateAt.END).toString()
+        } else {
+            label
+        }
         val baseline = rect.centerY() - (paint.descent() + paint.ascent()) / 2f
-        canvas.drawText(label, rect.centerX(), baseline, paint)
+        canvas.drawText(shown, rect.centerX(), baseline, paint)
     }
 
     /** Textgrößen und Panel-Höhe des End-Screens – Ergebnis von
@@ -216,6 +237,34 @@ class EndScreen(private val context: Context) {
         fun formatDuration(totalSec: Long): String {
             val s = totalSec.coerceAtLeast(0L)
             return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+        }
+
+        /**
+         * Passt die Button-Beschriftung an die verfügbare Breite an
+         * (Issue #70) – reine Funktion mit Lambda-Messung, damit sie ohne
+         * Android-Laufzeit in Unit-Tests prüfbar ist. Die Schrift wird
+         * proportional verkleinert (Schrittweite = Restquotient, maximal
+         * 6 Schritte) und nie unter [minSize] gesenkt. Passt der Text
+         * danach immer noch nicht ([measureWidth] liefert weiterhin mehr
+         * als [maxWidth]), bleibt die Größe auf [minSize] stehen und der
+         * Aufrufer muss ellipsizen.
+         */
+        internal fun fitButtonTextSize(
+            label: String,
+            baseSize: Float,
+            maxWidth: Float,
+            minSize: Float,
+            measureWidth: (text: String, size: Float) -> Float
+        ): Float {
+            var size = baseSize.coerceAtLeast(minSize)
+            var width = measureWidth(label, size)
+            var steps = 0
+            while (width > maxWidth && size > minSize && steps < 6) {
+                size = (size * maxWidth / width).coerceIn(minSize, baseSize)
+                width = measureWidth(label, size)
+                steps++
+            }
+            return size
         }
 
         /**

@@ -1,6 +1,7 @@
 package com.example.streitpatience
 
 import android.app.Dialog
+import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ScrollView
 
@@ -11,7 +12,8 @@ import android.widget.ScrollView
  * Inhaltshöhe wuchs und die Button-Zeile außerhalb des Fensters lag.
  *
  * [apply] wird nach `dialog.show()` aufgerufen und deckelt per
- * ViewTreeObserver nach dem ersten Layout:
+ * ViewTreeObserver bei jedem Layout (nicht nur beim ersten, damit auch
+ * späteres Aufklappen von Inhalten oder die Tastatur abgefangen wird):
  *
  * - den ScrollView ([scrollViewId]) auf max. 55 % der Bildschirmhöhe,
  *   damit die Regelliste innerhalb des ScrollView scrollt und Kopf +
@@ -20,8 +22,15 @@ import android.widget.ScrollView
  *   Dialoge ohne ScrollView, z. B. Exit-Confirm bei extremer
  *   Schriftskalierung).
  *
- * Auf großen Screens, wo der Inhalt die Grenzen nicht erreicht, wird
- * nichts verändert (kein leerer Streifen).
+ * Eingriffe erfolgen nur bei Überschreitung UND geändertem Zielwert,
+ * damit kein requestLayout/setLayout-Loop entsteht. Es wird nur
+ * gedeckelt, nie wieder vergrößert (kein `wrap_content`-Restore, um
+ * Oszillation zu vermeiden). Auf großen Screens, wo der Inhalt die
+ * Grenzen nicht erreicht, wird nichts verändert (kein leerer Streifen).
+ *
+ * Der Listener bleibt für die Lebensdauer des Decor-Views registriert
+ * und wird beim Detach (Dialog schließen) über einen
+ * [View.OnAttachStateChangeListener] wieder entfernt.
  */
 internal object DialogScrollFix {
 
@@ -38,24 +47,39 @@ internal object DialogScrollFix {
         val window = dialog.window ?: return
         val decor = window.decorView
         val metrics = dialog.context.resources.displayMetrics
-        val maxScrollHeight = (metrics.heightPixels * MAX_SCROLL_FRACTION).toInt()
-        val maxDialogHeight = (metrics.heightPixels * MAX_DIALOG_FRACTION).toInt()
 
-        decor.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                decor.viewTreeObserver.removeOnGlobalLayoutListener(this)
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            val maxScrollHeight = (metrics.heightPixels * MAX_SCROLL_FRACTION).toInt()
+            val maxDialogHeight = (metrics.heightPixels * MAX_DIALOG_FRACTION).toInt()
 
-                if (scrollViewId != 0) {
-                    val scroll = dialog.findViewById<ScrollView>(scrollViewId)
-                    if (scroll != null && scroll.height > maxScrollHeight) {
-                        scroll.layoutParams = scroll.layoutParams.apply { height = maxScrollHeight }
-                        scroll.requestLayout()
-                    }
+            if (scrollViewId != 0) {
+                val scroll = dialog.findViewById<ScrollView>(scrollViewId)
+                val params = scroll?.layoutParams
+                if (scroll != null && params != null &&
+                    scroll.height > maxScrollHeight && params.height != maxScrollHeight
+                ) {
+                    params.height = maxScrollHeight
+                    scroll.layoutParams = params
                 }
+            }
 
-                if (decor.height > maxDialogHeight) {
-                    val width = (metrics.widthPixels * DIALOG_WIDTH_FRACTION).toInt()
+            if (decor.height > maxDialogHeight) {
+                val width = (metrics.widthPixels * DIALOG_WIDTH_FRACTION).toInt()
+                if (window.attributes.width != width || window.attributes.height != maxDialogHeight) {
                     window.setLayout(width, maxDialogHeight)
+                }
+            }
+        }
+
+        decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+
+            override fun onViewDetachedFromWindow(v: View) {
+                decor.removeOnAttachStateChangeListener(this)
+                val observer = decor.viewTreeObserver
+                if (observer.isAlive) {
+                    observer.removeOnGlobalLayoutListener(listener)
                 }
             }
         })

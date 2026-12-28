@@ -2,12 +2,15 @@
 <!-- Eine Hausregel-Zeile (Onboarding-Design, klassisch portiert): Regel-Name
      fett, mehrzeilige Beschreibung (umbrechend statt Ellipsis), rechts der
      Switch (grüner Track an, warmgrauer Track aus). Geteilt zwischen
-     Einstellungen und Onboarding-Dialog (HouseRulesControls). -->
+     Einstellungen und Onboarding-Dialog (HouseRulesControls). Die ganze
+     Zeile ist klickbar (toggelt den Switch), der Switch hat 48dp
+     Touch-Zielhöhe. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
+    android:background="?android:attr/selectableItemBackground"
     android:paddingTop="12dp"
     android:paddingBottom="12dp">
 
@@ -40,6 +43,7 @@
         android:id="@+id/rule_switch"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:thumbTint="@color/switch_thumb"
         android:trackTint="@color/switch_track" />
 </LinearLayout>

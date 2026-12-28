@@ -10,6 +10,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.TextUtils
+import android.text.TextPaint
 import kotlin.math.ceil
 import kotlin.math.min
 
@@ -100,6 +102,52 @@ internal class GameViewRenderer(private val view: GameView) {
      *  fixer 10f. */
     private val cardRadius: Float get() = view.cardW * 0.09f
 
+    /** Gemeinsamer Skalierungsfaktor der Board-Beschriftungen (Issue #76,
+     *  Muster wie [computeCardTextSizes]): scaledDensity/density = System-
+     *  Schriftfaktor, geräteunabhängig – font_scale 1.0 = Faktor 1.0 = exakt
+     *  heutiges Aussehen; kleinere Systemschrift verkleinert die
+     *  Beschriftungen nie unter das heutige Maß (Clamp bei 1.0), Wachstum
+     *  bis [MAX_FONT_FACTOR] (1.3). scaledDensity ist ab compileSdk 37
+     *  deprecated; der direkte Zugriff bleibt hier bewusst (Muster wie
+     *  drawFaceCanvas/EndScreen), da er die tatsächliche System-
+     *  Schriftgröße inkl. OEM-Anpassungen abbildet. */
+    private val uiFontScale: Float
+        @Suppress("DEPRECATION") get() {
+            val metrics = view.context.resources.displayMetrics
+            return (metrics.scaledDensity / metrics.density).coerceIn(1f, MAX_FONT_FACTOR)
+        }
+
+    /**
+     * Issue #76 (Board-Beschriftungen): Skaliert [baseSize] mit der System-
+     * Schriftgröße ([uiFontScale]) und passt den Text anschließend an das
+     * Breitenbudget [availW] an: Überbreite Texte werden zuerst proportional
+     * verkleinert, aber nie unter die unskalierte Basisgröße; reicht auch
+     * das nicht (sehr schmale Views), wird mit TextUtils.ellipsize gekürzt.
+     * Bei font_scale <= 1.0 wird nichts angepasst – Rückgabe ist dann exakt
+     * Basisgröße und unveränderter Text (heutiges Aussehen). Gemessen wird
+     * mit der aktuellen Paint; der Aufrufer zeichnet mit derselben
+     * Konfiguration (dieselbe Paint-Instanz), damit Messung und Ausgabe
+     * zusammenpassen.
+     */
+    private fun scaledFittedText(text: String, baseSize: Float, availW: Float): Pair<Float, String> {
+        val factor = uiFontScale
+        if (factor <= 1f) return baseSize to text
+        var size = baseSize * factor
+        paint.textSize = size
+        val width = paint.measureText(text)
+        if (width > availW) {
+            size = (size * availW / width).coerceAtLeast(baseSize)
+            paint.textSize = size
+        }
+        var fitted = text
+        if (paint.measureText(fitted) > availW) {
+            fitted = TextUtils.ellipsize(
+                fitted, TextPaint(paint), availW, TextUtils.TruncateAt.END
+            ).toString()
+        }
+        return size to fitted
+    }
+
     /** Gibt den Bitmap-Cache der Kartenbilder frei (Speicherdruck); der Cache
      *  füllt sich beim nächsten Zeichnen erneut on demand. */
     fun clearCardArtCache() {
@@ -117,14 +165,29 @@ internal class GameViewRenderer(private val view: GameView) {
         drawColumnLabels(canvas)
     }
 
-    /** Dezente Beschriftung der vier Spalten über der ersten Tableau-Reihe. */
+    /** Dezente Beschriftung der vier Spalten über der ersten Tableau-Reihe.
+     *  Issue #76 (Board-Beschriftungen): Die Schriftgröße folgt der System-
+     *  Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale 1.0 = exakt
+     *  heutiges Aussehen) und wird pro Label auf die verfügbare Spaltenbreite
+     *  gefittet bzw. bei Bedarf ellipsisiert, damit skalierte Labels nicht in
+     *  benachbarte Labels laufen. */
     private fun drawColumnLabels(canvas: Canvas) {
         val y = view.positions.getValue(view.game.tableau[0]).y - 6f * cardU
         val size = 6.5f * cardU
         val color = Color.argb(150, 255, 255, 255)
+        // Verfügbare Spaltenbreite: Abstand zur benachbarten Label-Mitte
+        // (BoardLayout legt alle vier Spalten gleich weit auseinander) minus
+        // kleinem Rand pro Seite.
+        val centers = listOf(
+            view.game.tableau[0], view.game.foundations[0],
+            view.game.foundations[4], view.game.tableau[4]
+        ).map { view.positions.getValue(it).x + view.cardW / 2f }.sorted()
+        val pitch = (1 until centers.size).map { centers[it] - centers[it - 1] }.min()
+        val availW = pitch - 2f * cardU
         fun label(pile: Pile, text: String) {
             val pos = view.positions.getValue(pile)
-            drawText(canvas, text.uppercase(), pos.x + view.cardW / 2f, y, size, color)
+            val (fittedSize, fittedText) = scaledFittedText(text.uppercase(), size, availW)
+            drawText(canvas, fittedText, pos.x + view.cardW / 2f, y, fittedSize, color)
         }
         label(view.game.tableau[0], view.context.getString(R.string.pile_label_tableau))
         label(view.game.foundations[0], view.context.getString(R.string.pile_label_foundation))
@@ -175,7 +238,12 @@ internal class GameViewRenderer(private val view: GameView) {
     // drawCountChip nicht auseinanderlaufen. Die Schrift ist bewusst einen Tick
     // kleiner (7u statt 8u), damit der Chip zwischen Kartenunterkante und
     // Panelrand Platz hat (Bugfix: vorher ragte er über die Panel-Kante).
-    private val chipTextSize: Float get() = 7f * cardU
+    // Issue #76 (Board-Beschriftungen): chipTextSize skaliert mit der System-
+    // Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale 1.0 = exakt
+    // unverändert); chipHeight und die Breitenmessung leiten sich direkt
+    // mit ab, das Zonen-Layout (Panel-Clamping, Fallback auf die nackte
+    // Anzahl) bleibt unverändert.
+    private val chipTextSize: Float get() = 7f * cardU * uiFontScale
     private val chipPad: Float get() = 3f * cardU
     private val chipHeight: Float get() = chipTextSize * 1.5f
 
@@ -364,6 +432,9 @@ internal class GameViewRenderer(private val view: GameView) {
      *  innen, Ecken 14u, Füllung board_zone_panel (Spielfeld-Redesign Punkt 1).
      *  Zentriertes Label = Spielername (view.name wie im End-Screen), 12u,
      *  Weiß mit 75 % Alpha, Uppercase, Letterspacing – ohne Punkte/Statistik.
+     *  Der Name wird auf den freien Mittelbereich zwischen Reserve (links)
+     *  und Ablage/Hand (rechts) begrenzt: erst begrenzt verkleinert (min. 8u),
+     *  nur wenn er dann noch nicht passt, mit TextUtils.ellipsize gekürzt.
      *  Die Zone des Spielers am Zug bekommt zusätzlich einen 1.5u-Rand in
      *  board_zone_active_stroke; die inaktive Zone bleibt ohne Rand. */
     fun drawZonePanels(canvas: Canvas) {
@@ -383,11 +454,47 @@ internal class GameViewRenderer(private val view: GameView) {
             }
             paint.style = Paint.Style.FILL
             paint.textAlign = Paint.Align.CENTER
-            paint.textSize = 12f * u
             paint.letterSpacing = 0.1f
+            // Breitenbudget: freier Mittelbereich zwischen Reserve (links) und
+            // Ablage/Hand (rechts), symmetrisch zur unveränderten Panel-Mitte,
+            // damit Zeichenposition und Messung zusammenpassen. Gemessen wird
+            // mit derselben Paint (inkl. letterSpacing).
+            val centerX = rect.centerX()
+            val reserveRight =
+                view.positions.getValue(view.game.reserves[player]).x + view.cardW + 2f * u
+            val pilesLeft = min(
+                view.positions.getValue(view.game.wastes[player]).x,
+                view.positions.getValue(view.game.hands[player]).x
+            ) - 2f * u
+            val freeWidth = 2f * min(centerX - reserveRight, pilesLeft - centerX)
+            var name = view.name(player).uppercase()
+            // Issue #76 (Board-Beschriftungen): Basisgröße skaliert mit der
+            // System-Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale
+            // 1.0 = exakt unverändert); der vorhandene freeWidth-Fit (erst
+            // begrenzt verkleinern, min. 8u, dann ellipsizen) bleibt
+            // unverändert – freie Breite und Nicht-Überlappung haben Vorrang
+            // vor der Skalierung.
+            var size = 12f * u * uiFontScale
+            paint.textSize = size
+            if (freeWidth > 0f) {
+                val width = paint.measureText(name)
+                if (width > freeWidth) {
+                    // Erst begrenzt verkleinern, aber nicht unter 8u …
+                    size = (size * freeWidth / width).coerceIn(8f * u, size)
+                    paint.textSize = size
+                }
+                // … und nur, wenn er dann immer noch nicht passt, kürzen.
+                if (paint.measureText(name) > freeWidth) {
+                    // TextUtils.ellipsize braucht ein TextPaint; die Kopie
+                    // übernimmt Größe/Spacing aus der Paint (gleiche Metrik).
+                    name = TextUtils.ellipsize(
+                        name, TextPaint(paint), freeWidth, TextUtils.TruncateAt.END
+                    ).toString()
+                }
+            }
             paint.color = Color.argb(191, 255, 255, 255)
             canvas.drawText(
-                view.name(player).uppercase(), rect.centerX(),
+                name, centerX,
                 rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
             )
             paint.letterSpacing = 0f
@@ -403,7 +510,7 @@ internal class GameViewRenderer(private val view: GameView) {
                 if (pile === from) continue
                 val valid = if (view.drag.dragCount > 1) view.game.canMoveSequence(from, start, pile)
                 else view.game.canMove(from, pile)
-                if (valid) drawHighlight(canvas, view.positions.getValue(pile))
+                if (valid) drawHighlight(canvas, view.pileRect(pile))
             }
         }
     }
@@ -481,10 +588,19 @@ internal class GameViewRenderer(private val view: GameView) {
         }
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 13f * u
+        // Issue #76 (Board-Beschriftungen): Schriftgröße skaliert mit der
+        // System-Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale
+        // 1.0 = exakt unverändert) und wird auf die Pillen-Breite minus
+        // kleinem Innenabstand (4u je Seite) gefittet bzw. bei Bedarf
+        // ellipsisiert; Geometrie und Farben bleiben unverändert.
+        val (labelSize, labelText) = scaledFittedText(
+            view.context.getString(R.string.klopfen_button_label), 13f * u,
+            view.knockRect.width() - 8f * u
+        )
+        paint.textSize = labelSize
         paint.color = if (enabled) Color.WHITE else Color.argb(140, 255, 255, 255)
         canvas.drawText(
-            view.context.getString(R.string.klopfen_button_label), view.knockRect.centerX(),
+            labelText, view.knockRect.centerX(),
             view.knockRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
         )
         // Undo-Pille rechts neben Klopfen (Issue #80: nur gegen die KI) –
@@ -630,14 +746,18 @@ internal class GameViewRenderer(private val view: GameView) {
         }
     }
 
-    fun drawHighlight(canvas: Canvas, pos: PointF) {
+    /** Highlight-Rahmen um die Ziel-Geometrie [rect] (inset 3u nach außen) –
+     *  dieselbe Rechteck-Geometrie, die auch die Drop-Erkennung testet
+     *  (view.pileRect), damit Highlight und Drop-Fläche bei gefächerten
+     *  Tableau-Reihen übereinstimmen. */
+    fun drawHighlight(canvas: Canvas, rect: RectF) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 6f * cardU
         paint.color = highlightColor
         val inset = 3f * cardU
         canvas.drawRoundRect(
-            pos.x - inset, pos.y - inset,
-            pos.x + view.cardW + inset, pos.y + view.cardH + inset,
+            rect.left - inset, rect.top - inset,
+            rect.right + inset, rect.bottom + inset,
             cardRadius, cardRadius, paint
         )
     }
@@ -798,19 +918,36 @@ internal class GameViewRenderer(private val view: GameView) {
 
         val u = (view.width / REF_W).coerceAtLeast(1f)
         val move = g.stoppClaimableMove
-        val detail = move?.let { "${it.second.rankText}${it.second.suit.symbol} ${it.first.type}->${it.third.type}" }
-        val lines = listOf(
-            view.context.getString(R.string.hint_klopfen_moeglich),
-            view.context.getString(R.string.hint_ki_could_knock) + (detail?.let { " ($it)" } ?: "")
-        )
+        // Pflichtzug lesbar statt roher Enum-Namen (TABLEAU->FOUNDATION):
+        // Rang + Symbol und lokalisierte Stapel-Kurznamen (siehe [pileLabel]).
+        val detail = move?.let {
+            "${it.second.rankText}${it.second.suit.symbol} ${pileLabel(it.first.type)} → ${pileLabel(it.third.type)}"
+        }
 
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.MONOSPACE
-        paint.textSize = 11f * u
+        // Issue #76 (Board-Beschriftungen): 11u-Basisgröße skaliert mit der
+        // System-Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale
+        // 1.0 = exakt heutiges Aussehen).
+        paint.textSize = 11f * u * uiFontScale
         val padX = 10f * u
         val padY = 5f * u
         val lineHeight = paint.textSize * 1.2f
+        // Pille auf View-Breite minus kleinem Rand (6u je Seite) begrenzen;
+        // der Detailtext bricht auf höchstens zwei Zeilen um, Ellipsize
+        // greift nur als letztes Netz für einzelne überbreite Zeilen.
+        val availW = (view.width - 2f * 6f * u - 2f * padX).coerceAtLeast(0f)
+        val title = view.context.getString(R.string.hint_klopfen_moeglich)
+        val detailText =
+            view.context.getString(R.string.hint_ki_could_knock) + (detail?.let { " ($it)" } ?: "")
+        var detailLines = wrapLines(detailText, availW)
+        if (detailLines.size > 2) {
+            detailLines = listOf(detailLines[0], detailLines.drop(1).joinToString(" "))
+        }
+        val lines = ArrayList<String>(detailLines.size + 1)
+        lines.add(fitLine(title, availW))
+        detailLines.forEach { lines.add(fitLine(it, availW)) }
         val tw = lines.maxOf { paint.measureText(it) }
         val cx = view.width / 2f
         val bottom = view.actionsRect.top - 6f * u
@@ -825,7 +962,7 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.strokeWidth = 1.5f * u
         paint.color = Color.WHITE
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint)
-        // Zwei Textzeilen mittig in der Pille
+        // Textzeilen mittig in der Pille
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
         val firstLineY = rect.centerY() - (lines.size - 1) * lineHeight / 2f
@@ -837,6 +974,50 @@ internal class GameViewRenderer(private val view: GameView) {
             )
         }
         paint.typeface = null
+    }
+
+    /** Lokalisierter Kurzname eines Stapeltyps für den Stopp-Lernhinweis,
+     *  damit im Detailtext keine rohen Enum-Namen erscheinen. */
+    private fun pileLabel(type: PileType): String = view.context.getString(
+        when (type) {
+            PileType.HAND -> R.string.pile_label_hand
+            PileType.WASTE -> R.string.pile_label_waste
+            PileType.RESERVE -> R.string.pile_label_reserve
+            PileType.TABLEAU -> R.string.pile_label_tableau
+            PileType.FOUNDATION -> R.string.pile_label_foundation
+        }
+    )
+
+    /** Bricht [text] gierig an Leerzeichen auf Zeilen der Breite [availW]
+     *  um (gemessen mit der aktuellen Paint). Passt alles in eine Zeile,
+     *  bleibt der Text unverändert. */
+    private fun wrapLines(text: String, availW: Float): List<String> {
+        if (text.isEmpty() || availW <= 0f || paint.measureText(text) <= availW) {
+            return listOf(text)
+        }
+        val wrapped = mutableListOf<String>()
+        var current = ""
+        for (word in text.split(' ').filter { it.isNotEmpty() }) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (current.isEmpty() || paint.measureText(candidate) <= availW) {
+                current = candidate
+            } else {
+                wrapped.add(current)
+                current = word
+            }
+        }
+        if (current.isNotEmpty()) wrapped.add(current)
+        return wrapped
+    }
+
+    /** Kürzt [text] nur dann per Ellipsize, wenn er trotz Umbruchs breiter
+     *  als [availW] ist – letztes Netz, damit die Pille nie über den
+     *  Bildschirmrand läuft. */
+    private fun fitLine(text: String, availW: Float): String {
+        if (availW <= 0f || paint.measureText(text) <= availW) return text
+        return TextUtils.ellipsize(
+            text, TextPaint(paint), availW, TextUtils.TruncateAt.END
+        ).toString()
     }
 
     fun drawCard(

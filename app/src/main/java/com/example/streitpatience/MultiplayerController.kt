@@ -43,6 +43,20 @@ internal class MultiplayerController(
     private var onlineHost: String? = null
     private var onlinePort: Int = OnlineSettings.DEFAULT_PORT
 
+    private companion object {
+        /** Ab dieser Systemschrift-Vergrößerung (font_scale) ist die kompakte
+         *  Name-/Raumcode-Zeile zu eng (der Raumcode-Hinweis „z. B. K7XQ“
+         *  wird im 110dp-Container abgeschnitten); der Dialog legt die Felder
+         *  dann untereinander (1.3 ≙ Android-Stufe „Groß“ und darüber). */
+        const val LARGE_FONT_SCALE = 1.3f
+
+        /** Layout-Werte der Name-/Raumcode-Zeile in dp (Spiegel der XML-Werte),
+         *  siehe [applyFieldsRowLayout]. */
+        const val FIELDS_GAP_DP = 6
+        const val ROOM_CODE_WIDTH_DP = 110
+        const val STACKED_GAP_DP = 8
+    }
+
     /** Online-Dialog im Host-Modus: Raumcode-Feld entfällt (Issue #83),
      *  der Code wird erst beim Bestätigen erzeugt. */
     fun startOnlineHost() = showOnlineDialog(hostMode = true)
@@ -108,6 +122,17 @@ internal class MultiplayerController(
             )
         }
         advancedToggle.setOnClickListener { setAdvancedExpanded(!advancedExpanded) }
+
+        // Große Systemschrift (font_scale ≥ LARGE_FONT_SCALE): Name und
+        // Raumcode untereinander statt nebeneinander, damit der Raumcode die
+        // volle Breite erhält. Bei normaler Schrift bleibt die kompakte
+        // horizontale Anordnung aus dem XML unverändert.
+        applyFieldsRowLayout(
+            dialog.findViewById(R.id.online_fields_row),
+            nameContainer,
+            roomContainer,
+            activity.resources.configuration.fontScale >= LARGE_FONT_SCALE
+        )
 
         // Issue #83: Host-Modus ohne Raumcode-Feld – der Container wird
         // ausgeblendet, das Namensfeld bekommt die volle Breite, und der
@@ -192,6 +217,39 @@ internal class MultiplayerController(
         // Issue #75: Eingabebereich auf kleinen Screens / bei geöffneter
         // Tastatur scrollbar deckeln, Kopf und Button-Row bleiben sichtbar
         DialogScrollFix.apply(dialog, R.id.online_scroll)
+    }
+
+    /**
+     * Passt die Name-/Raumcode-Zeile des Online-Dialogs an die Schriftgröße an.
+     * [stacked] = true (große Systemschrift, font_scale ≥ [LARGE_FONT_SCALE])
+     * stellt die Zeile vertikal: Name und Raumcode untereinander, beide über
+     * die volle Breite (der Raumcode-Hinweis wird sonst abgeschnitten).
+     * [stacked] = false stellt die kompakte Anordnung aus dem XML wieder her:
+     * Name mit 0dp/Gewicht, Raumcode fest [ROOM_CODE_WIDTH_DP] breit, 6dp Lücke
+     * dazwischen. Alle LayoutParams (Breite, Gewicht, Margins) werden mit
+     * umgestellt, damit kein Feld verschwindet oder die falsche Breite behält.
+     */
+    private fun applyFieldsRowLayout(
+        fieldsRow: LinearLayout,
+        nameContainer: View,
+        roomContainer: View,
+        stacked: Boolean
+    ) {
+        fun dp(valueDp: Int): Int =
+            (valueDp * activity.resources.displayMetrics.density + 0.5f).toInt()
+
+        fieldsRow.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        nameContainer.layoutParams = (nameContainer.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0
+            weight = if (stacked) 0f else 1f
+            marginStart = 0
+            marginEnd = if (stacked) 0 else dp(FIELDS_GAP_DP)
+        }
+        roomContainer.layoutParams = (roomContainer.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else dp(ROOM_CODE_WIDTH_DP)
+            marginStart = if (stacked) 0 else dp(FIELDS_GAP_DP)
+            topMargin = if (stacked) dp(STACKED_GAP_DP) else 0
+        }
     }
 
     /** Beendet eine laufende Multiplayer-Partie und kehrt in den lokalen Modus zurück. */
@@ -319,7 +377,7 @@ internal class MultiplayerController(
                     message = activity.getString(R.string.mp_online_waiting_hint),
                     roomCode = state.room,
                     shareLink = buildShareLink(state.room),
-                    mainTextRes = R.string.update_close,
+                    mainTextRes = R.string.mp_online_close_room,
                     onMain = { manager.stop() }
                 )
             }
@@ -328,7 +386,7 @@ internal class MultiplayerController(
                     iconRes = R.string.menu_symbol_spade,
                     titleRes = R.string.mp_connecting_title,
                     message = activity.getString(R.string.mp_connecting, state.deviceName),
-                    mainTextRes = R.string.update_close,
+                    mainTextRes = R.string.mp_online_cancel_connection,
                     onMain = { manager.stop() }
                 )
             }
@@ -367,7 +425,7 @@ internal class MultiplayerController(
                     iconRes = R.string.mp_error_icon,
                     titleRes = R.string.mp_error_title,
                     message = state.message,
-                    mainTextRes = R.string.update_close,
+                    mainTextRes = R.string.mp_reconnect_quit,
                     onMain = { manager.stop() }
                 )
             }

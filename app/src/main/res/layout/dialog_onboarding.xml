@@ -62,7 +62,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:overScrollMode="ifContentScrolls"
-        android:scrollbars="none">
+        android:scrollbars="vertical">
 
         <LinearLayout
             android:id="@+id/onboarding_rules"

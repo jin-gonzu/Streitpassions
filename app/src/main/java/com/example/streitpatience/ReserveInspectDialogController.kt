@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -149,7 +150,18 @@ class ReserveInspectDialogController(private val activity: Activity) {
         cardView.text = activity.getString(
             R.string.reserve_inspect_card_face, card.rankText, card.suit.symbol
         )
-        cardView.textSize = CARD_TEXT_SP
+        // Fit: Rang + Suit-Symbol einzeilig und vollständig in der festen
+        // Kartenbreite halten. Framework-AutoSize (API 26+, minSdk 26)
+        // schrumpft die sp-Schrift passend zum verfügbaren Platz (inkl.
+        // System-font_scale), Untergrenze CARD_TEXT_MIN_SP – statt zu
+        // ellipsieren oder umzubrechen (maxLines = 1, kein Ellipsize).
+        cardView.maxLines = 1
+        cardView.setAutoSizeTextTypeUniformWithConfiguration(
+            CARD_TEXT_MIN_SP, CARD_TEXT_SP, CARD_TEXT_STEP_SP, TypedValue.COMPLEX_UNIT_SP
+        )
+        // Kleiner Innenabstand: AutoSize fitted auf die Breite abzüglich Padding
+        val cardPad = (CARD_TEXT_PAD_DP * density).toInt()
+        cardView.setPadding(cardPad, 0, cardPad, 0)
         cardView.setTextColor(
             activity.getColor(if (card.suit.isRed) R.color.card_text_red else R.color.card_text_black)
         )
@@ -181,6 +193,9 @@ class ReserveInspectDialogController(private val activity: Activity) {
         const val CARD_ASPECT = 1.45f
         const val CARD_GAP_DP = 6
         const val ROW_GAP_DP = 10
-        const val CARD_TEXT_SP = 18f
+        const val CARD_TEXT_SP = 18
+        const val CARD_TEXT_MIN_SP = 8
+        const val CARD_TEXT_STEP_SP = 1
+        const val CARD_TEXT_PAD_DP = 2
     }
 }

@@ -100,6 +100,11 @@ abstract class BaseGameView(context: Context) : View(context) {
     /** Berührungsfläche des Überlauf-Menüs (⋮) in der HUD-Leiste. */
     internal val menuRect = RectF()
 
+    /** Sichtbare Icon-/Anker-Mitte der HUD-Leiste ([RectF.centerY] des TopBar-
+     *  Rechtecks aus [drawTopBar]); bleibt unversetzt, auch wenn die Touch-
+     *  Flächen [backRect]/[menuRect] auf mind. 48 dp Höhe erweitert werden. */
+    internal var topBarCenterY = 0f
+
     /** Berührungsfläche des Klopfen-Buttons der unteren Interaktionszeile. */
     internal val knockRect = RectF()
 
@@ -766,7 +771,9 @@ abstract class BaseGameView(context: Context) : View(context) {
                 A11Y_OPEN_MENU ->
                     if (a11yVisibleSet() == A11Y_SET_TOPBAR) {
                         // Wie der Touch-Pfad: Popup-Menü am Menü-Symbol verankern
-                        performTopBarMenu(menuRect.centerX(), menuRect.centerY())
+                        // (topBarCenterY statt menuRect.centerY(), da die Touch-
+                        // Fläche zur 48-dp-Mindesthöhe nach unten erweitert ist)
+                        performTopBarMenu(menuRect.centerX(), topBarCenterY)
                         return true
                     }
                 A11Y_UNDO ->
@@ -790,8 +797,11 @@ abstract class BaseGameView(context: Context) : View(context) {
      * Icon-Farbe, Alpha 0.18, voll gerundet) mit farbigem Punkt (10 dp:
      * Icon-Farbe im eigenen Zug, #FFD166 im Gegnerzug) und Text (semibold),
      * Timer mittig in Monospace (Ziffern springen nicht; im Gegnerzug leicht
-     * transparenter) und rechts das Überlauf-Menü (⋮) – tippen meldet
-     * [onMenuClick] mit der Tipp-Position.
+     * transparenter; skaliert mit der System-Schriftgröße, max. 1.3×) und
+     * rechts das Überlauf-Menü (⋮) – tippen meldet [onMenuClick] mit der
+     * Tipp-Position. Die Touch-Flächen von Zurück und Menü sind mind. 48 dp
+     * breit und hoch und reichen dafür nötigenfalls unter die sichtbare
+     * Leiste; Icon- und Popup-Anker-Mitte bleibt [topBarCenterY].
      *
      * Issue #76 (PO-Hybrid): Der Status-Text skaliert mit der System-
      *  schriftgröße (Basis 14sp über scaledDensity, Untergrenze 11.5u für
@@ -816,10 +826,14 @@ abstract class BaseGameView(context: Context) : View(context) {
         val centerY = rect.centerY()
         val g = game
 
-        // Touchflächen: Zurück links, Überlauf-Menü (⋮) rechts – je mind. 48 dp
+        // Touchflächen: Zurück links, Überlauf-Menü (⋮) rechts – je mind.
+        // 48 dp breit UND hoch; dafür darf die Fläche unter die sichtbare
+        // Leiste reichen. Icons und Popup-Anker bleiben an topBarCenterY.
         val touchW = maxOf(48f * density, 36f * u)
-        backRect.set(0f, 0f, touchW, rect.height())
-        menuRect.set(rect.right - touchW, 0f, rect.right, rect.height())
+        val touchH = maxOf(48f * density, rect.height())
+        topBarCenterY = rect.centerY()
+        backRect.set(0f, 0f, touchW, touchH)
+        menuRect.set(rect.right - touchW, 0f, rect.right, touchH)
 
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
@@ -850,7 +864,15 @@ abstract class BaseGameView(context: Context) : View(context) {
         val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
         val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 14f * u
+        // Timer-Schrift folgt der System-Schriftgröße (font_scale), moderat
+        // geclampt: 1.0 behält 14u exakt bei, große Schrift wächst max. 1.3×.
+        // Muster wie beim Status-Text: scaledDensity ist ab compileSdk 37
+        // deprecated, der direkte Zugriff bildet die tatsächliche System-
+        // schriftgröße inkl. OEM-Anpassungen ab.
+        @Suppress("DEPRECATION")
+        val timerFontScale =
+            (resources.displayMetrics.scaledDensity / density).coerceIn(1f, 1.3f)
+        paint.textSize = 14f * u * timerFontScale
         paint.typeface = Typeface.MONOSPACE
         val status = g?.let { hudStatus(it) }
         // Skizze: Timer im Gegnerzug leicht transparenter
@@ -1020,7 +1042,10 @@ abstract class BaseGameView(context: Context) : View(context) {
      * aktiviert helle Füllung (Weiß Alpha 235 wie die EndScreen-Buttons) mit
      * dunklem Text (Tischgrün 24,92,60) und weißer Kontur; deaktiviert nur
      * Umriss (Weiß Alpha 28, 1.5u) plus schwache Füllung (Alpha 20) und Text
-     * Weiß 55 % – analog zum deaktivierten Klopfen-Stil. Zeichnet nichts,
+     * Weiß 55 % – analog zum deaktivierten Klopfen-Stil. Der Text skaliert wie
+     * der Timer in der TopBar mit der System-Schriftgröße (Clamp [1.0, 1.3])
+     * und wird bei Bedarf auf die verfügbare Breite der Pille angepasst
+     * (Ellipsize als letztes Netz). Zeichnet nichts,
      * solange [undoRect] leer ist (alle Modi außer „gegen KI“). Genutzt von
      * GameViewRenderer.drawKnockButton.
      */
@@ -1038,12 +1063,51 @@ abstract class BaseGameView(context: Context) : View(context) {
         canvas.drawRoundRect(undoRect, undoR, undoR, paint)
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 13f * u
+        // Undo-Text folgt der System-Schriftgröße wie der Timer in der TopBar:
+        // Faktor scaledDensity/density, moderat geclampt auf [1.0, 1.3] – bei
+        // font_scale 1.0 bleibt exakt 13u erhalten.
+        // scaledDensity ist ab compileSdk 37 deprecated; der direkte Zugriff
+        // bildet die tatsächliche System-Schriftgröße inkl. OEM-Anpassungen ab
+        // (Muster wie beim Timer in drawTopBar).
+        val density = resources.displayMetrics.density
+        @Suppress("DEPRECATION")
+        val undoFontScale =
+            (resources.displayMetrics.scaledDensity / density).coerceIn(1f, 1.3f)
+        // Label auf die verfügbare Breite der Pille anpassen: kleiner
+        // horizontaler Innenabstand; passt der skalierte Text nicht, wird
+        // zunächst Richtung Basisgröße (13u, das font_scale 1.0-Aussehen)
+        // verkleinert – Ellipsize bleibt das letzte Sicherheitsnetz.
+        val padH = 6f * u
+        val availW = (undoRect.width() - 2f * padH).coerceAtLeast(2f * u)
+        val label = context.getString(R.string.undo_button_label)
+        val baseSize = 13f * u
+        var textSize = baseSize * undoFontScale
+        paint.textSize = textSize
+        while (textSize > baseSize && paint.measureText(label) > availW) {
+            textSize = maxOf(textSize - 0.5f * u, baseSize)
+            paint.textSize = textSize
+        }
         paint.color = if (enabled) Color.rgb(24, 92, 60)
         else Color.argb(140, 255, 255, 255)
-        canvas.drawText(
-            context.getString(R.string.undo_button_label), undoRect.centerX(),
-            undoRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
-        )
+        if (paint.measureText(label) > availW) {
+            // Letztes Sicherheitsnetz (sollte praktisch nie greifen):
+            // ellipsisieren – TextUtils.ellipsize verlangt ein TextPaint,
+            // deshalb das getrennte Exemplar der TopBar (der Zustand des
+            // gemeinsamen paint bleibt unberührt).
+            hudTextPaint.isFakeBoldText = false
+            hudTextPaint.textSize = textSize
+            canvas.drawText(
+                TextUtils.ellipsize(
+                    label, hudTextPaint, availW, TextUtils.TruncateAt.END
+                ).toString(),
+                undoRect.centerX(),
+                undoRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+            )
+        } else {
+            canvas.drawText(
+                label, undoRect.centerX(),
+                undoRect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
+            )
+        }
     }
 }

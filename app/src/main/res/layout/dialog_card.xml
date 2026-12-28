@@ -23,8 +23,8 @@
 
         <TextView
             android:id="@+id/card_back"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:gravity="center"
             android:text="@string/dialog_back_arrow"
             android:textColor="@color/onboarding_terracotta"
@@ -75,7 +75,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:overScrollMode="ifContentScrolls"
-        android:scrollbars="none">
+        android:scrollbars="vertical">
 
         <LinearLayout
             android:id="@+id/card_content"

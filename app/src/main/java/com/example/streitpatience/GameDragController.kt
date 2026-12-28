@@ -135,21 +135,31 @@ internal class GameDragController(private val view: GameView) {
     }
 
     /**
-     * Sucht den Ziel-Stapel exakt wie beim Drop in ACTION_UP: der erste Stapel
-     * (außer dem Ursprung), bei dem mindestens [DROP_OVERLAP_FRACTION] der
-     * gezogenen Karte über seinem belegten Gebiet liegt UND der den Zug annimmt
-     * (canMove / canMoveSequence). Als Gebiet gilt alles, was aktuell auf dem
-     * Stapel liegt: bei Tableau-Reihen die komplette Fächerung (pileRect),
+     * Sucht den Ziel-Stapel exakt wie beim Drop in ACTION_UP: unter allen
+     * Stapeln (außer dem Ursprung), über deren belegtem Gebiet mindestens
+     * [DROP_OVERLAP_FRACTION] der gezogenen Karte liegt UND die den Zug
+     * annehmen (canMove / canMoveSequence), gewinnt der Stapel mit der
+     * GRÖSSTEN Überlappung – nicht mehr der erste in allPiles-Reihenfolge.
+     * Bei Gleichstand behält die allPiles-Reihenfolge als deterministische
+     * Tie-Break-Regel den bisherigen Kandidaten bei (maxByOrNull nimmt den
+     * ersten Treffer). Als Gebiet gilt alles, was aktuell auf dem Stapel
+     * liegt: bei Tableau-Reihen die komplette Fächerung (pileRect),
      * sonst die oberste Karte (topRect).
      */
     fun findDropTarget(from: Pile): Pile? {
         val start = from.cards.size - dragCount
         return view.game.allPiles
             .filter { it !== from }
-            .filter { dropOverlap(view.pileRect(it)) >= DROP_OVERLAP_FRACTION }
-            .firstOrNull { p ->
-                if (dragCount > 1) view.game.canMoveSequence(from, start, p) else view.game.canMove(from, p)
+            .mapNotNull { p ->
+                val overlap = dropOverlap(view.pileRect(p))
+                if (overlap < DROP_OVERLAP_FRACTION) null
+                else if (dragCount > 1) {
+                    if (view.game.canMoveSequence(from, start, p)) p to overlap else null
+                } else {
+                    if (view.game.canMove(from, p)) p to overlap else null
+                }
             }
+            .maxByOrNull { it.second }?.first
     }
 
     // ========== Snap-Animation (ungültiger Zug) ==========

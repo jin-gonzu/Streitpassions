@@ -55,6 +55,10 @@ internal class HouseRulesControls(
             row.findViewById<TextView>(R.id.rule_desc).text = context.getString(descriptionRes)
             val switch = row.findViewById<Switch>(R.id.rule_switch)
             switch.isChecked = checked
+            // Ganze Zeile klickbar: Tap auf Name/Beschreibung/Freiraum toggelt
+            // den Switch. Ein direkter Tap auf den Switch wird von diesem
+            // konsumiert und löst den Zeilen-Listener nicht zusätzlich aus.
+            row.setOnClickListener { switch.toggle() }
             // Der Switch trägt keinen eigenen Text mehr – Name als Label nachreichen
             switch.contentDescription = context.getString(nameRes)
             // Änderung sofort melden (z. B. Hausregeln-Dialog: direkt speichern)

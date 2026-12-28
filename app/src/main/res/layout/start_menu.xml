@@ -34,47 +34,48 @@
             android:orientation="vertical"
             android:gravity="center_horizontal">
 
-            <!-- Titel-Block: Kartensymbole + Serif-Logotype -->
+            <!-- Titel-Block: Kartensymbole + Serif-Logotype.
+                 Die Symbole sind Vektor-Drawables (ic_suit_*), damit sie
+                 nicht als Emoji gerendert werden; Herz/Karo behalten den
+                 roten Ton (menu_symbol_red), Pik/Kreuz bleiben weiß.
+                 Rein dekorativ: contentDescription="@null" für TalkBack. -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:layout_marginBottom="4dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_marginEnd="8dp"
-                    android:text="@string/menu_symbol_heart"
-                    android:textSize="20sp"
-                    android:letterSpacing="0.1"
-                    android:textColor="@color/menu_symbol_red" />
+                    android:src="@drawable/ic_suit_heart"
+                    android:tint="@color/menu_symbol_red" tools:ignore="UseAppTint"
+                    android:contentDescription="@null" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_marginEnd="8dp"
-                    android:text="@string/menu_symbol_spade"
-                    android:textSize="20sp"
-                    android:letterSpacing="0.1"
-                    android:textColor="#FFFFFFFF" />
+                    android:src="@drawable/ic_suit_spade"
+                    android:tint="#FFFFFFFF" tools:ignore="UseAppTint"
+                    android:contentDescription="@null" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_marginEnd="8dp"
-                    android:text="@string/menu_symbol_diamond"
-                    android:textSize="20sp"
-                    android:letterSpacing="0.1"
-                    android:textColor="@color/menu_symbol_red" />
+                    android:src="@drawable/ic_suit_diamond"
+                    android:tint="@color/menu_symbol_red" tools:ignore="UseAppTint"
+                    android:contentDescription="@null" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/menu_symbol_club"
-                    android:textSize="20sp"
-                    android:letterSpacing="0.1"
-                    android:textColor="#FFFFFFFF" />
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_suit_club"
+                    android:tint="#FFFFFFFF" tools:ignore="UseAppTint"
+                    android:contentDescription="@null" />
             </LinearLayout>
 
             <TextView
@@ -134,6 +135,7 @@
                         android:importantForAutofill="no"
                         android:maxLength="20"
                         android:maxLines="1"
+                        android:minHeight="48dp"
                         android:paddingBottom="4dp"
                         android:textSize="17sp"
                         android:textStyle="bold"
@@ -192,6 +194,7 @@
                         android:importantForAutofill="no"
                         android:maxLength="20"
                         android:maxLines="1"
+                        android:minHeight="48dp"
                         android:paddingBottom="4dp"
                         android:textSize="17sp"
                         android:textStyle="bold"
@@ -318,39 +321,69 @@
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
-                <Button
+                <LinearLayout
                     android:id="@+id/menu_online_host"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_menu_secondary"
-                    android:stateListAnimator="@null"
+                    android:orientation="horizontal"
                     android:gravity="center"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:textAllCaps="false"
-                    android:text="@string/mp_online_host"
-                    android:textSize="14sp"
-                    android:textColor="#FFFFFFFF" />
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="@drawable/bg_menu_secondary"
+                    android:addStatesFromChildren="true">
 
-                <Button
+                    <Button
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@null"
+                        android:stateListAnimator="@null"
+                        android:gravity="center"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:clickable="false"
+                        android:focusable="false"
+                            android:drawableStart="@drawable/ic_suit_heart"
+                        android:drawableTint="#FFFFFFFF"
+                        android:drawablePadding="6dp"
+                        android:textAllCaps="false"
+                        android:text="@string/mp_online_host"
+                        android:textSize="14sp"
+                        android:textColor="#FFFFFFFF" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/menu_online_join"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_menu_secondary"
-                    android:stateListAnimator="@null"
+                    android:orientation="horizontal"
                     android:gravity="center"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:padding="0dp"
-                    android:textAllCaps="false"
-                    android:text="@string/mp_online_join"
-                    android:textSize="14sp"
-                    android:textColor="#FFFFFFFF" />
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="@drawable/bg_menu_secondary"
+                    android:addStatesFromChildren="true">
+
+                    <Button
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:background="@null"
+                        android:stateListAnimator="@null"
+                        android:gravity="center"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp"
+                        android:clickable="false"
+                        android:focusable="false"
+                            android:drawableStart="@drawable/ic_suit_diamond"
+                        android:drawableTint="#FFFFFFFF"
+                        android:drawablePadding="6dp"
+                        android:textAllCaps="false"
+                        android:text="@string/mp_online_join"
+                        android:textSize="14sp"
+                        android:textColor="#FFFFFFFF" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Hausregeln (Issue #66) und Einstellungen (Issue #71): öffnen die
@@ -477,23 +510,46 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Fixierter Footer (Issue #75): Start-Button direkt unter der ScrollView
-         im Root; das Root-Padding (20dp) sorgt für den Abstand nach unten. -->
-    <Button
+    <!-- Fixierter Footer (Issue #75): Start-Bereich direkt unter der ScrollView
+         im Root; das Root-Padding (20dp) sorgt für den Abstand nach unten.
+         Pik-Symbol als Compound-Drawable (weiß getintet) statt Unicode-Zeichen
+         im String. Framework-Buttons pinnen Compound-Drawables am Rand des
+         Inhaltsbereichs, deshalb sitzt der Button als wrap_content in einem
+         zentrierten Container mit dem Hintergrund-Selector; der Button selbst
+         ist transparent. addStatesFromChildren gibt den Gedrückt-Zustand des
+         Buttons an den Container-Hintergrund weiter. -->
+    <LinearLayout
         android:id="@+id/menu_start_game"
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="12dp"
-        android:background="@drawable/bg_menu_start"
-        android:stateListAnimator="@null"
+        android:orientation="horizontal"
         android:gravity="center"
-        android:minWidth="0dp"
-        android:minHeight="0dp"
-        android:padding="0dp"
-        android:textAllCaps="false"
-        android:text="@string/menu_start_game"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="#FFFFFFFF" />
+        android:clickable="true"
+        android:focusable="true"
+        android:background="@drawable/bg_menu_start"
+        android:addStatesFromChildren="true">
+
+        <Button
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@null"
+            android:stateListAnimator="@null"
+            android:gravity="center"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:drawableStart="@drawable/ic_suit_spade"
+            android:drawableTint="#FFFFFFFF"
+            android:drawablePadding="10dp"
+            android:textAllCaps="false"
+            android:text="@string/menu_start_game"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FFFFFFFF" />
+    </LinearLayout>
 
 </LinearLayout>

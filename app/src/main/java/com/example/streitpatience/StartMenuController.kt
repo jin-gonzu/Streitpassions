@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -47,8 +48,6 @@ internal class StartMenuController(
         internal set
     lateinit var nameBlackInput: EditText
         internal set
-    /** Karte des schwarzen Spielers (wird im KI-Modus leicht abgedunkelt). */
-    private lateinit var blackCard: View
     /** Statistik-Zeilen in den Spielerkarten ("0 S · 4 N · 0 U"). */
     private lateinit var scoreRedView: TextView
     private lateinit var scoreBlackView: TextView
@@ -92,7 +91,6 @@ internal class StartMenuController(
         scoreRedView = startMenu.findViewById(R.id.menu_score_red)
         scoreBlackView = startMenu.findViewById(R.id.menu_score_black)
         highscoresList = startMenu.findViewById(R.id.menu_highscores)
-        blackCard = startMenu.findViewById(R.id.menu_card_black)
 
         nameRedInput = startMenu.findViewById(R.id.menu_name_red)
         nameBlackInput = startMenu.findViewById(R.id.menu_name_black)
@@ -123,7 +121,7 @@ internal class StartMenuController(
         val nameWatcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = refreshScores()
+            override fun afterTextChanged(s: Editable?) = refreshPlayerStats()
         }
         nameRedInput.addTextChangedListener(nameWatcher)
         nameBlackInput.addTextChangedListener(nameWatcher)
@@ -131,11 +129,11 @@ internal class StartMenuController(
         // Gespeicherte Einstellung anwenden (wie bisher vsAiToggle.isChecked = initialVsAi)
         applyVsAi(initialVsAi)
 
-        startMenu.findViewById<Button>(R.id.menu_start_game).setOnClickListener { onStartGame() }
+        startMenu.findViewById<View>(R.id.menu_start_game).setOnClickListener { onStartGame() }
 
         // Online-Multiplayer (Relay-Server): immer sichtbar, kein Debug-Gate.
-        startMenu.findViewById<Button>(R.id.menu_online_host).setOnClickListener { onOnlineHost() }
-        startMenu.findViewById<Button>(R.id.menu_online_join).setOnClickListener { onOnlineJoin() }
+        startMenu.findViewById<View>(R.id.menu_online_host).setOnClickListener { onOnlineHost() }
+        startMenu.findViewById<View>(R.id.menu_online_join).setOnClickListener { onOnlineJoin() }
 
         // Hausregeln (Issue #66): öffnet den Hausregeln-Dialog im Startmenü.
         startMenu.findViewById<Button>(R.id.menu_house_rules).setOnClickListener { onHouseRules() }
@@ -173,7 +171,7 @@ internal class StartMenuController(
             nameBlackInput.setText(lastBlackName)
         }
         nameBlackInput.isEnabled = !ai
-        blackCard.alpha = if (ai) 0.85f else 1f
+        nameBlackInput.alpha = if (ai) 0.85f else 1f
         val difficultyVisibility = if (ai) View.VISIBLE else View.GONE
         aiDifficultyTitle.visibility = difficultyVisibility
         aiDifficultyGroup.visibility = difficultyVisibility
@@ -222,16 +220,7 @@ internal class StartMenuController(
 
     /** Aktualisiert Punkte-Anzeige und Highscores anhand der aktuellen Eingaben. */
     fun refreshScores() {
-        val red = ScoreStore.normalize(nameRedInput.text.toString(), ScoreStore.DEFAULT_RED)
-        val black = ScoreStore.normalize(nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK)
-        val redStats = scoreStore.statsFor(red)
-        val blackStats = scoreStore.statsFor(black)
-        scoreRedView.text = context.getString(
-            R.string.menu_score_stat_format, redStats.wins, redStats.losses, redStats.draws
-        )
-        scoreBlackView.text = context.getString(
-            R.string.menu_score_stat_format, blackStats.wins, blackStats.losses, blackStats.draws
-        )
+        refreshPlayerStats()
 
         // Highscores als Liste: Rang in Gold, Name weiß, Siege rechtsbündig
         highscoresList.removeAllViews()
@@ -243,6 +232,20 @@ internal class StartMenuController(
                 highscoresList.addView(highscoreRow(index + 1, stats))
             }
         }
+    }
+
+    /** Aktualisiert nur die beiden Spieler-Statistiken (günstig, bei Tipp-Events). */
+    private fun refreshPlayerStats() {
+        val red = ScoreStore.normalize(nameRedInput.text.toString(), ScoreStore.DEFAULT_RED)
+        val black = ScoreStore.normalize(nameBlackInput.text.toString(), ScoreStore.DEFAULT_BLACK)
+        val redStats = scoreStore.statsFor(red)
+        val blackStats = scoreStore.statsFor(black)
+        scoreRedView.text = context.getString(
+            R.string.menu_score_stat_format, redStats.wins, redStats.losses, redStats.draws
+        )
+        scoreBlackView.text = context.getString(
+            R.string.menu_score_stat_format, blackStats.wins, blackStats.losses, blackStats.draws
+        )
     }
 
     /** Platzhalter, wenn noch keine Partien gespielt wurden. */
@@ -285,6 +288,9 @@ internal class StartMenuController(
                 text = stats.name
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                // Lange Namen einzeilig halten, damit alle Zeilen gleich hoch bleiben.
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             })
             addView(TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(

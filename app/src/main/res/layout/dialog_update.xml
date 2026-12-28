@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update-Dialoge (Available, Downloading, ReadyToInstall, Error) im
+     CardWhite-/Onboarding-Stil (wie dialog_exit_confirm.xml): runde Karte
+     (bg_onboarding_dialog) auf CardWhite, Titel bold in Ink, Nachricht in
+     InkSoft, Primary-Button (Terracotta) und Secondary-Button (outlined).
+     Der horizontale Fortschrittsbalken (update_progress) liegt im Layout
+     auf "gone" und wird nur im Download-Dialog von UpdateDialogController
+     eingeblendet. Titel und Button-Row bleiben fix, nur die variable
+     Nachricht scrollt (update_scroll, Issue #43). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_onboarding_dialog"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="22dp"
+    android:paddingBottom="20dp">
+
+    <TextView
+        android:id="@+id/update_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/onboarding_ink"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <!-- Variable Nachricht: scrollt bei extremer Schriftskalierung,
+         Titel und Button-Row bleiben fix (wie exit_confirm_scroll) -->
+    <ScrollView
+        android:id="@+id/update_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <TextView
+            android:id="@+id/update_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="13sp" />
+    </ScrollView>
+
+    <!-- Download-Fortschritt: horizontal, deterministisch (0–100),
+         nur im Download-Dialog sichtbar -->
+    <ProgressBar
+        android:id="@+id/update_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:indeterminate="false"
+        android:max="100"
+        android:visibility="gone" />
+
+    <!-- Button-Row: Primary (Terracotta) + Secondary (outlined) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="20dp">
+
+        <Button
+            android:id="@+id/update_btn_primary"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_onboarding_btn_primary"
+            android:stateListAnimator="@null"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_card_white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/update_btn_secondary"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_onboarding_btn_outlined"
+            android:stateListAnimator="@null"
+            android:textAllCaps="false"
+            android:textColor="@color/onboarding_terracotta"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

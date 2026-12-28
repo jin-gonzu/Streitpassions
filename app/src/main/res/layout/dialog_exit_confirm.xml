@@ -4,7 +4,8 @@
      runde Karte (28dp) auf CardWhite, Titel bold in Ink, Text in InkSoft,
      „Beenden“ als Terracotta-Button (14dp-Rundung) und „Weiterspielen“ als
      outlined Button. Aufgebaut in MainActivity.showExitConfirmDialog per
-     findViewById; geöffnet vom Zurück-Pfeil der TopBar. -->
+     findViewById; geöffnet vom Zurück-Pfeil der TopBar. Titel und Button-Row
+     bleiben fix, nur die variable Nachricht scrollt (exit_confirm_scroll). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -24,14 +25,24 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/exit_confirm_message"
+    <!-- Variable Nachricht: scrollt bei extremer Schriftskalierung,
+         Titel und Button-Row bleiben fix (wie card_scroll in dialog_card.xml) -->
+    <ScrollView
+        android:id="@+id/exit_confirm_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:text="@string/exit_confirm_message"
-        android:textColor="@color/onboarding_ink_soft"
-        android:textSize="13sp" />
+        android:overScrollMode="ifContentScrolls"
+        android:scrollbars="none">
+
+        <TextView
+            android:id="@+id/exit_confirm_message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/exit_confirm_message"
+            android:textColor="@color/onboarding_ink_soft"
+            android:textSize="13sp" />
+    </ScrollView>
 
     <!-- Button-Row: Beenden (Terracotta) + Weiterspielen (outlined) -->
     <LinearLayout
@@ -43,7 +54,7 @@
         <Button
             android:id="@+id/exit_confirm_quit"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="@drawable/bg_onboarding_btn_primary"
             android:stateListAnimator="@null"
@@ -55,7 +66,7 @@
         <Button
             android:id="@+id/exit_confirm_stay"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
             android:background="@drawable/bg_onboarding_btn_outlined"

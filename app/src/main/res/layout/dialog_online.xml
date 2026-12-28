@@ -81,6 +81,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
+                android:minHeight="48dp"
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp"
                 android:text="@string/mp_online_advanced_collapsed"
@@ -113,6 +114,7 @@
                     android:inputType="textUri"
                     android:maxLines="1"
                     android:importantForAutofill="no"
+                    android:minHeight="48dp"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:paddingTop="10dp"
@@ -122,8 +124,12 @@
                     android:textSize="15sp" />
             </LinearLayout>
 
-            <!-- Anzeigename und Raumcode nebeneinander -->
+            <!-- Anzeigename und Raumcode nebeneinander. Der Zeile dient die
+                 Id online_fields_row dem MultiplayerController als Angriffspunkt:
+                 Bei großer Systemschrift (font_scale) stellt er sie vertikal,
+                 damit der Raumcode die volle Breite erhält (siehe dort). -->
             <LinearLayout
+                android:id="@+id/online_fields_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -156,6 +162,7 @@
                         android:maxLength="20"
                         android:maxLines="1"
                         android:importantForAutofill="no"
+                        android:minHeight="48dp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:paddingTop="10dp"
@@ -195,6 +202,7 @@
                         android:maxLength="4"
                         android:maxLines="1"
                         android:importantForAutofill="no"
+                        android:minHeight="48dp"
                         android:paddingStart="8dp"
                         android:paddingEnd="8dp"
                         android:paddingTop="10dp"

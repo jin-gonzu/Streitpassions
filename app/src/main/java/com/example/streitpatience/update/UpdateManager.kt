@@ -225,7 +225,7 @@ class UpdateManager(
     private fun userMessage(e: Throwable): String = when (e) {
         is UnknownHostException -> context.getString(R.string.update_error_host)
         is SocketTimeoutException -> context.getString(R.string.update_error_timeout)
-        else -> e.message ?: context.getString(R.string.update_error_generic)
+        else -> context.getString(R.string.update_error_generic)
     }
 
     private suspend fun fetchVersionJson(): String = withContext(Dispatchers.IO) {
