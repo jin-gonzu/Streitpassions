@@ -199,7 +199,10 @@ abstract class BaseGameView(context: Context) : View(context) {
          * Zeile 1 wird so voll wie möglich gefüllt, dadurch ist Zeile 2 so
          * kurz wie möglich – passt selbst das nicht, gibt die Funktion eine
          * leere Liste zurück (der Aufrufer senkt dann die Schriftgröße
-         * Richtung Mindestgröße). Passt der komplette Text in [availTop],
+         * Richtung Mindestgröße). Ein alleinstehendes „·“ als Trenner wird
+         * beim Umbruch weggelassen, damit es nicht allein am Zeilenende oder
+         * -anfang steht („Computer · Schwer“ → „Computer“ / „Schwer“).
+         * Passt der komplette Text in [availTop],
          * bleibt es bei einer Zeile. Reine Funktion (Breitenmessung als
          * Lambda), damit sie in Unit-Tests prüfbar ist.
          */
@@ -211,7 +214,7 @@ abstract class BaseGameView(context: Context) : View(context) {
             measure: (String, Float) -> Float
         ): List<String> {
             if (measure(text, size) <= availTop) return listOf(text)
-            val words = text.split(' ')
+            val words = text.split(' ').filter { it != "·" }
             var line1 = ""
             var i = 0
             while (i < words.size) {

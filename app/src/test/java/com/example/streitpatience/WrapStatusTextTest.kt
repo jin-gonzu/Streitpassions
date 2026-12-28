@@ -88,4 +88,16 @@ class WrapStatusTextTest {
         assertTrue(lines[0].length * 5f <= 60f)
         assertTrue(lines[1].length * 5f <= 200f)
     }
+
+    @Test
+    fun middle_dot_is_omitted_at_wrap_boundary() {
+        // „Computer · Schwer“ darf nicht als „Computer ·“ / „Schwer“ oder
+        // „Computer“ / „· Schwer“ umbrechen.
+        val text = "Computer · Schwer"
+        val trailingDot = BaseGameView.wrapStatusText(text, 10f, 60f, 200f, measure)
+        assertEquals(listOf("Computer", "Schwer"), trailingDot)
+
+        val leadingDot = BaseGameView.wrapStatusText(text, 10f, 45f, 200f, measure)
+        assertEquals(listOf("Computer", "Schwer"), leadingDot)
+    }
 }

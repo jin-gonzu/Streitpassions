@@ -5,6 +5,8 @@ import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -100,6 +102,7 @@ internal class MultiplayerController(
         val serverInput = dialog.findViewById<EditText>(R.id.online_server)
         val nameInput = dialog.findViewById<EditText>(R.id.online_name)
         val roomInput = dialog.findViewById<EditText>(R.id.online_room)
+        val roomError = dialog.findViewById<TextView>(R.id.online_room_error)
         val advancedToggle = dialog.findViewById<TextView>(R.id.online_advanced_toggle)
         val serverSection = dialog.findViewById<View>(R.id.online_server_section)
         val roomContainer = dialog.findViewById<View>(R.id.online_room_container)
@@ -167,7 +170,21 @@ internal class MultiplayerController(
             dialog.dismiss()
             if (mpDialog === dialog) mpDialog = null
         }
+
+        // Raumcode-Fehler als sichtbaren Inline-Text statt nur als
+        // EditText-Icon anzeigen; beim Tippen wieder ausblenden.
+        fun clearRoomError() {
+            roomInput.error = null
+            roomError.visibility = View.GONE
+        }
+        roomInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = clearRoomError()
+        })
+
         confirmButton.setOnClickListener {
+            clearRoomError()
             val server = OnlineSettings.parseServerAddress(serverInput.text.toString())
             if (server == null) {
                 // Issue #83: Sektion aufklappen, damit der Fehler am Feld
@@ -185,7 +202,8 @@ internal class MultiplayerController(
             } else {
                 val entered = MultiplayerProtocol.normalizeRoomCode(roomInput.text.toString())
                 if (!MultiplayerProtocol.isValidRoomCode(entered)) {
-                    roomInput.error = activity.getString(R.string.mp_online_room_invalid)
+                    roomError.setText(R.string.mp_online_room_invalid)
+                    roomError.visibility = View.VISIBLE
                     return@setOnClickListener
                 }
                 entered

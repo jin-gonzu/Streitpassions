@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Inhalt der Regeln-Karte (Issue #67): wird von MainActivity.showRulesDialog
      in card_content der gemeinsamen Dialog-Karte (dialog_card.xml) eingesetzt.
-     Sieben Sektionen (Spielziel, Tisch, Pflichtzug, Stopp, Streit, Remis, Undo),
-     jede mit fett gedruckter Überschrift (Ink) und Fließtext (Ink soft).
+     Zehn Sektionen (Spielziel, Tisch, Pflichtzug, Stopp, Streit, Remis, Undo,
+     Statistik, ungültige Züge, Gegnerzug-Markierung), jede mit fett gedruckter
+     Überschrift (Ink) und Fließtext (Ink soft).
      Der Tisch wird zusätzlich durch eine beschriftete Grafik erklärt, damit
      auf dem Spielfeld selbst keine dauerhaften Spalten-Labels nötig sind.
      Kopf, Hinweis und Zurück-Pfeil liefert die Dialog-Karte. -->
@@ -142,6 +143,60 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="@string/rules_undo_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Statistik-Kürzel -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_stats_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_stats_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Ungültige Züge -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_invalid_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_invalid_text"
+        android:textSize="13sp"
+        android:textColor="@color/onboarding_ink_soft" />
+
+    <!-- Sektion: Gegnerzug-Markierung -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="@string/rules_opponent_move_title"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:textColor="@color/onboarding_ink" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/rules_opponent_move_text"
         android:textSize="13sp"
         android:textColor="@color/onboarding_ink_soft" />
 </LinearLayout>

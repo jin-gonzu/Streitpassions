@@ -146,7 +146,7 @@
     <string name="ai_speed_fast">Schnell</string>
     <string name="ai_speed_normal">Normal</string>
     <string name="ai_speed_slow">Langsam</string>
-    <string name="settings_changes_instant">Änderungen werden sofort übernommen</string>
+    <string name="settings_changes_instant">Änderungen werden sofort übernommen. Für weitere Optionen bei Bedarf nach unten scrollen.</string>
 
     <!-- Issue #39: Onboarding-Dialog für Hausregeln beim ersten App-Start -->
     <string name="onboarding_title">Willkommen bei Streitpatience!</string>
@@ -227,6 +227,13 @@
     <!-- Issue #80: Undo-Button (nur gegen den Computer) -->
     <string name="rules_undo_title">Undo</string>
     <string name="rules_undo_text">Nur gegen den Computer: Den letzten Zug nimmst du über den „Undo“-Button in der Aktionsleiste zurück.</string>
+    <!-- Ergänzende Erklärungen zentral in der Regeln-/Hilfe-Ansicht -->
+    <string name="rules_stats_title">Statistik</string>
+    <string name="rules_stats_text">Im Startmenü bedeuten die Kürzel S = Siege, N = Niederlagen und U = Unentschieden.</string>
+    <string name="rules_invalid_title">Ungültige Züge</string>
+    <string name="rules_invalid_text">Ein ungültiger Zug wird nicht ausgeführt. Die Karte springt mit rotem Rahmen auf ihren Ausgangsstapel zurück.</string>
+    <string name="rules_opponent_move_title">Gegnerzug-Markierung</string>
+    <string name="rules_opponent_move_text">Gold mit dünnem gestrichelten Rand markiert den Startstapel, Hellblau mit kräftigem durchgezogenem Rand den Zielstapel des letzten Computer- oder Online-Gegnerzugs. Mit deinem nächsten Zug verschwindet die Markierung.</string>
 
     <!-- Issue #68: Stopp-Dialog (dialog_stopp.xml) und Remis-Dialog -->
     <string name="stopp_title">Klopfen!</string>

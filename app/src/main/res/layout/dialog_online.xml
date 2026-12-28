@@ -10,9 +10,10 @@
      Issue #75: Der Eingabebereich liegt in einer ScrollView (online_scroll),
      Kopf und Button-Row bleiben fest sichtbar; DialogScrollFix deckelt die
      Höhe auf kleinen Screens (Aufruf im MultiplayerController).
-     Issue #83: Das Server-Feld liegt in der aufklappbaren Sektion
-     „Erweiterte Einstellungen“ (online_advanced_toggle/online_server_section,
-     default zugeklappt); im Host-Modus ist der Raumcode-Container
+     Issue #83: Das Server-Feld liegt nach den Pflichtfeldern in der
+     aufklappbaren Sektion „Erweiterte Einstellungen“
+     (online_advanced_toggle/online_server_section, default zugeklappt);
+     im Host-Modus ist der Raumcode-Container
      (online_room_container) ausgeblendet – der Code wird erst beim
      Bestätigen erzeugt (MultiplayerController). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -73,57 +74,6 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Issue #83: Aufklappbare Sektion „Erweiterte Einstellungen“
-                 (Server-Adresse). Default zugeklappt; der Pfeil ▸/▾ schaltet
-                 die Sektion (Logik im MultiplayerController). -->
-            <TextView
-                android:id="@+id/online_advanced_toggle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:minHeight="48dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="@string/mp_online_advanced_collapsed"
-                android:textColor="@color/onboarding_ink_soft"
-                android:textSize="14sp" />
-
-            <LinearLayout
-                android:id="@+id/online_server_section"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <!-- Server-Adresse -->
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/mp_online_server_label"
-                    android:textColor="@color/onboarding_ink_soft"
-                    android:textSize="12sp" />
-
-                <EditText
-                    android:id="@+id/online_server"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:background="@drawable/bg_onboarding_input"
-                    android:hint="@string/mp_online_server_hint"
-                    android:inputType="textUri"
-                    android:maxLines="1"
-                    android:importantForAutofill="no"
-                    android:minHeight="48dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="10dp"
-                    android:textColor="@color/onboarding_ink"
-                    android:textColorHint="@color/onboarding_ink_soft"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
             <!-- Anzeigename und Raumcode nebeneinander. Der Zeile dient die
                  Id online_fields_row dem MultiplayerController als Angriffspunkt:
                  Bei großer Systemschrift (font_scale) stellt er sie vertikal,
@@ -132,7 +82,7 @@
                 android:id="@+id/online_fields_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="18dp"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
@@ -214,6 +164,19 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Sichtbare Inline-Validierung des Raumcodes statt nur des
+                 EditText-Fehlericons. -->
+            <TextView
+                android:id="@+id/online_room_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/mp_online_room_invalid"
+                android:textColor="@color/onboarding_destructive"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
             <!-- Issue #83: Host-Hinweis – nur im Host-Modus sichtbar
                  (MultiplayerController blendet ihn ein). -->
             <TextView
@@ -225,6 +188,57 @@
                 android:textColor="@color/onboarding_ink_soft"
                 android:textSize="12sp"
                 android:visibility="gone" />
+
+            <!-- Erst nach den Pflichtfeldern: aufklappbare Server-Optionen.
+                 Default zugeklappt; der Pfeil ▸/▾ schaltet die Sektion
+                 (Logik im MultiplayerController). -->
+            <TextView
+                android:id="@+id/online_advanced_toggle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:minHeight="48dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:text="@string/mp_online_advanced_collapsed"
+                android:textColor="@color/onboarding_ink_soft"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/online_server_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Server-Adresse -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/mp_online_server_label"
+                    android:textColor="@color/onboarding_ink_soft"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/online_server"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_onboarding_input"
+                    android:hint="@string/mp_online_server_hint"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:importantForAutofill="no"
+                    android:minHeight="48dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:textColor="@color/onboarding_ink"
+                    android:textColorHint="@color/onboarding_ink_soft"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
         </LinearLayout>
     </ScrollView>

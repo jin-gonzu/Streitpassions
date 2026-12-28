@@ -230,7 +230,7 @@
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:thumbTint="@color/switch_thumb"
-            android:trackTint="@color/switch_track" />
+            android:track="@drawable/settings_switch_track_bg" />
     </LinearLayout>
 
     <!-- Sonstiges: Debug-Log als Text-Link (nur Debug sichtbar) -->
@@ -289,7 +289,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
                 android:thumbTint="@color/switch_thumb"
-                android:trackTint="@color/switch_track" />
+                android:track="@drawable/settings_switch_track_bg" />
         </LinearLayout>
 
         <TextView
