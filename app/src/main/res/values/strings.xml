@@ -168,7 +168,7 @@
     <!-- Issue #17: kompakter HUD-Status, damit die Schwierigkeit nicht abgeschnitten wird -->
     <string name="zone_turn_computer_difficulty">Computer · %1$s</string>
 
-    <!-- Sichtbare Stapel-Beschriftungen im klassischen Spielfeld -->
+    <!-- Stapel-Kurznamen für Count-Chips, Hinweise und Regeln -->
     <string name="pile_label_hand">Hand</string>
     <string name="pile_label_waste">Ablage</string>
     <string name="pile_label_reserve">Reserve</string>
@@ -214,7 +214,8 @@
     <string name="rules_goal_title">Spielziel</string>
     <string name="rules_goal_text">Streitpatience ist ein Restkarten-Rennen: Wer zuerst alle eigenen Karten vom 13er-Stapel und der Hand abgespielt hat, gewinnt.</string>
     <string name="rules_board_title">Der Tisch</string>
-    <string name="rules_board_text">In der Mitte liegt das Tableau – absteigend und in wechselnder Farbe (z. B. rote 7 auf schwarze 8). Jeder Spieler hat einen Ass-Stapel (pro Farbe aufsteigend ab Ass), einen 13er-Stapel (Reserve) sowie Hand und Ablage.</string>
+    <string name="rules_board_image_desc">Schematischer Spieltisch mit Beschriftungen für Tableau, Ass-Stapel, 13er-Stapel (Reserve), Ablage und Hand.</string>
+    <string name="rules_board_text">Die Grafik zeigt die Stapel – oben für den Gegner, unten für dich. Im Tableau legst du absteigend in wechselnder Farbe (z. B. rote 7 auf schwarze 8). Auf den Ass-Stapel legst du pro Farbe aufsteigend ab Ass.</string>
     <string name="rules_mustplay_title">Pflichtzug</string>
     <string name="rules_mustplay_text">Eine aufgedeckte Handkarte muss sofort gespielt werden, sobald sie auf den Ass-Stapel oder ins Tableau passt. Passt sie nirgendwohin, geht sie auf die eigene Ablage und der Zug endet.</string>
     <string name="rules_stopp_title">Klopfen</string>

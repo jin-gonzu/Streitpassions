@@ -543,7 +543,7 @@ class MainActivity : Activity() {
     /**
      * Dialog „Spielregeln“ (Issue #67) aus dem Überlauf-Menü (⋮) und dem
      * Startmenü: gemeinsame Dialog-Karte, Inhalt aus `rules_content.xml`
-     * (sechs Regel-Sektionen als statischer Text). Der Zurück-Pfeil der
+     * (Regel-Sektionen und beschriftete Tisch-Grafik). Der Zurück-Pfeil der
      * Karte schließt den Dialog.
      */
     private fun showRulesDialog() {

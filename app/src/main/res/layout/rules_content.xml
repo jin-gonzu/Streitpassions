@@ -3,6 +3,8 @@
      in card_content der gemeinsamen Dialog-Karte (dialog_card.xml) eingesetzt.
      Sieben Sektionen (Spielziel, Tisch, Pflichtzug, Stopp, Streit, Remis, Undo),
      jede mit fett gedruckter Überschrift (Ink) und Fließtext (Ink soft).
+     Der Tisch wird zusätzlich durch eine beschriftete Grafik erklärt, damit
+     auf dem Spielfeld selbst keine dauerhaften Spalten-Labels nötig sind.
      Kopf, Hinweis und Zurück-Pfeil liefert die Dialog-Karte. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -36,10 +38,19 @@
         android:textStyle="bold"
         android:textColor="@color/onboarding_ink" />
 
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:adjustViewBounds="true"
+        android:contentDescription="@string/rules_board_image_desc"
+        android:scaleType="fitCenter"
+        android:src="@drawable/rules_board" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="8dp"
         android:text="@string/rules_board_text"
         android:textSize="13sp"
         android:textColor="@color/onboarding_ink_soft" />

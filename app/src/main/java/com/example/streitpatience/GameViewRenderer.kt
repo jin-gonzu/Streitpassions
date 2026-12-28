@@ -30,6 +30,10 @@ internal class GameViewRenderer(private val view: GameView) {
      *  Berechnung in Unit-Tests prüfbar ist. */
     internal data class CardTextSizes(val rankSize: Float, val suitSize: Float)
 
+    /** Ergebnis der Namens-Layoutberechnung: höchstens zwei Zeilen und die dabei
+     *  verwendete Schriftgröße. */
+    internal data class PlayerNameLayout(val lines: List<String>, val textSize: Float)
+
     companion object {
         /** Maximaler Wachstumsfaktor der Karten-Texte bei großer Systemschrift
          *  (Begründung siehe [computeCardTextSizes]). */
@@ -82,6 +86,118 @@ internal class GameViewRenderer(private val view: GameView) {
             val suitW = measure(suitSymbol, suitSize)
             if (suitW > maxW) suitSize *= maxW / suitW
             return CardTextSizes(rankSize, suitSize)
+        }
+
+        /**
+         * Layoutet einen Spielernamen für den freien Zonenbereich. Passt der Name
+         * nicht in eine Zeile, werden höchstens zwei Zeilen verwendet. Erst wenn
+         * auch die Mindestschriftgröße nicht reicht, wird der Text gekürzt.
+         * Die Breitenmessung und das Ellipsize werden injiziert, damit die Logik
+         * ohne Android in Unit-Tests prüfbar bleibt.
+         */
+        internal fun layoutPlayerName(
+            name: String,
+            baseSize: Float,
+            minSize: Float,
+            maxWidth: Float,
+            measure: (String, Float) -> Float,
+            ellipsize: (String, Float, Float) -> String
+        ): PlayerNameLayout {
+            val text = name.trim()
+            if (text.isEmpty() || maxWidth <= 0f) {
+                return PlayerNameLayout(emptyList(), baseSize)
+            }
+            val minimum = minSize.coerceIn(0.1f, baseSize)
+
+            fun wrap(size: Float): List<String> =
+                wrapPlayerName(text, maxWidth, size, measure)
+
+            fun fits(lines: List<String>, size: Float): Boolean =
+                lines.size <= 2 && lines.all { measure(it, size) <= maxWidth + 0.01f }
+
+            val baseLines = wrap(baseSize)
+            if (fits(baseLines, baseSize)) {
+                return PlayerNameLayout(baseLines, baseSize)
+            }
+
+            val minLines = wrap(minimum)
+            if (fits(minLines, minimum)) {
+                // Größte Schrift suchen, bei der der Name noch auf zwei Zeilen passt.
+                var low = minimum
+                var high = baseSize
+                repeat(8) {
+                    val middle = (low + high) / 2f
+                    if (fits(wrap(middle), middle)) low = middle else high = middle
+                }
+                return PlayerNameLayout(wrap(low), low)
+            }
+
+            // Letztes Netz für extrem schmale Views: zwei Zeilen, Rest ellipsisiert.
+            val fallback = listOf(
+                minLines.first(),
+                minLines.drop(1).joinToString(" ")
+            )
+            return PlayerNameLayout(
+                fallback.map { ellipsize(it, minimum, maxWidth) },
+                minimum
+            )
+        }
+
+        /** Bricht Text an Leerzeichen um und teilt überbreite einzelne Wörter. */
+        private fun wrapPlayerName(
+            text: String,
+            maxWidth: Float,
+            size: Float,
+            measure: (String, Float) -> Float
+        ): List<String> {
+            if (measure(text, size) <= maxWidth + 0.01f) return listOf(text)
+            val lines = mutableListOf<String>()
+            var current = ""
+
+            fun flush() {
+                if (current.isNotEmpty()) {
+                    lines += current
+                    current = ""
+                }
+            }
+
+            for (word in text.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (measure(candidate, size) <= maxWidth + 0.01f) {
+                    current = candidate
+                    continue
+                }
+                flush()
+                var remaining = word
+                while (remaining.length > 1 && measure(remaining, size) > maxWidth + 0.01f) {
+                    val prefixLength = fittingPrefixLength(remaining, maxWidth, size, measure)
+                    if (prefixLength == 0) break
+                    lines += remaining.substring(0, prefixLength)
+                    remaining = remaining.substring(prefixLength)
+                }
+                current = remaining
+            }
+            flush()
+            return lines.ifEmpty { listOf(text) }
+        }
+
+        private fun fittingPrefixLength(
+            text: String,
+            maxWidth: Float,
+            size: Float,
+            measure: (String, Float) -> Float
+        ): Int {
+            var low = 0
+            var high = text.length
+            while (low < high) {
+                val middle = (low + high + 1) / 2
+                if (measure(text.substring(0, middle), size) <= maxWidth + 0.01f) {
+                    low = middle
+                } else {
+                    high = middle - 1
+                }
+            }
+            return low
         }
     }
 
@@ -156,43 +272,13 @@ internal class GameViewRenderer(private val view: GameView) {
 
     // ========== Board ==========
 
-    /** Zeichnet die Slot-Umrandungen aller Stapel und die Spaltenlabels. */
+    /** Zeichnet die Slot-Umrandungen aller Stapel. Die Stapel-Erklärung steht
+     *  mit einer Grafik im Regeln-Dialog, nicht dauerhaft auf dem Spielfeld. */
     fun drawPileSlots(canvas: Canvas) {
         for (pile in view.game.allPiles) {
             val pos = view.positions.getValue(pile)
             drawSlot(canvas, pile, pos)
         }
-        drawColumnLabels(canvas)
-    }
-
-    /** Dezente Beschriftung der vier Spalten über der ersten Tableau-Reihe.
-     *  Issue #76 (Board-Beschriftungen): Die Schriftgröße folgt der System-
-     *  Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale 1.0 = exakt
-     *  heutiges Aussehen) und wird pro Label auf die verfügbare Spaltenbreite
-     *  gefittet bzw. bei Bedarf ellipsisiert, damit skalierte Labels nicht in
-     *  benachbarte Labels laufen. */
-    private fun drawColumnLabels(canvas: Canvas) {
-        val y = view.positions.getValue(view.game.tableau[0]).y - 6f * cardU
-        val size = 6.5f * cardU
-        val color = Color.argb(150, 255, 255, 255)
-        // Verfügbare Spaltenbreite: Abstand zur benachbarten Label-Mitte
-        // (BoardLayout legt alle vier Spalten gleich weit auseinander) minus
-        // kleinem Rand pro Seite.
-        val centers = listOf(
-            view.game.tableau[0], view.game.foundations[0],
-            view.game.foundations[4], view.game.tableau[4]
-        ).map { view.positions.getValue(it).x + view.cardW / 2f }.sorted()
-        val pitch = (1 until centers.size).map { centers[it] - centers[it - 1] }.min()
-        val availW = pitch - 2f * cardU
-        fun label(pile: Pile, text: String) {
-            val pos = view.positions.getValue(pile)
-            val (fittedSize, fittedText) = scaledFittedText(text.uppercase(), size, availW)
-            drawText(canvas, fittedText, pos.x + view.cardW / 2f, y, fittedSize, color)
-        }
-        label(view.game.tableau[0], view.context.getString(R.string.pile_label_tableau))
-        label(view.game.foundations[0], view.context.getString(R.string.pile_label_foundation))
-        label(view.game.foundations[4], view.context.getString(R.string.pile_label_foundation))
-        label(view.game.tableau[4], view.context.getString(R.string.pile_label_tableau))
     }
 
     /** Zeichnet die Karten aller Stapel; gezogene/snappende Karten werden ausgelassen. */
@@ -426,16 +512,12 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.typeface = null
     }
 
-    /** Zeichnet die zwei dauerhaften Zonen-Panels (Gegner oben, Spieler unten)
-     *  statt der früheren Trennlinien und Ein-Zonen-Markierung: Geometrie wie
-     *  bisher über [BoardLayout.zoneRect] plus boardTop-Versatz, Rand 4u nach
-     *  innen, Ecken 14u, Füllung board_zone_panel (Spielfeld-Redesign Punkt 1).
-     *  Zentriertes Label = Spielername (view.name wie im End-Screen), 12u,
-     *  Weiß mit 75 % Alpha, Uppercase, Letterspacing – ohne Punkte/Statistik.
-     *  Der Name wird auf den freien Mittelbereich zwischen Reserve (links)
-     *  und Ablage/Hand (rechts) begrenzt: erst begrenzt verkleinert (min. 8u),
-     *  nur wenn er dann noch nicht passt, mit TextUtils.ellipsize gekürzt.
-     *  Die Zone des Spielers am Zug bekommt zusätzlich einen 1.5u-Rand in
+    /** Zeichnet die zwei dauerhaften Zonen-Panels (Gegner oben, Spieler unten).
+     *  Der Spielername steht rechtsbündig im freien Bereich zwischen Reserve
+     *  und Ablage/Hand. Statt ihn symmetrisch zur Panel-Mitte zu begrenzen und
+     *  früh zu kürzen, nutzt er die gesamte freie Breite und bricht bei Bedarf
+     *  auf höchstens zwei Zeilen um. Erst im extremen Fall wird ellipsisiert.
+     *  Die Zone des Spielers am Zug bekommt einen 1.5u-Rand in
      *  board_zone_active_stroke; die inaktive Zone bleibt ohne Rand. */
     fun drawZonePanels(canvas: Canvas) {
         val u = view.width / REF_W
@@ -452,52 +534,47 @@ internal class GameViewRenderer(private val view: GameView) {
                 paint.color = view.context.getColor(R.color.board_zone_active_stroke)
                 canvas.drawRoundRect(rect, radius, radius, paint)
             }
-            paint.style = Paint.Style.FILL
-            paint.textAlign = Paint.Align.CENTER
-            paint.letterSpacing = 0.1f
-            // Breitenbudget: freier Mittelbereich zwischen Reserve (links) und
-            // Ablage/Hand (rechts), symmetrisch zur unveränderten Panel-Mitte,
-            // damit Zeichenposition und Messung zusammenpassen. Gemessen wird
-            // mit derselben Paint (inkl. letterSpacing).
-            val centerX = rect.centerX()
+
             val reserveRight =
                 view.positions.getValue(view.game.reserves[player]).x + view.cardW + 2f * u
-            val pilesLeft = min(
+            val nameRight = min(
                 view.positions.getValue(view.game.wastes[player]).x,
                 view.positions.getValue(view.game.hands[player]).x
             ) - 2f * u
-            val freeWidth = 2f * min(centerX - reserveRight, pilesLeft - centerX)
-            var name = view.name(player).uppercase()
-            // Issue #76 (Board-Beschriftungen): Basisgröße skaliert mit der
-            // System-Schriftgröße ([uiFontScale], Clamp [1.0, 1.3]; font_scale
-            // 1.0 = exakt unverändert); der vorhandene freeWidth-Fit (erst
-            // begrenzt verkleinern, min. 8u, dann ellipsizen) bleibt
-            // unverändert – freie Breite und Nicht-Überlappung haben Vorrang
-            // vor der Skalierung.
-            var size = 12f * u * uiFontScale
-            paint.textSize = size
-            if (freeWidth > 0f) {
-                val width = paint.measureText(name)
-                if (width > freeWidth) {
-                    // Erst begrenzt verkleinern, aber nicht unter 8u …
-                    size = (size * freeWidth / width).coerceIn(8f * u, size)
+            val maxWidth = (nameRight - reserveRight).coerceAtLeast(0f)
+
+            paint.style = Paint.Style.FILL
+            paint.textAlign = Paint.Align.RIGHT
+            paint.letterSpacing = 0.1f
+            val nameLayout = layoutPlayerName(
+                view.name(player).uppercase(),
+                baseSize = 12f * u * uiFontScale,
+                minSize = 9f * u,
+                maxWidth = maxWidth,
+                measure = { text, size ->
                     paint.textSize = size
-                }
-                // … und nur, wenn er dann immer noch nicht passt, kürzen.
-                if (paint.measureText(name) > freeWidth) {
-                    // TextUtils.ellipsize braucht ein TextPaint; die Kopie
-                    // übernimmt Größe/Spacing aus der Paint (gleiche Metrik).
-                    name = TextUtils.ellipsize(
-                        name, TextPaint(paint), freeWidth, TextUtils.TruncateAt.END
+                    paint.measureText(text)
+                },
+                ellipsize = { text, size, width ->
+                    paint.textSize = size
+                    TextUtils.ellipsize(
+                        text, TextPaint(paint), width, TextUtils.TruncateAt.END
                     ).toString()
                 }
-            }
-            paint.color = Color.argb(191, 255, 255, 255)
-            canvas.drawText(
-                name, centerX,
-                rect.centerY() - (paint.descent() + paint.ascent()) / 2f, paint
             )
+            paint.textSize = nameLayout.textSize
+            paint.color = Color.argb(191, 255, 255, 255)
+            if (nameLayout.lines.isNotEmpty()) {
+                val lineHeight = nameLayout.textSize * 1.15f
+                val firstLineY = rect.centerY() -
+                    (nameLayout.lines.size - 1) * lineHeight / 2f -
+                    (paint.ascent() + paint.descent()) / 2f
+                nameLayout.lines.forEachIndexed { index, line ->
+                    canvas.drawText(line, nameRight, firstLineY + index * lineHeight, paint)
+                }
+            }
             paint.letterSpacing = 0f
+            paint.textAlign = Paint.Align.CENTER
         }
     }
 
