@@ -2292,4 +2292,43 @@ class GameTest {
         assertTrue(game.stoppHint)
         assertEquals(9, game.hands[1].top?.rank)
     }
+
+    // ========== Online-Modus: KI-Flags zurücksetzen (Bug „Host spielt gegen den Computer“) ==========
+
+    @Test
+    fun testClearAiModes_ResetsBothFlags() {
+        game.vsAi = true
+        game.aiVsAi = true
+        game.clearAiModes()
+        assertFalse(game.vsAi)
+        assertFalse(game.aiVsAi)
+    }
+
+    @Test
+    fun testClearAiModes_SurvivesNewGame() {
+        // Regression: Der Online-Host startet die Partie mit newGame() –
+        // ein vorheriges vsAi=true darf danach nicht mehr gelten, sonst
+        // zieht die lokale KI für Spieler 1 (isAiTurn) und sperrt die
+        // eigene Eingabe (inputAllowed).
+        game.vsAi = true
+        game.clearAiModes()
+        game.newGame(42L)
+        assertFalse(game.vsAi)
+        assertFalse(game.aiVsAi)
+    }
+
+    @Test
+    fun testClearAiModes_AfterDeserializeOfVsAiState() {
+        // Regression: Der Gast übernimmt den serialisierten Zustand des
+        // Hosts inkl. vsAi – online muss das Flag danach false sein.
+        val hostGame = Game()
+        hostGame.vsAi = true
+        hostGame.newGame(7L)
+        val json = hostGame.serialize()
+        game.deserialize(json, strict = true)
+        assertTrue(game.vsAi) // Flag kommt aus dem Json
+        game.clearAiModes()
+        assertFalse(game.vsAi)
+        assertFalse(game.aiVsAi)
+    }
 }

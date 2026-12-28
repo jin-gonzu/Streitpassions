@@ -133,6 +133,22 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      */
     var aiVsAi: Boolean = false
 
+    /**
+     * Setzt die KI-Modus-Flags ([vsAi], [aiVsAi]) zurück – Online-Partien
+     * werden immer als lokale 2-Spieler-Partie geführt. Ohne diesen
+     * Reset würde ein vor der Online-Session gesetztes `vsAi = true`
+     * (z. B. aus einer vorherigen KI-Partie) im geteilten Game-Objekt
+     * weiter gelten: [BaseGameView.isAiTurn] ließe dann die lokale KI
+     * für Spieler 1 ziehen und [BaseGameView.inputAllowed] sperrte die
+     * eigene Eingabe – der Host spielte gegen den Computer statt gegen
+     * den Gegner. Achtung: [newGame] setzt die Flags bewusst NICHT
+     * zurück (das Startmenü setzt [vsAi] vor jedem lokalen Start selbst).
+     */
+    fun clearAiModes() {
+        vsAi = false
+        aiVsAi = false
+    }
+
     /** Seed der Karteauscheidung dieser Partie; für reproduzierbare Unit-Tests. */
     var gameSeed: Long? = null
         private set

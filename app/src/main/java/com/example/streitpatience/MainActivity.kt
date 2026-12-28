@@ -948,6 +948,11 @@ class MainActivity : Activity() {
             dismissReserveInspect() // Issue #84: neue Partie/Session
             persistence.clearSavedGame() // Online-Stände nicht als Hot-Seat restaurieren
             gameView.localPlayer = localPlayer
+            // Online ist nie eine KI-Partie: Modus-Flags zurücksetzen, sonst
+            // gilt ein vsAi=true aus einer vorherigen Lokalpartie im geteilten
+            // Game-Objekt weiter – die lokale KI zöge dann für Spieler 1 und
+            // die eigene Eingabe wäre gesperrt (Host spielt gegen den Computer).
+            gameView.game.clearAiModes()
             // Online-Namen aus dem hello-Handshake auf die Views anwenden:
             // eigener Name auf den eigenen Spieler-Index, Gegnername auf den anderen.
             val myName = multiplayerManager.localDisplayName
@@ -994,6 +999,11 @@ class MainActivity : Activity() {
                 // Karten-Eindeutigkeit), damit kein präparierter Stand
                 // eingeschmuggelt werden kann.
                 gameView.game.deserialize(gameJson, strict = true)
+                // Der Remote-Zustand trägt vsAi mit – online ist nie eine
+                // KI-Partie, also die Flags nach dem Deserialisieren
+                // zurücksetzen (schützt auch vor einem präparierten
+                // vsAi=true-Zustand des Gegenparts).
+                gameView.game.clearAiModes()
                 // Issue #84: Remote-Zustandsänderung schließt eine offene
                 // Reserve-Inspektion (kein veralteter Inhalt).
                 dismissReserveInspect()
