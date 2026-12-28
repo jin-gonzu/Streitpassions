@@ -9,6 +9,7 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -26,10 +27,21 @@ class SocketPeerTest {
     /** Loopback-Socket-Paar: Server-Seite (Peer) + Client-Seite (Gegenpart). */
     private class Paar(val server: Socket, val client: Socket, val lauscher: ServerSocket)
 
-    private fun paar(): Paar {
+    /**
+     * Optionale kleine Puffer erzwingen, dass ein write() rasch blockiert:
+     * Ohne sie fassen die Loopback-Puffer unter Linux ganze Megabyte-Zeilen,
+     * und Tests, die auf einen blockierten Writer angewiesen sind (volle
+     * Queue -> fehlschlagender POISON-Offer), waeren nicht deterministisch.
+     */
+    private fun paar(sendePufferBytes: Int = 0, empfangsPufferBytes: Int = 0): Paar {
         val lauscher = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
-        val client = Socket(InetAddress.getLoopbackAddress(), lauscher.localPort)
+        val client = Socket()
+        // Empfangspuffer VOR dem Connect setzen, damit das Fenster von
+        // Anfang an klein bleibt.
+        if (empfangsPufferBytes > 0) client.receiveBufferSize = empfangsPufferBytes
+        client.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), lauscher.localPort))
         val server = lauscher.accept()
+        if (sendePufferBytes > 0) server.sendBufferSize = sendePufferBytes
         return Paar(server, client, lauscher)
     }
 
@@ -75,7 +87,9 @@ class SocketPeerTest {
 
     @Test
     fun `volle Zeilen-Queue trennt den Peer statt unbounded Memory zu stapeln`() {
-        val p = paar()
+        // Kleine Puffer: Writer bleibt im write() stecken, damit die Queue
+        // tatsaechlich voll laeuft (siehe paar()).
+        val p = paar(sendePufferBytes = 4096, empfangsPufferBytes = 4096)
         val basisW = SocketPeer.liveWriters.get()
         val basisC = SocketPeer.liveClosers.get()
         try {
@@ -117,7 +131,9 @@ class SocketPeerTest {
 
     @Test
     fun `volle Byte-Queue stapelt nur bis zum Limit und trennt dann`() {
-        val p = paar()
+        // Kleine Puffer: Writer bleibt im write() stecken, damit die Bytes
+        // tatsaechlich aufstauen (siehe paar()).
+        val p = paar(sendePufferBytes = 4096, empfangsPufferBytes = 4096)
         val basisW = SocketPeer.liveWriters.get()
         val basisC = SocketPeer.liveClosers.get()
         try {
@@ -156,7 +172,9 @@ class SocketPeerTest {
 
     @Test
     fun `Writer terminiert auch, wenn der POISON-Offer bei voller Queue fehlschlaegt`() {
-        val p = paar()
+        // Kleine Socket-Puffer, damit der Writer nach Zeile 1 im write()
+        // stecken bleibt (siehe paar()).
+        val p = paar(sendePufferBytes = 4096, empfangsPufferBytes = 4096)
         val basisW = SocketPeer.liveWriters.get()
         val basisC = SocketPeer.liveClosers.get()
         try {
