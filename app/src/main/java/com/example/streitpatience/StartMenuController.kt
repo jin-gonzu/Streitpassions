@@ -8,8 +8,11 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -127,6 +130,8 @@ internal class StartMenuController(
         }
         nameRedInput.addTextChangedListener(nameWatcher)
         nameBlackInput.addTextChangedListener(nameWatcher)
+        finishNameInputOnDone(nameRedInput)
+        finishNameInputOnDone(nameBlackInput)
 
         // Gespeicherte Einstellung anwenden, ohne den Initialzustand als
         // Moduswechsel zu werten (sonst würde "Computer" als Menschenname gemerkt).
@@ -159,6 +164,23 @@ internal class StartMenuController(
         }
 
         return startMenu
+    }
+
+    /** Schließt die Namens-Eingabe bei Done/Enter, ohne den automatischen
+     *  Zweizeiler langer Namen zu verhindern. */
+    private fun finishNameInputOnDone(input: EditText) {
+        input.setOnEditorActionListener { view, actionId, event ->
+            val done = isNameInputDone(
+                actionId,
+                event?.keyCode ?: KeyEvent.KEYCODE_UNKNOWN,
+                event?.action ?: KeyEvent.ACTION_UP
+            )
+            if (!done) return@setOnEditorActionListener false
+            view.clearFocus()
+            val keyboard = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+            true
+        }
     }
 
     /**
@@ -318,6 +340,14 @@ internal class StartMenuController(
     fun selectedAiDifficulty(): AiDifficulty = selectedDifficulty
 
     companion object {
+        /** True, wenn die Editor-Aktion oder Tastatureingabe die Namens-Eingabe
+         *  abschließen soll. Enter wird nur beim Drücken consumed, nicht zusätzlich
+         *  beim Loslassen. */
+        internal fun isNameInputDone(actionId: Int, keyCode: Int, keyAction: Int): Boolean =
+            actionId == EditorInfo.IME_ACTION_DONE ||
+                (keyAction == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER))
+
         /** Anzeigename des Computergegners im Einzelspieler-Modus. */
         const val AI_OPPONENT_NAME = "Computer"
     }
