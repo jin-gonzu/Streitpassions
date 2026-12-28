@@ -502,7 +502,7 @@ class GameView(context: Context) : BaseGameView(context) {
                 // und Überlauf-Menü (⋮); im End-Screen
                 // reagieren sie nicht.
                 val gOver = game.isGameOver()
-                downOnBack = !gOver && backRect.contains(x, y)
+                downOnBack = !gOver && inspectPile == null && backRect.contains(x, y)
                 downOnMenu = !gOver && !downOnBack &&
                     inspectPile == null && menuRect.contains(x, y)
                 // Undo-Button in der Aktionsleiste (Issue #80): nur gegen die KI
@@ -550,6 +550,12 @@ class GameView(context: Context) : BaseGameView(context) {
                     // End-Screen (Issue #4): nur seine beiden Buttons reagieren.
                     // isGameOver() deckt Sieg, Remis und das pausierende Remis-Angebot ab.
                     game.isGameOver() -> handleEndScreenTap(x, y)
+                    // Detail-Overlay offen: beliebiger Tap schließt es – hat Vorrang
+                    // vor allen anderen Aktionen (Zurück, Menü, Undo, Klopfen, Karten).
+                    // UX-Fix: vorher stand dieser Zweig erst nach den downOn*-Checks,
+                    // sodass z. B. der Zurück-Pfeil das Spiel verließ statt das
+                    // Overlay zu schließen.
+                    inspectPile != null -> inspectPile = null
                     // Tap auf den Zurück-Pfeil: zum Startmenü
                     downOnBack && backRect.contains(x, y) -> performTopBarBack()
                     // Tap auf das Überlauf-Menü (⋮): Popup-Menü (Neues Spiel,
@@ -561,8 +567,6 @@ class GameView(context: Context) : BaseGameView(context) {
                     downOnUndo && undoRect.contains(x, y) &&
                         undoRect.contains(drag.touchStart.x, drag.touchStart.y)
                     -> performUndo()
-                    // Detail-Overlay offen: beliebiger Tap schließt es
-                    inspectPile != null -> inspectPile = null
                     // Klopfen („Stopp!“-Ruf) in der unteren Interaktionszeile:
                     // die Claim-Logik (caller = Nicht-Säumiger, claimStopp,
                     // Stopp-Dialog, Sync) liegt in MainActivity (Issue #29b/#23)

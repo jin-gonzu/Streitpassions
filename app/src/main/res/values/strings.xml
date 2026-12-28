@@ -227,6 +227,9 @@
     <!-- Issue #80: Undo-Button (nur gegen den Computer) -->
     <string name="rules_undo_title">Undo</string>
     <string name="rules_undo_text">Nur gegen den Computer: Den letzten Zug nimmst du über den „Undo“-Button in der Aktionsleiste zurück.</string>
+    <!-- UX-Feedback: Aktionsleiste – warum Buttons manchmal ausgegraut sind -->
+    <string name="rules_actions_title">Aktionsleiste</string>
+    <string name="rules_actions_text">Die Buttons unten sind nur aktiv, wenn ihre Aktion gerade möglich ist: „Klopfen“ wird aktiv, sobald der Gegner einen Pflichtzug übersehen hat. „Undo“ ist nur gegen den Computer sichtbar und aktiv, nachdem du einen Zug gemacht hast. Ist ein Button grau, ist die Aktion in dieser Situation regeltechnisch nicht möglich.</string>
     <!-- Ergänzende Erklärungen zentral in der Regeln-/Hilfe-Ansicht -->
     <string name="rules_stats_title">Statistik</string>
     <string name="rules_stats_text">Im Startmenü bedeuten die Kürzel S = Siege, N = Niederlagen und U = Unentschieden.</string>
