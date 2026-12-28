@@ -14,9 +14,9 @@ import android.content.SharedPreferences
  * Multiplayer (multiplayer/) und gespeicherte Spielstände
  * hängen an genau diesen Formaten.
  *
- * Schlüssel und Prefs-Datei sind unverändert übernommen (siehe [PREFS_NAME]
- * und die KEY_-Konstanten), damit bestehende Installationen Punkte, Namen
- * und Spielstand behalten – keine Migration nötig.
+ * Prefs-Datei und vorhandene Schlüssel bleiben kompatibel. Checkpoints sind
+ * seit Version 2 mit einem Format-Flag versehen; unversionierte Alt-Stände
+ * werden beim ersten Restore bewusst verworfen.
  */
 class GameStateStore internal constructor(
     private val prefs: SharedPreferences
@@ -39,19 +39,30 @@ class GameStateStore internal constructor(
         try {
             scores.parse(json)
         } catch (e: Exception) {
-            // Defekte Daten: leerer Punktestand statt Absturz
+            // Defekte Daten: leerer Punktestand statt Absturz oder Teilimport
+            scores.clear()
         }
     }
 
-    fun saveScores() {
-        prefs.edit().putString(KEY_SCORES, scores.serialize()).apply()
+    /** Trägt ein Partieergebnis genau einmal ein und sichert Scores plus ID gemeinsam.
+     * @return true, wenn das Ergebnis neu verbucht wurde. */
+    fun recordResult(
+        resultId: String,
+        nameRed: String,
+        nameBlack: String,
+        winner: Int?
+    ): Boolean {
+        require(resultId.isNotBlank()) { "resultId darf nicht leer sein" }
+        if (prefs.getString(KEY_LAST_RECORDED_RESULT_ID, null) == resultId) return false
+        scores.recordGame(nameRed, nameBlack, winner)
+        prefs.edit()
+            .putString(KEY_SCORES, scores.serialize())
+            .putString(KEY_LAST_RECORDED_RESULT_ID, resultId)
+            .apply()
+        return true
     }
 
-    /** Trägt ein Partieergebnis ein und sichert es dauerhaft. */
-    fun recordResult(nameRed: String, nameBlack: String, winner: Int?) {
-        scores.recordGame(nameRed, nameBlack, winner)
-        saveScores()
-    }
+    fun lastRecordedResultId(): String? = prefs.getString(KEY_LAST_RECORDED_RESULT_ID, null)
 
     fun statsFor(name: String): ScoreStore.PlayerStats = scores.statsFor(name)
 
@@ -124,11 +135,18 @@ class GameStateStore internal constructor(
 
     /**
      * Stellt einen gespeicherten Spielstand in [game] wieder her.
-     * Defekte oder bereits beendete Stände werden verworfen (Key gelöscht).
-     * @return true, wenn eine laufende Partie geladen wurde
+     * Defekte Stände werden verworfen. Beendete Stände werden ebenfalls
+     * geliefert, damit die Activity ihr Ergebnis idempotent nachbuchen kann.
+     * @return true, wenn ein gültiger Checkpoint geladen wurde
      */
     fun restoreSavedGame(game: Game): Boolean {
         val json = prefs.getString(KEY_SAVED_GAME, null) ?: return false
+        if (prefs.getInt(KEY_SAVED_GAME_VERSION, 0) != CHECKPOINT_VERSION) {
+            // Unversionierte Alt-Checkpoints enthalten keinen Lokal/Online-Modus und
+            // werden bewusst verworfen, statt ggf. online als Hot-Seat zu laden.
+            clearSavedGame()
+            return false
+        }
         try {
             game.deserialize(json)
         } catch (e: Exception) {
@@ -136,40 +154,40 @@ class GameStateStore internal constructor(
             clearSavedGame()
             return false
         }
-        if (game.winner != null || game.isDraw) {
-            // Beendete Partie wird nicht wiederhergestellt
-            clearSavedGame()
-            return false
-        }
         return true
     }
 
     /**
-     * Speichert den laufenden Spielstand; beendete Partien werden gelöscht.
-     * Ohne laufende Partie ([gameStarted] false) wird ein vorhandener
-     * Checkpoint verworfen – ein explizit beendetes Spiel darf bei einem
-     * App-Neustart nicht wieder auftauchen.
+     * Speichert einen lokalen Checkpoint einschließlich beendeter Stände für
+     * die Ergebnis-Recovery. Online-Partien ([localRestoreAllowed] false) und
+     * explizit beendete Sitzungen ([gameStarted] false) werden gelöscht.
      */
-    fun saveGameState(game: Game, gameStarted: Boolean) {
+    fun saveGameState(
+        game: Game,
+        gameStarted: Boolean,
+        localRestoreAllowed: Boolean = true
+    ) {
+        val canRestore = localRestoreAllowed && gameStarted
+        if (!canRestore && !prefs.contains(KEY_SAVED_GAME) &&
+            !prefs.contains(KEY_SAVED_GAME_VERSION)
+        ) return
         val editor = prefs.edit()
-        when {
-            game.winner != null || game.isDraw ->
-                // Beendete Partie wird nicht wiederhergestellt
-                editor.remove(KEY_SAVED_GAME)
-            gameStarted ->
-                // Partie läuft (auch wenn sie nur ins Menü zurückgelegt wurde): Stand sichern
-                editor.putString(KEY_SAVED_GAME, game.serialize())
-            else ->
-                // Keine laufende Partie (frisches Startmenü oder explizit
-                // beendet): alten Checkpoint entfernen statt liegen lassen
-                editor.remove(KEY_SAVED_GAME)
+        if (canRestore) {
+            editor.putString(KEY_SAVED_GAME, game.serialize())
+            editor.putInt(KEY_SAVED_GAME_VERSION, CHECKPOINT_VERSION)
+        } else {
+            editor.remove(KEY_SAVED_GAME)
+            editor.remove(KEY_SAVED_GAME_VERSION)
         }
         editor.apply()
     }
 
-    /** Entfernt den gespeicherten Spielstand. */
+    /** Entfernt den gespeicherten Spielstand einschließlich Formatversion. */
     fun clearSavedGame() {
-        prefs.edit().remove(KEY_SAVED_GAME).apply()
+        prefs.edit()
+            .remove(KEY_SAVED_GAME)
+            .remove(KEY_SAVED_GAME_VERSION)
+            .apply()
     }
 
     companion object {
@@ -178,9 +196,12 @@ class GameStateStore internal constructor(
          * für die MainActivity verwendeten (lokaler Klassenname), damit
          * bestehende Installationen ihre Daten behalten.
          */
+        internal const val CHECKPOINT_VERSION = 2
         private const val PREFS_NAME = "MainActivity"
         private const val KEY_SAVED_GAME = "savedGame"
+        private const val KEY_SAVED_GAME_VERSION = "savedGameVersion"
         private const val KEY_SCORES = "scores"
+        private const val KEY_LAST_RECORDED_RESULT_ID = "lastRecordedResultId"
         private const val KEY_NAME_RED = "nameRed"
         private const val KEY_NAME_BLACK = "nameBlack"
         private const val KEY_VS_AI = "vsAi"

@@ -2,6 +2,7 @@ package com.example.streitpatience
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -138,6 +139,22 @@ class ScoreStoreTest {
         assertEquals(0, store.statsFor("Clara").wins)
         assertEquals(1, store.statsFor("Clara").losses)
         assertEquals(1, store.statsFor("Dora").wins)
+    }
+
+    @Test
+    fun testParse_MalformedJsonAfterValidEntry_KeepsPreviousContent() {
+        store.recordGame("Anna", "Ben", 0)
+        val malformed = "[{\"name\":\"Clara\",\"wins\":1,\"losses\":0,\"draws\":0}, kaputt]"
+
+        try {
+            store.parse(malformed)
+            fail("Kaputtes JSON hätte abgelehnt werden müssen")
+        } catch (expected: Exception) {
+            // Erwartet: Der vorherige Stand bleibt unangetastet.
+        }
+
+        assertEquals(1, store.statsFor("Anna").wins)
+        assertEquals(0, store.statsFor("Clara").games)
     }
 
     // ========== NAMENS-NORMALISIERUNG ==========

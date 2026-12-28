@@ -12,7 +12,7 @@ import org.junit.Test
  * MainActivity). Absicherung der garantierten Randbedingungen:
  * - Game.serialize()/deserialize() wird unverändert durchgereicht
  *   (Multiplayer-Sync und gespeicherte Spielstände hängen am Format).
- * - Prefs-Keys und Werteformate bleiben identisch (keine Migration).
+ * - Checkpoints sind versioniert; unversionierte Alt-Stände werden bewusst verworfen.
  */
 class GameStateStoreTest {
 
@@ -76,16 +76,15 @@ class GameStateStoreTest {
     }
 
     @Test
-    fun testSaveGameState_FinishedGame_RemovesSavedGame() {
+    fun testSaveGameState_FinishedGame_KeepsCheckpointForResultRecovery() {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
-        store.saveGameState(Game(), gameStarted = true)
-
         val finished = Game()
         finished.winner = 0
+
         store.saveGameState(finished, gameStarted = true)
 
-        assertNull(prefs.getString("savedGame", null))
+        assertEquals(finished.serialize(), prefs.getString("savedGame", null))
     }
 
     @Test
@@ -113,37 +112,77 @@ class GameStateStoreTest {
     }
 
     @Test
+    fun testRestoreSavedGame_LegacyCheckpointWithoutVersion_IsDiscarded() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        prefs.edit().putString("savedGame", Game().serialize()).apply()
+
+        assertFalse(store.restoreSavedGame(Game()))
+        assertNull(prefs.getString("savedGame", null))
+        assertEquals(0, prefs.getInt("savedGameVersion", 0))
+    }
+
+    @Test
+    fun testSaveGameState_OnlineGame_RemovesLocalCheckpoint() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        val running = Game()
+        store.saveGameState(running, gameStarted = true)
+
+        store.saveGameState(running, gameStarted = true, localRestoreAllowed = false)
+
+        assertNull(prefs.getString("savedGame", null))
+        assertFalse(store.restoreSavedGame(Game()))
+    }
+
+    @Test
     fun testRestoreSavedGame_CorruptJson_ClearsAndReturnsFalse() {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
-        prefs.edit().putString("savedGame", "{kein gueltiges json").apply()
+        prefs.edit().putInt("savedGameVersion", GameStateStore.CHECKPOINT_VERSION).putString("savedGame", "{kein gueltiges json").apply()
 
         assertFalse(store.restoreSavedGame(Game()))
         assertNull(prefs.getString("savedGame", null))
     }
 
     @Test
-    fun testRestoreSavedGame_FinishedGame_ClearsAndReturnsFalse() {
+    fun testLoadScores_CorruptJsonAfterValidEntry_LeavesEmptyScores() {
+        val prefs = InMemoryPrefs()
+        prefs.edit().putString(
+            "scores",
+            "[{\"name\":\"Anna\",\"wins\":1,\"losses\":0,\"draws\":0}, kaputt]"
+        ).apply()
+        val store = GameStateStore(prefs)
+
+        store.loadScores()
+
+        assertEquals(0, store.statsFor("Anna").games)
+    }
+
+    @Test
+    fun testRestoreSavedGame_FinishedGame_ReturnsStateForResultRecovery() {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
         val finished = Game()
         finished.winner = 1
-        prefs.edit().putString("savedGame", finished.serialize()).apply()
+        prefs.edit().putInt("savedGameVersion", GameStateStore.CHECKPOINT_VERSION).putString("savedGame", finished.serialize()).apply()
+        val restored = Game()
 
-        assertFalse(store.restoreSavedGame(Game()))
-        assertNull(prefs.getString("savedGame", null))
+        assertTrue(store.restoreSavedGame(restored))
+        assertEquals(1, restored.winner)
     }
 
     @Test
-    fun testRestoreSavedGame_Draw_ClearsAndReturnsFalse() {
+    fun testRestoreSavedGame_Draw_ReturnsStateForResultRecovery() {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
         val drawn = Game()
         drawn.isDraw = true
-        prefs.edit().putString("savedGame", drawn.serialize()).apply()
+        prefs.edit().putInt("savedGameVersion", GameStateStore.CHECKPOINT_VERSION).putString("savedGame", drawn.serialize()).apply()
+        val restored = Game()
 
-        assertFalse(store.restoreSavedGame(Game()))
-        assertNull(prefs.getString("savedGame", null))
+        assertTrue(store.restoreSavedGame(restored))
+        assertTrue(restored.isDraw)
     }
 
     // ========== Punktestand ==========
@@ -153,7 +192,7 @@ class GameStateStoreTest {
         val prefs = InMemoryPrefs()
         val store = GameStateStore(prefs)
 
-        store.recordResult("Anna", "Ben", winner = 0)
+        store.recordResult("game-1", "Anna", "Ben", winner = 0)
 
         val json = prefs.getString("scores", null)
         assertTrue(json != null && json.contains("\"name\":\"Anna\""))
@@ -164,13 +203,38 @@ class GameStateStoreTest {
     @Test
     fun testLoadScores_RestoresFromPreviouslyWrittenJson() {
         val prefs = InMemoryPrefs()
-        GameStateStore(prefs).recordResult("Anna", "Ben", winner = 0)
+        GameStateStore(prefs).recordResult("game-1", "Anna", "Ben", winner = 0)
 
         val reloaded = GameStateStore(prefs)
         reloaded.loadScores()
 
         assertEquals(1, reloaded.statsFor("Anna").wins)
         assertEquals(1, reloaded.statsFor("Ben").losses)
+    }
+
+    @Test
+    fun testRecordResult_SameIdAfterReload_CountsOnlyOnce() {
+        val prefs = InMemoryPrefs()
+        GameStateStore(prefs).recordResult("game-1", "Anna", "Ben", winner = 0)
+        val reloaded = GameStateStore(prefs)
+        reloaded.loadScores()
+
+        assertFalse(reloaded.recordResult("game-1", "Anna", "Ben", winner = 0))
+
+        assertEquals(1, reloaded.statsFor("Anna").wins)
+        assertEquals(1, reloaded.statsFor("Ben").losses)
+        assertEquals("game-1", reloaded.lastRecordedResultId())
+    }
+
+    @Test
+    fun testRecordResult_DifferentId_CountsAgain() {
+        val store = GameStateStore(InMemoryPrefs())
+        assertTrue(store.recordResult("game-1", "Anna", "Ben", winner = 0))
+
+        assertTrue(store.recordResult("game-2", "Anna", "Ben", winner = 0))
+
+        assertEquals(2, store.statsFor("Anna").wins)
+        assertEquals(2, store.statsFor("Ben").losses)
     }
 
     @Test

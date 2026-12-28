@@ -91,7 +91,7 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
       - name: Unit-Tests und Lint ausführen
-        run: ./gradlew testDebugUnitTest lintDebug
+        run: ./gradlew testDebugUnitTest :server:test lintDebug
 
       - name: Release-APK bauen
         run: ./gradlew assembleRelease -PVERSION_CODE=${{ steps.version.outputs.version_code }} -PVERSION_NAME=${{ steps.version.outputs.version }}

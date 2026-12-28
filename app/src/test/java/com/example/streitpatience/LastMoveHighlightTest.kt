@@ -116,6 +116,19 @@ class LastMoveHighlightTest {
     }
 
     @Test
+    fun newGameAfterDeserialize_clearsPreviousHighlight() {
+        giveAce(1)
+        assertTrue(game.move(game.hands[1], game.foundations[0]))
+        val restored = Game.emptyState()
+        restored.deserialize(game.serialize())
+        assertNotNull(restored.lastMove)
+
+        restored.newGame(42L)
+
+        assertNull(restored.lastMove)
+    }
+
+    @Test
     fun oldSerializedFormat_withoutLastMove_stillDeserializes() {
         giveAce(0)
         assertTrue(game.move(game.hands[0], game.foundations[0]))

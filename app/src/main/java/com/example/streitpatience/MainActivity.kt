@@ -97,7 +97,7 @@ class MainActivity : Activity() {
         reserveInspectDialogs = ReserveInspectDialogController(this)
 
         wireMultiplayerCallbacks()
-        gameView.onGameEnd = { winner -> recordResult(winner) }
+        gameView.onGameEnd = { recordFinishedGame() }
         // TopBar des klassischen Layouts (Issue #29, Design-Skizze des Users):
         // Zurück-Pfeil öffnet den Sicherheits-Dialog, Überlauf-Menü das Popup
         gameView.onBackClick = { showExitConfirmDialog() }
@@ -254,6 +254,7 @@ class MainActivity : Activity() {
 
     private fun showStartMenu() {
         multiplayerController.endSession()
+        gameStarted = false
         // Debug-Modus KI vs KI beenden, wenn ins Menü gewechselt wird
         gameView.game.aiVsAi = false
         // Laufende KI anhalten, solange das Menü offen ist
@@ -640,9 +641,7 @@ class MainActivity : Activity() {
      */
     private fun startNewGameFromMenu() {
         dismissReserveInspect() // Issue #84: neues Spiel
-        val mpState = multiplayerManager.state.value
-        val onlineSession = mpState is MultiplayerManager.UiState.Playing ||
-            mpState is MultiplayerManager.UiState.ReconnectWaiting
+        val onlineSession = isOnlineSession()
         if (onlineSession && !multiplayerManager.isRoomHost) {
             multiplayerManager.requestNewGame()
             return
@@ -657,11 +656,26 @@ class MainActivity : Activity() {
 
     // ========== Punktestand-Persistenz ==========
 
-    /** Speichert das Ergebnis einer beendeten Partie dauerhaft. */
-    private fun recordResult(winner: Int?) {
-        dismissReserveInspect() // Issue #84: Partieende schließt die Inspektion
-        gameStarted = false // Partie beendet: laufenden Spielstand nicht mehr sichern
-        persistence.recordResult(playerRed, playerBlack, winner)
+    /** Stabile ID über JSON, Parcel und Prozess-Neustarts hinweg. */
+    private fun resultId(game: Game): String = "${game.gameSeed}:${game.startedAtMs}"
+
+    /** Online-Namen kommen aus dem Handshake, lokale Namen aus dem Startmenü. */
+    private fun displayName(player: Int): String =
+        if (isOnlineSession()) gameView.name(player)
+        else if (player == 0) playerRed else playerBlack
+
+    /** Verbucht einen Endstand genau einmal und entfernt seinen Recovery-Checkpoint. */
+    private fun recordFinishedGame() {
+        val game = gameView.game
+        if (game.aiVsAi || (game.winner == null && !game.isDraw)) return
+        dismissReserveInspect()
+        persistence.recordResult(
+            resultId(game),
+            displayName(0),
+            displayName(1),
+            game.winner
+        )
+        persistence.clearSavedGame()
     }
 
     /**
@@ -672,7 +686,8 @@ class MainActivity : Activity() {
      */
     private fun endScreenScoreSummary(): String? {
         val g = gameView.game
-        val pending = g.winner != null || g.isDraw
+        val pending = (g.winner != null || g.isDraw) &&
+            resultId(g) != persistence.lastRecordedResultId()
         val winner = g.winner
         fun statsFor(name: String, index: Int): ScoreStore.PlayerStats {
             val stats = persistence.statsFor(name)
@@ -683,8 +698,8 @@ class MainActivity : Activity() {
                 else -> stats.copy(losses = stats.losses + 1)
             }
         }
-        val red = statsFor(playerRed, 0)
-        val black = statsFor(playerBlack, 1)
+        val red = statsFor(displayName(0), 0)
+        val black = statsFor(displayName(1), 1)
         if (red.games == 0 && black.games == 0) return null
         return listOf(
             getString(R.string.menu_score_format, red.name, red.wins, red.losses, red.draws),
@@ -873,6 +888,11 @@ class MainActivity : Activity() {
     private fun loadSavedGame(): Boolean {
         val g = gameView.game
         if (!persistence.restoreSavedGame(g)) return false
+        if (g.winner != null || g.isDraw) {
+            // Recovery nach Prozess-Tod: Ergebnis nachbuchen, nicht als neue Partie laden.
+            recordFinishedGame()
+            return false
+        }
         // Laufende Partie direkt wieder aufnehmen (ohne Startmenü)
         startMenuController.startMenu.visibility = View.GONE
         // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
@@ -889,9 +909,20 @@ class MainActivity : Activity() {
         return true
     }
 
-    /** Speichert den laufenden Spielstand (beendete Partien werden gelöscht). */
+    /** True während einer Online-Partie einschließlich Reconnect-Warten. */
+    private fun isOnlineSession(): Boolean {
+        val state = multiplayerManager.state.value
+        return state is MultiplayerManager.UiState.Playing ||
+            state is MultiplayerManager.UiState.ReconnectWaiting
+    }
+
+    /** Speichert nur lokale Partien als restaurierbaren Checkpoint. */
     private fun saveGameState() {
-        persistence.saveGameState(gameView.game, gameStarted)
+        persistence.saveGameState(
+            gameView.game,
+            gameStarted,
+            localRestoreAllowed = !isOnlineSession()
+        )
     }
 
     override fun onPause() {
@@ -915,6 +946,7 @@ class MainActivity : Activity() {
     private fun wireMultiplayerCallbacks() {
         multiplayerManager.onSessionStarted = { localPlayer, resume ->
             dismissReserveInspect() // Issue #84: neue Partie/Session
+            persistence.clearSavedGame() // Online-Stände nicht als Hot-Seat restaurieren
             gameView.localPlayer = localPlayer
             // Online-Namen aus dem hello-Handshake auf die Views anwenden:
             // eigener Name auf den eigenen Spieler-Index, Gegnername auf den anderen.
@@ -973,6 +1005,7 @@ class MainActivity : Activity() {
                     drawDialog?.dismiss()
                     drawDialog = null
                 }
+                recordFinishedGame()
             } catch (e: Exception) {
                 // Ungültiger Zustand: ignorieren, nächster Zug synchronisiert erneut
                 Log.w("MainActivity", "Ungültiger Remote-Spielzustand verworfen", e)
@@ -1007,8 +1040,12 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        // Parcelable sichert zusätzlich Zug-Historie (Rückgängig) und Stopp-Status
-        outState.putParcelable(KEY_GAME_STATE, gameView.game)
+        val onlineSession = isOnlineSession()
+        outState.putInt(KEY_STATE_VERSION, STATE_VERSION)
+        outState.putBoolean(KEY_ONLINE_SESSION, onlineSession)
+        // Parcelable sichert zusätzlich Zug-Historie (Rückgängig) und Stopp-Status.
+        // Online-Stände dürfen nicht ohne Sitzungsmodus restauriert werden.
+        if (!onlineSession) outState.putParcelable(KEY_GAME_STATE, gameView.game)
         outState.putString(KEY_NAME_RED, playerRed)
         outState.putString(KEY_NAME_BLACK, playerBlack)
         outState.putBoolean(KEY_IN_MENU, startMenuController.startMenu.visibility == View.VISIBLE)
@@ -1022,6 +1059,17 @@ class MainActivity : Activity() {
         gameView.setPlayerNames(playerRed, playerBlack)
         startMenuController.nameRedInput.setText(playerRed)
         startMenuController.nameBlackInput.setText(playerBlack)
+        if (savedInstanceState.getInt(KEY_STATE_VERSION, 0) != STATE_VERSION ||
+            savedInstanceState.getBoolean(KEY_ONLINE_SESSION, false)
+        ) {
+            // Alt-Stände haben kein Modus-Flag; Online-Stände haben keine
+            // lokale Restore-Berechtigung. In beiden Fällen sicher ins Menü.
+            persistence.clearSavedGame()
+            gameStarted = false
+            gameView.localPlayer = null
+            startMenuController.startMenu.visibility = View.VISIBLE
+            return
+        }
         val inMenu = savedInstanceState.getBoolean(KEY_IN_MENU, true)
         gameStarted = savedInstanceState.getBoolean(KEY_GAME_STARTED, false)
         startMenuController.startMenu.visibility = if (inMenu) View.VISIBLE else View.GONE
@@ -1032,6 +1080,13 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             // Defekter Zustand: neues Spiel statt Absturz
             gameView.game.newGame()
+        }
+        if (gameView.game.winner != null || gameView.game.isDraw) {
+            // Endstand nach Prozess-Tod nur noch idempotent verbuchen.
+            recordFinishedGame()
+            gameStarted = false
+            startMenuController.startMenu.visibility = View.VISIBLE
+            return
         }
         // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
         startMenuController.setVsAi(gameView.game.vsAi)
@@ -1079,6 +1134,9 @@ class MainActivity : Activity() {
         // Extra für den Join-Link (App Link „Partie teilen“), den
         // SplashActivity an diese Activity durchreicht
         const val EXTRA_JOIN_LINK = "joinLink"
+        private const val STATE_VERSION = 2
+        private const val KEY_STATE_VERSION = "stateVersion"
+        private const val KEY_ONLINE_SESSION = "onlineSession"
 
         // Keys des savedInstanceState-Bundles (nicht SharedPreferences;
         // persistente Prefs-Keys liegen in GameStateStore)

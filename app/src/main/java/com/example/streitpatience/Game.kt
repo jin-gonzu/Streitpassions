@@ -200,6 +200,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     private fun newGameInternal(rng: Random, seed: Long?) {
         allPiles.forEach { it.cards.clear() }
         moveHistory.clear()
+        deserializedLastMove = null
         if (BuildConfig.DEBUG) {
             GameLog.clear()
             seed?.let { GameLog.add("Spiel-Seed: $it") }

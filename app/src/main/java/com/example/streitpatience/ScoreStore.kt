@@ -72,19 +72,33 @@ class ScoreStore {
         return array.toString()
     }
 
-    /** Ersetzt den Inhalt durch den Zustand aus einem serialize()-String. */
+    /** Ersetzt den Inhalt durch den Zustand aus einem serialize()-String.
+     * Bei ungültigem JSON bleibt der bisherige Inhalt unverändert. */
     fun parse(json: String) {
-        wins.clear()
-        losses.clear()
-        draws.clear()
+        val parsedWins = mutableMapOf<String, Int>()
+        val parsedLosses = mutableMapOf<String, Int>()
+        val parsedDraws = mutableMapOf<String, Int>()
         val array = JSONArray(json)
         for (i in 0 until array.length()) {
             val o = array.getJSONObject(i)
             val name = o.getString("name")
-            if (o.optInt("wins", 0) > 0) wins[name] = o.getInt("wins")
-            if (o.optInt("losses", 0) > 0) losses[name] = o.getInt("losses")
-            if (o.optInt("draws", 0) > 0) draws[name] = o.getInt("draws")
+            if (o.optInt("wins", 0) > 0) parsedWins[name] = o.getInt("wins")
+            if (o.optInt("losses", 0) > 0) parsedLosses[name] = o.getInt("losses")
+            if (o.optInt("draws", 0) > 0) parsedDraws[name] = o.getInt("draws")
         }
+        wins.clear()
+        wins.putAll(parsedWins)
+        losses.clear()
+        losses.putAll(parsedLosses)
+        draws.clear()
+        draws.putAll(parsedDraws)
+    }
+
+    /** Entfernt alle gespeicherten Ergebnisse. */
+    fun clear() {
+        wins.clear()
+        losses.clear()
+        draws.clear()
     }
 
     companion object {
