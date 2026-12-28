@@ -29,6 +29,10 @@
 - **Headless-KI-Simulationen:** KI-gegen-KI-Läufe mit reproduzierbaren Seeds, `REMIS`-/`LIMIT`-Zustandsberichten und Fortschrittsdiagnose über `simulate-ai.sh` und die Presets in `simulations/`.
 - **Selbst-Update-System:** Prüft beim Start auf neue GitHub-Releases, lädt die APK per `DownloadManager` herunter, verifiziert die SHA256-Prüfsumme gegen `version.json` und installiert über den `FileProvider`
 
+## Barrierefreiheit
+
+**TalkBack und andere Screenreader werden derzeit nicht unterstützt.** Insbesondere das selbst gezeichnete Spielfeld (`GameView`) ist nicht vollständig für Screenreader zugänglich; Karten, Stapel und Spielaktionen können nicht zuverlässig vorgelesen oder bedient werden. Die App ist daher aktuell nicht für die Nutzung mit TalkBack ausgelegt.
+
 ## Screenshots
 
 <table>
