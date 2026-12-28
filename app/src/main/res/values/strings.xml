@@ -251,8 +251,13 @@
     <string name="reserve_inspect_icon">13</string>
     <string name="reserve_inspect_title">13er-Stapel %1$s – %2$d Karten</string>
     <string name="reserve_inspect_card_face">%1$s %2$s</string>
-    <string name="reserve_inspect_opponent">Gegner</string>
-    <string name="reserve_inspect_faceup_count">Offen: %1$d Karten</string>
-    <string name="reserve_inspect_facedown_count">Verdeckt: %1$d Karten</string>
+    <plurals name="reserve_inspect_faceup_count">
+        <item quantity="one">Offen: %1$d Karte</item>
+        <item quantity="other">Offen: %1$d Karten</item>
+    </plurals>
+    <plurals name="reserve_inspect_facedown_count">
+        <item quantity="one">Verdeckt: %1$d Karte</item>
+        <item quantity="other">Verdeckt: %1$d Karten</item>
+    </plurals>
     <string name="reserve_inspect_no_faceup">Keine aufgedeckten Karten</string>
 </resources>

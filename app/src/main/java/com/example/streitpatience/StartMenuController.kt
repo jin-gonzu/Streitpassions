@@ -60,8 +60,10 @@ internal class StartMenuController(
     private lateinit var difficultyButtons: Map<AiDifficulty, TextView>
     private lateinit var highscoresList: LinearLayout
 
-    /** Zuletzt eigetippter Name von Schwarz (wird beim Umschalten auf KI gemerkt). */
-    var lastBlackName = ScoreStore.DEFAULT_BLACK
+    /** Zuletzt eigetippter Name von Schwarz (wird beim Umschalten auf KI gemerkt).
+     *  Im initialen KI-Modus ist der gespeicherte Name "Computer" noch kein
+     *  menschlicher Name – dann gilt der normale Schwarz-Standard. */
+    var lastBlackName = if (initialVsAi) ScoreStore.DEFAULT_BLACK else initialNameBlack
 
     /** Aktueller Modus: true = Einzelspieler gegen Computer (innerer Zustand statt CheckBox). */
     private var vsAi = false
@@ -126,7 +128,9 @@ internal class StartMenuController(
         nameRedInput.addTextChangedListener(nameWatcher)
         nameBlackInput.addTextChangedListener(nameWatcher)
 
-        // Gespeicherte Einstellung anwenden (wie bisher vsAiToggle.isChecked = initialVsAi)
+        // Gespeicherte Einstellung anwenden, ohne den Initialzustand als
+        // Moduswechsel zu werten (sonst würde "Computer" als Menschenname gemerkt).
+        vsAi = initialVsAi
         applyVsAi(initialVsAi)
 
         startMenu.findViewById<View>(R.id.menu_start_game).setOnClickListener { onStartGame() }
@@ -159,17 +163,23 @@ internal class StartMenuController(
 
     /**
      * Wendet den Einzelspieler-Modus an (früher der Checked-Change-Listener
-     * der Checkbox): Namen merken/Computer eintragen, Eingabe sperren,
-     * Schwierigkeit ein-/ausblenden, Anzeige aktualisieren. Logik identisch.
+     * der Checkbox): Beim tatsächlichen Moduswechsel menschlichen Namen merken
+     * bzw. wiederherstellen, Computer eintragen, Eingabe sperren, Schwierigkeit
+     * ein-/ausblenden und die Anzeige aktualisieren.
      */
     private fun applyVsAi(ai: Boolean) {
-        vsAi = ai
-        if (ai) {
+        val modeChanged = ai != vsAi
+        if (modeChanged && ai) {
+            // Nur beim tatsächlichen Wechsel von 2 Spielern zur KI den
+            // aktuellen menschlichen Namen merken.
             lastBlackName = nameBlackInput.text.toString()
+        }
+        if (ai) {
             nameBlackInput.setText(AI_OPPONENT_NAME)
-        } else {
+        } else if (modeChanged) {
             nameBlackInput.setText(lastBlackName)
         }
+        vsAi = ai
         nameBlackInput.isEnabled = !ai
         nameBlackInput.alpha = if (ai) 0.85f else 1f
         val difficultyVisibility = if (ai) View.VISIBLE else View.GONE

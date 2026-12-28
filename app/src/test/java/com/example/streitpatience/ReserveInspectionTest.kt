@@ -107,14 +107,15 @@ class ReserveInspectionTest {
     }
 
     @Test
-    fun gridRows_marksOpponentCards() {
+    fun gridRows_keepCardsRegardlessOfOwner() {
         val reserve = reserveOf(0)
         // unten nach oben: eigene 5, Gegner-7, eigene 8 → oberste zuerst: 8, 7, 5
         reserve.cards.addAll(
             listOf(ownCard(5, faceUp = true), opponentCard(7, faceUp = true), ownCard(8, faceUp = true))
         )
         val cells = reserve.reserveInspection().gridRows(4).flatten()
-        assertEquals(listOf(false, true, false), cells.map { it.isOpponent })
+        assertEquals(listOf(8, 7, 5), cells.map { it.card.rank })
+        assertEquals(listOf(0, 1, 0), cells.map { it.card.owner })
     }
 
     @Test
@@ -162,11 +163,12 @@ class ReserveInspectionTest {
     // ========== Issue #84: TalkBack-Beschriftung (reine Funktionen) ==========
 
     @Test
-    fun speechLabel_ownCard_andOpponentCard() {
-        val own = ReserveInspectCell(ownCard(8, faceUp = true), isOpponent = false)
+    fun speechLabel_sameFormatWithoutOpponentMarking() {
+        val own = ReserveInspectCell(ownCard(8, faceUp = true))
         assertEquals("Herz 8, aufgedeckt", own.speechLabel())
-        val opponent = ReserveInspectCell(opponentCard(12, faceUp = true), isOpponent = true)
-        assertEquals("Pik Dame, aufgedeckt, Gegner-Karte", opponent.speechLabel())
+        val opponent = ReserveInspectCell(opponentCard(12, faceUp = true))
+        assertEquals("Pik Dame, aufgedeckt", opponent.speechLabel())
+        assertFalse(opponent.speechLabel().contains("Gegner"))
     }
 
     @Test

@@ -9,13 +9,11 @@ package com.example.streitpatience
  * der Dialog-Footer zeigt nur „Offen: N Karten“ und „Verdeckt: M Karten“.
  * Verdeckte Karten werden grundsätzlich NUR als Anzahl gezählt, nie mit
  * Identität (Farbe/Rang) angezeigt. Aufgedeckte Karten sind dagegen ohnehin
- * offen auf dem Tisch sichtbar und werden vollständig mit Identität angezeigt
- * – eigene wie gegnerische ([faceUpCards], oberste zuerst); aufgedeckte
- * Gegner-Karten zusätzlich klar als „Gegner“ gekennzeichnet.
+ * offen auf dem Tisch sichtbar und werden vollständig mit Identität, aber
+ * ohne zusätzliche Besitzer-Markierung angezeigt ([faceUpCards], oberste
+ * zuerst).
  */
 data class ReserveInspection(
-    /** Besitzer des 13er-Stapels (0 = Rot, 1 = Schwarz). */
-    val owner: Int,
     /** Gesamtanzahl der Karten auf dem Stapel. */
     val totalCount: Int,
     /** Alle aufgedeckten Karten, oberste zuerst (mit Identität – öffentlich). */
@@ -36,7 +34,6 @@ fun Pile.reserveInspection(): ReserveInspection {
     val faceUp = cards.reversed().filter { it.faceUp }
     val faceDown = cards.filter { !it.faceUp }
     return ReserveInspection(
-        owner = this.owner,
         totalCount = cards.size,
         faceUpCards = faceUp,
         faceDownCount = faceDown.size

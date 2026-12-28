@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -22,10 +21,10 @@ import android.widget.TextView
  *
  * Inhalt (Ist-Zustand siehe [ReserveInspection]): Titel mit Besitzer und
  * Gesamtanzahl, scrollbares Raster aller AUFGEDECKTEN Karten (oberste zuerst,
- * feste Kartenbreite, 4 Spalten, aufgedeckte Gegner-Karten klar als „Gegner“
- * gekennzeichnet), Footer mit „Offen: N Karten“ / „Verdeckt: M Karten“ –
- * verdeckte Karten nur als Anzahl (verdeckte Gegner-Karten kommen regulär
- * nicht vor). Rein lesend: Der Dialog verändert den Spielzustand nie.
+ * feste Kartenbreite, 4 Spalten, ohne zusätzliche Besitzer-Markierung),
+ * Footer mit „Offen: N Karten“ / „Verdeckt: M Karten“ – verdeckte Karten nur
+ * als Anzahl (verdeckte Gegner-Karten kommen regulär nicht vor). Rein lesend:
+ * Der Dialog verändert den Spielzustand nie.
  *
  * Veralteter Inhalt: Der Dialog zeigt einen Snapshot zum Öffnungszeitpunkt.
  * MainActivity schließt ihn bei jeder Spielzustands-Änderung über
@@ -33,9 +32,8 @@ import android.widget.TextView
  * Partieende), damit nie veraltete Daten sichtbar bleiben – das frühere
  * Canvas-Overlay las bei jedem Frame live aus dem Spielzustand.
  *
- * TalkBack: Titel, jede Karten-View (z. B. „Herz 8, aufgedeckt“ / „…,
- * Gegner-Karte“), die Anzahlen-Texte und der Schließen-Button sind sprechend
- * beschriftet.
+ * TalkBack: Titel, jede Karten-View (z. B. „Herz 8, aufgedeckt“), die
+ * Anzahlen-Texte und der Schließen-Button sind sprechend beschriftet.
  */
 class ReserveInspectDialogController(private val activity: Activity) {
 
@@ -65,10 +63,17 @@ class ReserveInspectDialogController(private val activity: Activity) {
 
         // Footer (PO-Entscheidung #84): nur noch Offen/Verdeckt-Anzahlen –
         // verdeckte Karten grundsätzlich nur als Anzahl, nie mit Identität.
+        val faceUpCount = inspection.faceUpCards.size
         dialog.findViewById<TextView>(R.id.reserve_inspect_faceup).text =
-            activity.getString(R.string.reserve_inspect_faceup_count, inspection.faceUpCards.size)
+            activity.resources.getQuantityString(
+                R.plurals.reserve_inspect_faceup_count, faceUpCount, faceUpCount
+            )
         dialog.findViewById<TextView>(R.id.reserve_inspect_facedown).text =
-            activity.getString(R.string.reserve_inspect_facedown_count, inspection.faceDownCount)
+            activity.resources.getQuantityString(
+                R.plurals.reserve_inspect_facedown_count,
+                inspection.faceDownCount,
+                inspection.faceDownCount
+            )
 
         dialog.findViewById<Button>(R.id.reserve_inspect_close).setOnClickListener {
             dialog.dismiss()
@@ -134,7 +139,7 @@ class ReserveInspectDialogController(private val activity: Activity) {
         }
     }
 
-    /** Eine Raster-Zelle: Karten-TextView (+ „Gegner“-Label bei Gegner-Karten). */
+    /** Eine Raster-Zelle mit einer Karten-TextView. */
     private fun buildCell(cell: ReserveInspectCell, cardW: Int, cardH: Int): LinearLayout {
         val card = cell.card
         val cellLayout = LinearLayout(activity)
@@ -169,18 +174,6 @@ class ReserveInspectDialogController(private val activity: Activity) {
         // TalkBack: sprechende Beschriftung statt nur Rang + Suit-Symbol
         cardView.contentDescription = cell.speechLabel()
         cellLayout.addView(cardView)
-
-        if (cell.isOpponent) {
-            val label = TextView(activity)
-            label.text = activity.getString(R.string.reserve_inspect_opponent)
-            label.setTextColor(activity.getColor(R.color.onboarding_terracotta))
-            label.textSize = 10f
-            label.gravity = Gravity.CENTER_HORIZONTAL
-            // Die Gegner-Information steht bereits im contentDescription der
-            // Karte – das Label nicht doppelt ansagen.
-            label.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            cellLayout.addView(label)
-        }
         return cellLayout
     }
 
