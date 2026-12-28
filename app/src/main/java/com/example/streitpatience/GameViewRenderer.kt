@@ -88,6 +88,12 @@ internal class GameViewRenderer(private val view: GameView) {
             return CardTextSizes(rankSize, suitSize)
         }
 
+        /** Foundation-Platzhalter: Schwarze Suits mit Text-Variation-Selector,
+         *  damit Android sie nicht als dunkle Color-Emoji statt einfärbbarem
+         *  Text rendert. Rote Suits bleiben unverändert. */
+        internal fun foundationSymbol(suit: Suit): String =
+            if (suit.isRed) suit.symbol else suit.symbol + "\uFE0E"
+
         /**
          * Layoutet einen Spielernamen für den freien Zonenbereich. Passt der Name
          * nicht in eine Zeile, werden höchstens zwei Zeilen verwendet. Erst wenn
@@ -781,7 +787,8 @@ internal class GameViewRenderer(private val view: GameView) {
     /** Slot (Spielfeld-Redesign Punkte 2/3): Foundation-Stapel bekommen einen
      *  Sockel (Füllung board_socket, Ecken cardW * 0.09) mit zentriertem
      *  Suit-Wasserzeichen statt des normalen Umrisses – HERZ/KARO in
-     *  card_text_red (Alpha 110), KREUZ/PIK in Weiß (Alpha 80). Alle übrigen
+     *  card_text_red (Alpha 110), KREUZ/PIK mit Text-Variation-Selector in
+     *  Weiß (Alpha 160), damit sie nicht als dunkle Color-Emoji erscheinen. Alle übrigen
      *  Slots nur ein einzelner dezenter Rahmen (Weiß Alpha 60, 1.5u). Das
      *  ungültige Ziel während des Snap-Hinweises bleibt rot (drawRoundRect
      *  mit Karten-Eckenradius). */
@@ -800,10 +807,10 @@ internal class GameViewRenderer(private val view: GameView) {
             paint.textSize = view.cardW * 0.5f
             paint.color = if (suit.isRed)
                 BaseGameView.withAlpha(view.context.getColor(R.color.card_text_red), 110)
-            else Color.argb(80, 255, 255, 255)
+            else Color.argb(160, 255, 255, 255)
             // Vertikal zentrieren: Text wird von der Baseline gezeichnet
             val yOffset = (view.cardH - paint.textSize) / 2f + paint.textSize * 0.25f
-            canvas.drawText(suit.symbol, pos.x + view.cardW / 2f, pos.y + yOffset, paint)
+            canvas.drawText(foundationSymbol(suit), pos.x + view.cardW / 2f, pos.y + yOffset, paint)
         }
 
         // Umriss: Foundation nur als roten Snap-Hinweis, sonst ein Strich
