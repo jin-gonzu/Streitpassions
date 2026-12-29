@@ -44,7 +44,7 @@ Diese Datei beschreibt Architektur, verbindliche Konventionen, Checks und Projek
 - `multiplayer/`: Online-Multiplayer über TCP/Relay-Server (`GameConnection`, `TcpGameConnection`, `MultiplayerManager`, `MultiplayerProtocol`); Bluetooth ist entfernt.
 - `update/`: `ReleaseInfo.kt` und `UpdateManager.kt` für GitHub-Releases.
 - `app/src/test/`: JUnit-Tests einschließlich Headless-KI-Simulation.
-- `simulate-ai.sh`, `simulations/`: reproduzierbare KI-Simulationen und Presets.
+- `simulate-ai.sh`, `simulations/`: reproduzierbare KI-Simulationen, Presets und der Benchmark-Pool.
 - `.github/workflows/`: `unit-tests.yml`, `branch-apk.yml`, `release.yml`; dazu `.github/dependabot.yml` (wöchentliche Updates, Actions auf Commit-SHAs gepinnt).
 
 Die weiterführenden Stände auf `expert-ki` und `feature/online-multiplayer` sind nicht im aktuellen `master` enthalten. Dokumentation immer gegen den tatsächlich ausgecheckten Branch prüfen.
@@ -196,6 +196,15 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 - Diagnose: spielergetrennte Zähler F/V/VF/S = Fortschritt / vermeidbar / vermeidbar friedlich / Sackgasse; Ausgaben als `diag0`/`diag1`, `diagnose=...` und `DIAGNOSE`.
 - Simulationsberichte unter `app/build/` sind Build-Artefakte und werden nicht committed.
 
+### Benchmark „Herausforderer vs HARD“
+
+- `simulations/benchmark-seeds.txt`: 500 Kandidaten-Seeds als SplitMix64-Kette ab Master-Seed `0x5EED20261228` – gestreut über den vollen 64-Bit-Raum, keine Konsequenzen (konsekutive Seeds können korrelierte Blätter liefern).
+- `simulations/benchmark-baseline.sh`: HARD-vs-HARD-Baseline auf den Kandidaten (Fenster 1000, 1 Partie pro Seed – bei identischen KIs ist der Sitz irrelevant) und neutraler Filter zum eingefrorenen Pool: nur entschiedene Partien, 250–700 Schritte, Verlierer-Rest ≤ 35 (kein Blowout). Archiv: `app/build/reports/ai-vs-ai-benchmark/baseline-<timestamp>/`. Filter-Grenzen per `AI_BENCH_*`-Env überschreibbar.
+- `simulations/benchmark-pool.txt`: eingefrorener Pool (Stand 2026-12-29: 384 Seeds). Wird **vor** jedem Herausforderer eingefroren und hängt nur von der Mirror-Baseline ab – niemals nach Herausforderer-Ergebnissen filtern (Zirkularität).
+- `AiVsAiSimulationTest` akzeptiert zusätzlich `AI_SIM_SEED_FILE` (ein Seed pro Zeile, `#`-Kommentare/Leerzeilen werden übersprungen).
+- Herausforderer-Messung: auf dem eingefrorenen Pool in **beiden Sitzen** (P0/P1 getauscht – verschiedene Algorithmen sind nicht sitzaustauschbar), Fenster 1000; triviale Siege (<100 Züge) separat ausweisen. Seeds 1–50 gelten als Dev-Set, der Pool als gehaltenes Test-Set.
+- Baseline 2026-12-29 (500 Kandidaten): 214:209 Siege, 75 REMIS, 2 LIMIT, 0 Fehler; Filter 384 behalten / 77 ungeeignet / 7 Länge / 32 Blowout; Pool-Partien 266–688 Schritte (Ø 426), Sitze 194:190; Determinismus-Stichprobe (5 Seeds) bit-identisch.
+
 ---
 
 ## Referenzen
@@ -248,6 +257,7 @@ Wichtige Umgebungsvariablen: `AI_SIM_GAMES`, `AI_SIM_SEED`, `AI_SIM_P0`, `AI_SIM
 | 2026-12-27 | Post-#73-Cleanup: Tote Member in `BaseGameView` entfernt (−606 LOC: Basis-`onTouchEvent`-Skelett inkl. exklusiver Felder, `pileAreaRect`, `stoppRequiredForKnock`, komplette Zeichen-Kette `drawTalon`…`drawDraggedCards`, `drawKnockPill`/`drawActionsShading`/`drawEndScreenOverlay`/Basis-`drawOpponentMoveHighlight`, `cardArt`, `GOLD`/`FAN_STEP`, unverdrahteter Callback `onAfterAction`; `hitCardIndex`/`clearCardArtCache` nur noch abstrakt – Geometrie-Vertrag, TalkBack-Komplex, `drawTopBar`/`hudStatus` und alle verdrahteten Callbacks bleiben) sowie in `CardArt` (`drawCardShadow`, `MODERN_SHADOW_ALPHA`, `backResourceKey`); Nachzügler `accent_orange` (colors.xml) und `CARD_RADIUS` (BoardLayout.kt) entfernt, KDoc-Reste in GameView/GameViewRenderer bereinigt. Ungenutzte Resources entfernt (Lint UnusedResources: `activity_main.xml`, Joker-PNGs, `ic_launcher_foreground.xml`, Strings `undo_label`/`menu_button`/`settings_section_misc`/`settings_open`) – Lint-Warnungen 147→135, 0 UnusedResources. Verifikation: 707 Unit-Tests grün, Emulator-Smoke-Test aller Touch-Pfade (Zurück/Exit-Dialog, ⋮-Menü, Reserve-Dialog, Hand-Aufdecken inkl. regelkonformer Stopp-Auslösung, Drag & Drop, Undo, deaktivierter Klopfen-Button) | Mistral Vibe |
 | 2026-12-28 | CI-Fix `SocketPeerTest` (Linux-Windows-Determinismus): Die Queue-Tests setzten voraus, dass der Writer nach einer großen Zeile im `write()` blockiert bleibt – unter Linux passen Megabyte-Zeilen in die Loopback-Puffer, der Writer leert die Queue sofort (POISON-Test rot, Byte-Queue-Test flaky). `paar()` in `SocketPeerTest.kt` nimmt jetzt optionale kleine Sende-/Empfangspuffer (4096 Bytes, Empfangspuffer vor dem Connect); die drei betroffenen Tests nutzen sie. Verifikation: 5× `:server:test` grün im Linux-Container (Temurin 17), Windows grün, CI auf master grün. Release **v1.5.4** (Tag neu gesetzt, da v1.5.3-Lauf am alten Commit scheiterte; v1.5.3-Tag zeigt weiter auf 645b0b2, kein Release veröffentlicht) | Mistral Vibe |
 | 2026-12-28 | Fix „Host spielt im Online-Multiplayer gegen den Computer“: `Game.newGame()` setzt die Modus-Flags `vsAi`/`aiVsAi` bewusst nicht zurück (Startmenü setzt `vsAi` vor jedem lokalen Start selbst) – stand nach einer KI-Partie noch `vsAi=true` im geteilten Game-Objekt, ließ `isAiTurn()` die lokale KI für Spieler 1 ziehen und `inputAllowed()` die eigene Eingabe sperren; der serialisierte Zustand mit `vsAi=true` übernahm den Fehler auf dem Gast. Neu: `Game.clearAiModes()` setzt beide Flags zurück, aufgerufen in `MainActivity` bei `onSessionStarted` und nach jedem Remote-Deserialisieren in `onRemoteState` (zusätzlich Schutz vor präpariertem `vsAi=true` des Peers). Verifikation: `compileDebugKotlin` grün, volle Suite 734 Tests grün inkl. 3 neuer Regressionstests in `GameTest` | Mistral Vibe |
+| 2026-12-29 | Benchmark-Infrastruktur für „KI schlägt HARD in >75 %“: `AiVsAiSimulationTest` mit `AI_SIM_SEED_FILE` (Seed-Liste statt Konsequenz, 2 neue Unit-Tests); `simulations/benchmark-seeds.txt` (500 SplitMix64-Kandidaten ab Master-Seed `0x5EED20261228`, gestreut über den 64-Bit-Raum); `simulations/benchmark-baseline.sh` (HARD-vs-HARD-Baseline, Fenster 1000, 1 Partie/Seed, neutraler Filter → eingefrorener `simulations/benchmark-pool.txt`: entschieden, 250–700 Schritte, Verlierer-Rest ≤ 35; Archiv unter `app/build/reports/ai-vs-ai-benchmark/`). Baseline auf 500 Kandidaten: 214:209 Siege, 75 REMIS, 2 LIMIT, 0 Fehler → Pool 384 Seeds (77 ungeeignet, 7 Länge, 32 Blowout); Determinismus-Stichprobe (5 Seeds) bit-identisch. Methodik: Pool vor dem Herausforderer einfrieren (keine Zirkularität), Herausforderer später in beiden Sitzen auf dem Pool, triviale Siege (<100 Züge) separat ausweisen; Seeds 1–50 = Dev-Set. Verifikation: 8 Tests der Klasse grün, Smoke-Lauf Seed-File-Modus, Filter gegen Alt-Daten validiert (37/8/0/5) | Mistral Vibe |
 
 ---
 
@@ -283,4 +293,4 @@ integriert in `master` mit `9e9b628`; Experiment- und Revert-Commits der Mess-Se
 
 ---
 
-*Letzte Aktualisierung: 2026-12-28*
+*Letzte Aktualisierung: 2026-12-29*
