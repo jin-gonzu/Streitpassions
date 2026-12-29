@@ -185,6 +185,39 @@ class GameStateStoreTest {
         assertTrue(restored.isDraw)
     }
 
+    // ========== HUD-Spielzeit der laufenden Partie ==========
+
+    @Test
+    fun testHudElapsedMs_RoundtripAcrossRestartForSameGame() {
+        val prefs = InMemoryPrefs()
+        GameStateStore(prefs).saveHudElapsedMs("seed:123", 125_000L)
+
+        // Nach dem App-Neustart gehört die gespeicherte Zeit zur selben Partie
+        assertEquals(125_000L, GameStateStore(prefs).savedHudElapsedMs("seed:123"))
+    }
+
+    @Test
+    fun testHudElapsedMs_OtherGameIdIsIgnored() {
+        val prefs = InMemoryPrefs()
+        GameStateStore(prefs).saveHudElapsedMs("seed:123", 125_000L)
+
+        // Neue Partie (andere ID): die alte Zeit darf nicht einschleppen
+        assertEquals(0L, GameStateStore(prefs).savedHudElapsedMs("seed:456"))
+    }
+
+    @Test
+    fun testSaveGameState_NotStarted_RemovesHudElapsedToo() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        store.saveGameState(Game(), gameStarted = true)
+        store.saveHudElapsedMs("seed:123", 60_000L)
+
+        // Partie beendet: Spielstand und HUD-Zeit werden gemeinsam entfernt
+        store.saveGameState(Game(), gameStarted = false)
+
+        assertEquals(0L, store.savedHudElapsedMs("seed:123"))
+    }
+
     // ========== Punktestand ==========
 
     @Test

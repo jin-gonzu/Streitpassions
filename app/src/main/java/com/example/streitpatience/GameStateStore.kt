@@ -131,6 +131,32 @@ class GameStateStore internal constructor(
         prefs.edit().putBoolean(KEY_HAS_PLAYED_GAME, true).apply()
     }
 
+    // ========== HUD-Spielzeit der laufenden Partie ==========
+
+    /**
+     * Persistiert die bis zum letzten onPause akkumulierte HUD-Spielzeit der
+     * laufenden Partie. [gameId] identifiziert die Partie (Muster wie
+     * MainActivity.resultId: "Seed:startedAtMs") – nach einem App-Neustart
+     * wird der Wert nur übernommen, wenn er zur restaurierten Partie passt.
+     */
+    fun saveHudElapsedMs(gameId: String, elapsedMs: Long) {
+        prefs.edit()
+            .putString(KEY_HUD_GAME_ID, gameId)
+            .putLong(KEY_HUD_ELAPSED_MS, elapsedMs)
+            .apply()
+    }
+
+    /**
+     * Gespeicherte HUD-Spielzeit zur Partie [gameId]; 0L, wenn kein Eintrag
+     * für genau diese Partie vorliegt (neue Partie, frische Installation).
+     */
+    fun savedHudElapsedMs(gameId: String): Long =
+        if (prefs.getString(KEY_HUD_GAME_ID, null) == gameId) {
+            prefs.getLong(KEY_HUD_ELAPSED_MS, 0L)
+        } else {
+            0L
+        }
+
     // ========== Spielstand-Checkpoint ==========
 
     /**
@@ -178,6 +204,10 @@ class GameStateStore internal constructor(
         } else {
             editor.remove(KEY_SAVED_GAME)
             editor.remove(KEY_SAVED_GAME_VERSION)
+            // Auch die HUD-Spielzeit der beendeten Partie entsorgen, damit sie
+            // nie in eine spätere Partie mit zufällig gleicher ID einschleppt.
+            editor.remove(KEY_HUD_GAME_ID)
+            editor.remove(KEY_HUD_ELAPSED_MS)
         }
         editor.apply()
     }
@@ -208,5 +238,7 @@ class GameStateStore internal constructor(
         private const val KEY_AI_DIFFICULTY = "aiDifficulty"
         private const val KEY_ONBOARDING_DONE = "onboardingDone"
         private const val KEY_HAS_PLAYED_GAME = "hasPlayedGame"
+        private const val KEY_HUD_GAME_ID = "hudGameId"
+        private const val KEY_HUD_ELAPSED_MS = "hudElapsedMs"
     }
 }

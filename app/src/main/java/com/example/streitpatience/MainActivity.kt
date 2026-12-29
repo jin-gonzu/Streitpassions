@@ -898,6 +898,10 @@ class MainActivity : Activity() {
         // Modus-Umschalter mit wiederhergestelltem Spielmodus abgleichen
         startMenuController.setVsAi(g.vsAi)
         gameView.setPlayerNames(playerRed, playerBlack)
+        // HUD-Uhr nach App-Neustart fortführen statt bei 0 neu zu starten:
+        // Die bis zum letzten Hintergrundwechsel akkumulierte Spielzeit ist
+        // mit der Partie-ID (Seed + startedAtMs) in den Prefs persistiert.
+        gameView.restoreHudTimer(persistence.savedHudElapsedMs(resultId(g)), g.startedAtMs)
         gameView.invalidate()
         gameStarted = true
         // Offenes Remis-Angebot hat Vorrang; sonst muss die KI nach Prozess-Tod wieder anziehen.
@@ -927,7 +931,16 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // HUD-Uhr anhalten, bevor gesichert wird: Hintergrund-Zeit (App
+        // minimiert, anderer Screen, Bildschirm aus) darf nicht auf die
+        // angezeigte Spielzeit wirken.
+        gameView.pauseHudTimer()
         saveGameState()
+        if (gameStarted) {
+            // Spielzeit der laufenden Partie persistieren, damit die Uhr nach
+            // einem App-Neustart (Prozess-Tod im Hintergrund) weiterläuft.
+            persistence.saveHudElapsedMs(resultId(gameView.game), gameView.hudElapsedMs())
+        }
     }
 
     /**
@@ -1106,6 +1119,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // In onPause angehaltene HUD-Uhr mit neuem Session-Anker fortsetzen
+        gameView.resumeHudTimer()
         // Hausregeln aus den Einstellungen auf das laufende Spiel anwenden
         // (auch nach Rückkehr aus der SettingsActivity) – aber nicht in einer
         // laufenden Multiplayer-Partie: Dort ist das Regelwerk des Hosts Teil des

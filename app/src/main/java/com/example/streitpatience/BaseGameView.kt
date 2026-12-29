@@ -112,8 +112,19 @@ abstract class BaseGameView(context: Context) : View(context) {
      *  (Issue #80: nur im Spiel gegen die KI sichtbar, sonst leer). */
     internal val undoRect = RectF()
 
-    /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste. */
+    /** Startzeitpunkt (elapsedRealtime) für die Spielzeit-Anzeige in der HUD-Leiste;
+     *  0L, solange die Uhr pausiert ist (App im Hintergrund). */
     protected var timerStartMs = 0L
+
+    /** Bereits akkumulierte Spielzeit in ms: pausierte Hintergrund-Phasen
+     *  plus die aus früheren App-Sessions über den Checkpoint-Neustart hinweg
+     *  persistierte Zeit. Zusammen mit dem laufenden Session-Anker
+     *  [timerStartMs] ergibt das die angezeigte Spielzeit ([hudElapsedMs]). */
+    protected var hudAccumulatedMs = 0L
+
+    /** True, solange die HUD-Uhr pausiert ist (App im Hintergrund): Die Zeit
+     *  läuft dann nicht weiter und [timerStartMs] ist 0. */
+    private var hudTimerPaused = false
 
     /** startedAtMs der Partie, die zuletzt für den HUD-Timer maßgeblich war
      *  (Neustart der Uhr bei newGame, Issue #16; gemeinsame Logik für alle
@@ -527,6 +538,48 @@ abstract class BaseGameView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // Pausierte Uhr (App im Hintergrund) nicht versehentlich neu starten;
+        // das übernimmt resumeHudTimer() in MainActivity.onResume.
+        if (timerStartMs == 0L && !hudTimerPaused) timerStartMs = SystemClock.elapsedRealtime()
+    }
+
+    // ========== HUD-Spielzeit: Pause und Restore ==========
+
+    /**
+     * Pausiert die HUD-Uhr (App in den Hintergrund): Die bisher in dieser
+     * Session abgelaufene Zeit wird in [hudAccumulatedMs] übernommen und der
+     * Session-Anker [timerStartMs] gelöscht – die Uhr steht, bis
+     * [resumeHudTimer] aufgerufen wird. Mehrfaches Aufrufen ist harmlos.
+     */
+    fun pauseHudTimer() {
+        if (hudTimerPaused || timerStartMs == 0L) return
+        hudAccumulatedMs += SystemClock.elapsedRealtime() - timerStartMs
+        timerStartMs = 0L
+        hudTimerPaused = true
+    }
+
+    /** Setzt die pausierte HUD-Uhr mit neuem Session-Anker fort. */
+    fun resumeHudTimer() {
+        if (!hudTimerPaused) return
+        timerStartMs = SystemClock.elapsedRealtime()
+        hudTimerPaused = false
+    }
+
+    /** Aktuell angezeigte Spielzeit in ms; im pausierten Zustand stabil. */
+    fun hudElapsedMs(): Long =
+        hudAccumulatedMs +
+            (if (timerStartMs != 0L) SystemClock.elapsedRealtime() - timerStartMs else 0L)
+
+    /**
+     * Übernimmt eine über den App-Neustart hinweg persistierte Spielzeit nach
+     * dem Restore eines Checkpoints: [elapsedMs] ist die bis zum letzten
+     * onPause akkumulierte Zeit; [gameStartMs] (game.startedAtMs) verhindert,
+     * dass [drawTopBar] die Uhr als "neue Partie" auf 0 zurücksetzt.
+     */
+    fun restoreHudTimer(elapsedMs: Long, gameStartMs: Long) {
+        lastHudGameStartMs = gameStartMs
+        hudAccumulatedMs = elapsedMs.coerceAtLeast(0L)
+        hudTimerPaused = false
         if (timerStartMs == 0L) timerStartMs = SystemClock.elapsedRealtime()
     }
 
@@ -863,8 +916,10 @@ abstract class BaseGameView(context: Context) : View(context) {
         if (g != null && g.startedAtMs != lastHudGameStartMs) {
             lastHudGameStartMs = g.startedAtMs
             timerStartMs = SystemClock.elapsedRealtime()
+            hudAccumulatedMs = 0L
+            hudTimerPaused = false
         }
-        val elapsedSec = ((SystemClock.elapsedRealtime() - timerStartMs) / 1000L).coerceAtLeast(0)
+        val elapsedSec = (hudElapsedMs() / 1000L).coerceAtLeast(0L)
         val timerText = context.getString(R.string.zone_timer_format, elapsedSec / 60, elapsedSec % 60)
         paint.textAlign = Paint.Align.CENTER
         // Timer-Schrift folgt der System-Schriftgröße (font_scale), moderat
