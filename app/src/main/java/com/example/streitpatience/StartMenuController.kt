@@ -106,13 +106,14 @@ internal class StartMenuController(
         modeAiButton.setOnClickListener { setVsAi(true) }
         mode2pButton.setOnClickListener { setVsAi(false) }
 
-        // Schwierigkeit des Computergegners (Issue #17): drei Pillen
+        // Schwierigkeit des Computergegners (Issue #17): vier Pillen
         aiDifficultyTitle = startMenu.findViewById(R.id.menu_ai_difficulty_title)
         aiDifficultyGroup = startMenu.findViewById(R.id.menu_ai_difficulty_group)
         difficultyButtons = mapOf(
             AiDifficulty.EASY to startMenu.findViewById(R.id.menu_ai_difficulty_easy),
             AiDifficulty.MEDIUM to startMenu.findViewById(R.id.menu_ai_difficulty_medium),
-            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard)
+            AiDifficulty.HARD to startMenu.findViewById(R.id.menu_ai_difficulty_hard),
+            AiDifficulty.EXPERT to startMenu.findViewById(R.id.menu_ai_difficulty_expert)
         )
         difficultyButtons.forEach { (difficulty, button) ->
             button.setOnClickListener { selectDifficulty(difficulty) }
