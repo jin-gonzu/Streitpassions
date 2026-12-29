@@ -8,6 +8,7 @@ import com.example.streitpatience.ai.core.GameAiView
 import com.example.streitpatience.ai.core.PositionHistory
 import com.example.streitpatience.ai.core.StateSnapshot
 import com.example.streitpatience.ai.policy.EasyPolicy
+import com.example.streitpatience.ai.policy.ExpertPolicy
 
 
 /**
@@ -58,7 +59,8 @@ import com.example.streitpatience.ai.policy.EasyPolicy
  * Unit-Tests vollständige Züge spielen kann.
  *
  * Die Karten-Zugauswahl liegt hinter [AiPolicy]: [EasyPolicy] implementiert EASY,
- * [GreedyAi] die Greedy-Auswahl für MEDIUM und HARD. Fallbacks, Stopp-Ruf und
+ * [GreedyAi] die Greedy-Auswahl für MEDIUM und HARD, [ExpertPolicy] die
+ * suchbasierte 2-Ply-Auswahl für EXPERT. Fallbacks, Stopp-Ruf und
  * die übergreifende HARD-Zugplanung bleiben hier zentral koordiniert.
  *
  * Issue #40 (Ausgrab-Kette, nur HARD): Ein Tableau→Tableau-Zug, der eine
@@ -176,9 +178,14 @@ class AiPlayer(
     private val greedyAi = GreedyAi(player, difficulty, scoring, opponentReply, digChains)
     /** Lernfreundliche Policy mit kontrollierter Zufälligkeit, nur für EASY. */
     private val easyPolicy = EasyPolicy(config)
+    /** Suchbasierte 2-Ply-Minimax-Policy, nur für EXPERT. */
+    private val expertPolicy = ExpertPolicy(player)
     /** Austauschbare Karten-Zugauswahl der aktiven Schwierigkeitsstufe. */
-    private val moveStrategy: AiPolicy =
-        if (difficulty == AiDifficulty.EASY) easyPolicy else greedyAi
+    private val moveStrategy: AiPolicy = when (difficulty) {
+        AiDifficulty.EASY -> easyPolicy
+        AiDifficulty.EXPERT -> expertPolicy
+        else -> greedyAi
+    }
 
     /**
      * Wählt die nächste Aktion der KI aus, ohne sie auszuführen.
@@ -237,8 +244,13 @@ class AiPlayer(
             }
         }
 
-        // EASY darf strategisch schwach spielen, aber keine Pflichtzüge übersehen.
-        if (difficulty == AiDifficulty.EASY &&
+        // EASY und EXPERT dürfen keine Pflichtzüge übersehen (Stopp-Regel):
+        // Bei EASY gilt das trotz schwacher Strategie, bei EXPERT würde die
+        // Suche sonst Streit-Züge (Restkarten-Differenz +2) über Pflicht-
+        // Foundation-Züge (+1) stellen und dafür "Stopp!"-reif werden.
+        // HARD übersieht Pflichtzüge nicht, weil Foundation-Züge in seiner
+        // Heuristik immer den Höchstscore haben.
+        if ((difficulty == AiDifficulty.EASY || difficulty == AiDifficulty.EXPERT) &&
             game.rules.stoppRuleEnabled && game.hasFoundationMove(player)
         ) {
             mandatoryFoundationMove(game)?.let { return it }
