@@ -322,7 +322,23 @@ internal class GameViewRenderer(private val view: GameView) {
                         alignRight = s < 0)
                 }
             } else {
-                drawCard(canvas, pile.cards[count - 1], pos.x, pos.y)
+                val topCard = pile.cards[count - 1]
+                if (count == pile.cards.size && view.game.isFoundationComplete(pile)) {
+                    // Vollendeter Ass-Stapel: wie im realen Spiel umgedreht –
+                    // statt des Königs liegt der Kartenrücken oben. Beim
+                    // Umdrehen kommt das Ass (unterste Karte) zu oberst, seine
+                    // Rückenfarbe (Owner) wird gezeigt. Der count-Gleichstand
+                    // sorgt dafür, dass während einer Snap-/KI-Animation auf
+                    // den Stapel noch die darunterliegende Karte gezeichnet
+                    // wird und der Rücken erst mit dem König erscheint.
+                    drawCard(
+                        canvas,
+                        Card(topCard.suit, topCard.rank, pile.cards.first().owner, faceUp = false),
+                        pos.x, pos.y
+                    )
+                } else {
+                    drawCard(canvas, topCard, pos.x, pos.y)
+                }
                 if (hasCountLabel) {
                     chipRequests += CountChipRequest(pile, pos.x + view.cardW / 2, pos.y + view.cardH)
                 }

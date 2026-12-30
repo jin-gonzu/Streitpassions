@@ -756,6 +756,16 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         findFoundationMoveFrom(player, sourceType) != null
 
     /**
+     * True, wenn [pile] ein vollendeter Ass-Stapel ist (Ass bis König =
+     * 13 Karten, Regel über baseCanMove erzwungen). Die UI zeigt einen
+     * vollendeten Ass-Stapel wie im realen Spiel umgedreht: statt des
+     * Königs liegt der Kartenrücken oben (Issue „Ass-Stapel markieren“).
+     * Bewusst Typ-Prüfung: Auch der Dreizehner-Stapel hat 13 Karten.
+     */
+    fun isFoundationComplete(pile: Pile): Boolean =
+        pile.type == PileType.FOUNDATION && pile.cards.size == 13
+
+    /**
      * Erster möglicher Pflichtzug (Ass-Stapel) des Spielers [player] in zwei
      * Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer Pflicht und Vorrang
      * vor allem), sonst P2 = eigener Stapel (Dreizehner/Waste/Hand) → Ass-Stapel.
