@@ -15,9 +15,22 @@ class ScoreStore {
         val games: Int get() = wins + losses + draws
     }
 
+    /**
+     * Bilanz des menschlichen Spielers gegen eine KI-Stufe (geräteweit;
+     * im Einzelspieler-Modus ist der Mensch immer Spieler 0/Rot, die KI
+     * Spieler 1). Dient der Anzeige im Startmenü und der Freischalt-
+     * Bedingung der Stufe EXPERT („Unfair“: mindestens ein Sieg gegen HARD).
+     */
+    data class AiStats(val wins: Int, val losses: Int, val draws: Int) {
+        val games: Int get() = wins + losses + draws
+    }
+
     private val wins = mutableMapOf<String, Int>()
     private val losses = mutableMapOf<String, Int>()
     private val draws = mutableMapOf<String, Int>()
+    private val aiWins = mutableMapOf<AiDifficulty, Int>()
+    private val aiLosses = mutableMapOf<AiDifficulty, Int>()
+    private val aiDraws = mutableMapOf<AiDifficulty, Int>()
 
     /**
      * Trägt das Ergebnis einer Partie ein.
@@ -44,6 +57,27 @@ class ScoreStore {
         val n = normalize(name, DEFAULT_RED)
         return PlayerStats(n, wins[n] ?: 0, losses[n] ?: 0, draws[n] ?: 0)
     }
+
+    /**
+     * Trägt das Ergebnis einer Partie gegen die KI ein.
+     * @param difficulty gespielte KI-Stufe
+     * @param winner 0 = Mensch (Rot) gewonnen, 1 = KI gewonnen, null = Remis
+     */
+    fun recordAiGame(difficulty: AiDifficulty, winner: Int?) {
+        when (winner) {
+            0 -> aiWins[difficulty] = (aiWins[difficulty] ?: 0) + 1
+            1 -> aiLosses[difficulty] = (aiLosses[difficulty] ?: 0) + 1
+            else -> aiDraws[difficulty] = (aiDraws[difficulty] ?: 0) + 1
+        }
+    }
+
+    /** Bilanz gegen eine KI-Stufe (0/0/0, wenn noch nicht gespielt). */
+    fun aiStatsFor(difficulty: AiDifficulty): AiStats = AiStats(
+        aiWins[difficulty] ?: 0, aiLosses[difficulty] ?: 0, aiDraws[difficulty] ?: 0
+    )
+
+    /** True, wenn der Mensch die Stufe [difficulty] mindestens einmal besiegt hat. */
+    fun hasBeaten(difficulty: AiDifficulty): Boolean = (aiWins[difficulty] ?: 0) > 0
 
     /**
      * Highscore-Liste: nach Siegen absteigend, dann Unentschieden, dann Namen aufsteigend.
@@ -99,6 +133,51 @@ class ScoreStore {
         wins.clear()
         losses.clear()
         draws.clear()
+        aiWins.clear()
+        aiLosses.clear()
+        aiDraws.clear()
+    }
+
+    /**
+     * Serialisiert die KI-Stufen-Bilanz als JSON-Array (eigene Methode und
+     * eigener Prefs-Schlüssel, damit das garantierte Spieler-Format von
+     * [serialize] unverändert bleibt). Leere Stufen werden ausgelassen.
+     */
+    fun serializeAiStats(): String {
+        val array = JSONArray()
+        for (difficulty in AiDifficulty.values()) {
+            val stats = aiStatsFor(difficulty)
+            if (stats.games == 0) continue
+            array.put(JSONObject()
+                .put("difficulty", difficulty.name)
+                .put("wins", stats.wins)
+                .put("losses", stats.losses)
+                .put("draws", stats.draws))
+        }
+        return array.toString()
+    }
+
+    /** Ersetzt die KI-Stufen-Bilanz durch den Zustand aus [serializeAiStats].
+     *  Unlesbare Einträge und unbekannte Stufen-Namen werden übersprungen. */
+    fun parseAiStats(json: String) {
+        val parsedWins = mutableMapOf<AiDifficulty, Int>()
+        val parsedLosses = mutableMapOf<AiDifficulty, Int>()
+        val parsedDraws = mutableMapOf<AiDifficulty, Int>()
+        val array = JSONArray(json)
+        for (i in 0 until array.length()) {
+            val o = array.getJSONObject(i)
+            val difficulty = runCatching { AiDifficulty.valueOf(o.getString("difficulty")) }
+                .getOrNull() ?: continue
+            if (o.optInt("wins", 0) > 0) parsedWins[difficulty] = o.getInt("wins")
+            if (o.optInt("losses", 0) > 0) parsedLosses[difficulty] = o.getInt("losses")
+            if (o.optInt("draws", 0) > 0) parsedDraws[difficulty] = o.getInt("draws")
+        }
+        aiWins.clear()
+        aiWins.putAll(parsedWins)
+        aiLosses.clear()
+        aiLosses.putAll(parsedLosses)
+        aiDraws.clear()
+        aiDraws.putAll(parsedDraws)
     }
 
     companion object {

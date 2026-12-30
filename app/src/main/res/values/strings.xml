@@ -53,7 +53,10 @@
     <string name="ai_difficulty_easy">Leicht</string>
     <string name="ai_difficulty_medium">Mittel</string>
     <string name="ai_difficulty_hard">Schwer</string>
-    <string name="ai_difficulty_expert">Expert</string>
+    <string name="ai_difficulty_expert">Unfair</string>
+    <string name="ai_stats_line">Bilanz gegen %1$s: %2$d S · %3$d N · %4$d U</string>
+    <string name="ai_stats_empty">Noch keine Partie gegen %1$s</string>
+    <string name="ai_difficulty_locked_hint">%1$s ist noch gesperrt: Gewinne einmal gegen %2$s, um die Stufe freizuschalten.</string>
     <string name="menu_start_game">Spielen</string>
     <string name="menu_score_format">%1$s: %2$d S / %3$d N / %4$d U</string>
     <string name="menu_score_stat_format">%1$d S · %2$d N · %3$d U</string>

@@ -130,6 +130,8 @@ class MainActivity : Activity() {
         applyMoveHints()
         applyDebugDropZones()
         val savedAiDifficulty = persistence.loadAiDifficulty()
+        // Bestandsschutz „Unfair“: wer EXPERT bereits gespeichert hat, bleibt freigeschaltet.
+        persistence.grandfatherUnfairIfExpertSaved()
         applyAiDifficulty(savedAiDifficulty)
 
         // Startmenü aufbauen (Controller; inflatet das XML-Layout start_menu.xml)
@@ -140,6 +142,7 @@ class MainActivity : Activity() {
             initialNameBlack = playerBlack,
             initialVsAi = persistence.loadVsAi(),
             initialAiDifficulty = savedAiDifficulty,
+            isUnfairUnlocked = { persistence.isUnfairUnlocked() },
             onStartGame = { startGame() },
             onOnlineHost = { multiplayerController.startOnlineHost() },
             onOnlineJoin = { multiplayerController.startOnlineJoin() },
@@ -681,11 +684,14 @@ class MainActivity : Activity() {
         val game = gameView.game
         if (game.aiVsAi || (game.winner == null && !game.isDraw)) return
         dismissReserveInspect()
+        // Nur lokale Einzelspieler-Partien (Mensch = Spieler 0) fließen in die
+        // KI-Stufen-Bilanz ein; Hotseat und Online bleiben außen vor.
         persistence.recordResult(
             resultId(game),
             displayName(0),
             displayName(1),
-            game.winner
+            game.winner,
+            if (game.vsAi) gameView.aiDifficulty else null
         )
         persistence.clearSavedGame()
     }

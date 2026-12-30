@@ -37,6 +37,9 @@ internal class StartMenuController(
     private val initialVsAi: Boolean,
     /** Gespeicherte Schwierigkeit des Computergegners (Issue #17) für die Pillen. */
     private val initialAiDifficulty: AiDifficulty,
+    /** Freischalt-Status der Stufe EXPERT („Unfair“); als Lambda, damit ein
+     *  frisch errungener Sieg gegen HARD sofort beim Rückkehr ins Menü greift. */
+    private val isUnfairUnlocked: () -> Boolean,
     private val onStartGame: () -> Unit,
     private val onOnlineHost: () -> Unit,
     private val onOnlineJoin: () -> Unit,
@@ -64,6 +67,10 @@ internal class StartMenuController(
     private lateinit var aiDifficultyTitle: TextView
     private lateinit var aiDifficultyGroup: LinearLayout
     private lateinit var difficultyButtons: Map<AiDifficulty, TextView>
+    /** Bilanz-Zeile gegen die gewählte KI-Stufe (unter den Pillen). */
+    private lateinit var aiDifficultyStatsView: TextView
+    /** Freischalt-Hinweis für „Unfair“ (nur solange die Stufe gesperrt ist). */
+    private lateinit var aiDifficultyLockHint: TextView
     private lateinit var highscoresList: LinearLayout
 
     /** Zuletzt eigetippter Name von Schwarz (wird beim Umschalten auf KI gemerkt).
@@ -112,6 +119,8 @@ internal class StartMenuController(
         // Schwierigkeit des Computergegners (Issue #17): vier Pillen
         aiDifficultyTitle = startMenu.findViewById(R.id.menu_ai_difficulty_title)
         aiDifficultyGroup = startMenu.findViewById(R.id.menu_ai_difficulty_group)
+        aiDifficultyStatsView = startMenu.findViewById(R.id.menu_ai_difficulty_stats)
+        aiDifficultyLockHint = startMenu.findViewById(R.id.menu_ai_difficulty_lock_hint)
         difficultyButtons = mapOf(
             AiDifficulty.EASY to startMenu.findViewById(R.id.menu_ai_difficulty_easy),
             AiDifficulty.MEDIUM to startMenu.findViewById(R.id.menu_ai_difficulty_medium),
@@ -234,6 +243,7 @@ internal class StartMenuController(
         val difficultyVisibility = if (ai) View.VISIBLE else View.GONE
         aiDifficultyTitle.visibility = difficultyVisibility
         aiDifficultyGroup.visibility = difficultyVisibility
+        aiDifficultyStatsView.visibility = difficultyVisibility
         updateModeButtons()
         refreshScores()
     }
@@ -244,9 +254,19 @@ internal class StartMenuController(
         styleSegment(mode2pButton, active = !vsAi)
     }
 
-    /** Hebt die aktive Schwierigkeits-Pille hervor. */
+    /** Hebt die aktive Schwierigkeits-Pille hervor; die Stufe EXPERT
+     *  („Unfair“) ist bis zur Freischaltung (mind. 1 Sieg gegen HARD)
+     *  ausgegraut und nicht wählbar. */
     private fun updateDifficultyButtons() {
+        val unfairLocked = !isUnfairUnlocked()
+        // Fallback: eine gesperrte Stufe darf nicht ausgewählt bleiben.
+        if (selectedDifficulty == AiDifficulty.EXPERT && unfairLocked) {
+            selectedDifficulty = AiDifficulty.HARD
+        }
         difficultyButtons.forEach { (difficulty, button) ->
+            val locked = difficulty == AiDifficulty.EXPERT && unfairLocked
+            button.isEnabled = !locked
+            button.alpha = if (locked) 0.38f else 1f
             val active = difficulty == selectedDifficulty
             button.setBackgroundResource(
                 if (active) R.drawable.bg_menu_difficulty_active else R.drawable.bg_menu_pill
@@ -257,10 +277,46 @@ internal class StartMenuController(
                 else context.getColor(R.color.menu_white_85)
             )
         }
+        // Freischalt-Hinweis: nur im KI-Modus und nur solange „Unfair“ gesperrt
+        // ist – damit der Spieler versteht, warum die Pille ausgegraut ist.
+        aiDifficultyLockHint.visibility = if (vsAi && unfairLocked) View.VISIBLE else View.GONE
+        if (unfairLocked) {
+            aiDifficultyLockHint.text = context.getString(
+                R.string.ai_difficulty_locked_hint,
+                difficultyLabel(AiDifficulty.EXPERT),
+                difficultyLabel(AiDifficulty.HARD)
+            )
+        }
+        refreshAiStatsLine()
+    }
+
+    /** Lokalisierter Name einer KI-Stufe (Spiegelung zu BaseGameView.aiDifficultyLabel). */
+    private fun difficultyLabel(difficulty: AiDifficulty): String = context.getString(
+        when (difficulty) {
+            AiDifficulty.EASY -> R.string.ai_difficulty_easy
+            AiDifficulty.MEDIUM -> R.string.ai_difficulty_medium
+            AiDifficulty.HARD -> R.string.ai_difficulty_hard
+            AiDifficulty.EXPERT -> R.string.ai_difficulty_expert
+        }
+    )
+
+    /** Bilanz-Zeile unter den Pillen: Ergebnis des Menschen gegen die
+     *  aktuell gewählte KI-Stufe. */
+    private fun refreshAiStatsLine() {
+        val label = difficultyLabel(selectedDifficulty)
+        val stats = scoreStore.aiStatsFor(selectedDifficulty)
+        aiDifficultyStatsView.text = if (stats.games == 0) {
+            context.getString(R.string.ai_stats_empty, label)
+        } else {
+            context.getString(
+                R.string.ai_stats_line, label, stats.wins, stats.losses, stats.draws
+            )
+        }
     }
 
     /** Wählt eine Schwierigkeits-Pille (statt RadioGroup.check). */
     private fun selectDifficulty(difficulty: AiDifficulty) {
+        if (difficulty == AiDifficulty.EXPERT && !isUnfairUnlocked()) return
         selectedDifficulty = difficulty
         updateDifficultyButtons()
     }
@@ -280,6 +336,9 @@ internal class StartMenuController(
     /** Aktualisiert Punkte-Anzeige und Highscores anhand der aktuellen Eingaben. */
     fun refreshScores() {
         refreshPlayerStats()
+        // Freischalt-Status und Stufen-Bilanz können sich seit dem letzten
+        // Menü-Besuch geändert haben (z. B. frisch gewonnene Partie gegen HARD).
+        updateDifficultyButtons()
 
         // Highscores als Liste: Rang in Gold, Name weiß, Siege rechtsbündig
         highscoresList.removeAllViews()

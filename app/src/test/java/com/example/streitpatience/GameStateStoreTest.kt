@@ -328,6 +328,108 @@ class GameStateStoreTest {
         assertEquals(AiDifficulty.MEDIUM, GameStateStore(prefs).loadAiDifficulty())
     }
 
+    // ========== KI-Stufen-Bilanz & Unfair-Freischaltung ==========
+
+    @Test
+    fun testRecordResult_WithoutAiDifficulty_KeepsNoAiStats() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("id1", "Anna", "Ben", 0)
+
+        assertEquals(0, store.scores.aiStatsFor(AiDifficulty.HARD).games)
+        assertFalse(store.isUnfairUnlocked())
+        assertNull(prefs.getString("aiScores", null))
+    }
+
+    @Test
+    fun testRecordResult_HardWin_UnlocksUnfairAndPersistsAiStats() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("id1", "Anna", "Computer", 0, AiDifficulty.HARD)
+
+        assertTrue(store.isUnfairUnlocked())
+        assertEquals(1, store.scores.aiStatsFor(AiDifficulty.HARD).wins)
+        // Über einen Neustart hinweg (neue Store-Instanz, gleiche Prefs)
+        val restarted = GameStateStore(prefs)
+        restarted.loadScores()
+        assertTrue(restarted.isUnfairUnlocked())
+        assertEquals(1, restarted.scores.aiStatsFor(AiDifficulty.HARD).wins)
+    }
+
+    @Test
+    fun testRecordResult_HardLossOrDraw_DoesNotUnlock() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("id1", "Anna", "Computer", 1, AiDifficulty.HARD)
+        store.recordResult("id2", "Anna", "Computer", null, AiDifficulty.HARD)
+
+        assertFalse(store.isUnfairUnlocked())
+        assertEquals(1, store.scores.aiStatsFor(AiDifficulty.HARD).losses)
+        assertEquals(1, store.scores.aiStatsFor(AiDifficulty.HARD).draws)
+    }
+
+    @Test
+    fun testRecordResult_WinAgainstOtherDifficulty_DoesNotUnlock() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("id1", "Anna", "Computer", 0, AiDifficulty.MEDIUM)
+
+        assertFalse(store.isUnfairUnlocked())
+        assertEquals(1, store.scores.aiStatsFor(AiDifficulty.MEDIUM).wins)
+    }
+
+    @Test
+    fun testRecordResult_DuplicateResultId_RecordsAiStatsOnlyOnce() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+
+        store.recordResult("id1", "Anna", "Computer", 0, AiDifficulty.HARD)
+        store.recordResult("id1", "Anna", "Computer", 0, AiDifficulty.HARD)
+
+        assertEquals(1, store.scores.aiStatsFor(AiDifficulty.HARD).wins)
+    }
+
+    @Test
+    fun testGrandfather_ExpertSaved_UnlocksUnfair() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        store.saveAiDifficulty(AiDifficulty.EXPERT)
+
+        store.grandfatherUnfairIfExpertSaved()
+
+        assertTrue(store.isUnfairUnlocked())
+        // Bestandsschutz überlebt einen Neustart
+        assertTrue(GameStateStore(prefs).isUnfairUnlocked())
+    }
+
+    @Test
+    fun testGrandfather_OtherDifficultySaved_KeepsLocked() {
+        val prefs = InMemoryPrefs()
+        val store = GameStateStore(prefs)
+        store.saveAiDifficulty(AiDifficulty.HARD)
+
+        store.grandfatherUnfairIfExpertSaved()
+
+        assertFalse(store.isUnfairUnlocked())
+    }
+
+    @Test
+    fun testLoadScores_LoadsAiStatsIndependentlyOfPlayerScores() {
+        val prefs = InMemoryPrefs()
+        // Nur KI-Bilanz vorhanden (kein Spieler-JSON): darf nicht übersprungen werden.
+        prefs.edit().putString("aiScores", """[{"difficulty":"HARD","wins":2}]""").apply()
+
+        val store = GameStateStore(prefs)
+        store.loadScores()
+
+        assertEquals(2, store.scores.aiStatsFor(AiDifficulty.HARD).wins)
+        assertTrue(store.isUnfairUnlocked())
+    }
+
     /**
      * Minimale In-Memory-Implementierung von SharedPreferences für Unit-Tests
      * (wie sich Android bei put/apply/getString verhält, ohne Emulator).
