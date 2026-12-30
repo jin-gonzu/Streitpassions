@@ -504,6 +504,28 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
+            <!-- Debug-only: Seed-Eingabe für reproduzierbare Partien.
+                 Leer = neuer Zufalls-Seed. Default voreingetragen.
+                 Im Release blendet StartMenuController dieses Feld aus. -->
+            <EditText
+                android:id="@+id/menu_seed_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_onboarding_input"
+                android:gravity="center"
+                android:hint="@string/menu_seed_hint"
+                android:inputType="numberSigned"
+                android:importantForAutofill="no"
+                android:maxLines="1"
+                android:imeOptions="actionDone"
+                android:minHeight="48dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textSize="14sp"
+                android:textColor="@color/onboarding_ink"
+                android:textColorHint="@color/onboarding_ink_soft" />
+
             <!-- Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
                  Dezenter Text-Button am Ende statt in der Hauptspalte; im Release
                  blendet StartMenuController diesen Button aus.

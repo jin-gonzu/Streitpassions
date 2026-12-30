@@ -297,7 +297,13 @@ class MainActivity : Activity() {
         // gameView (siehe onCreate).
         // Multiplayer-Partien starten nicht über startGame().
         gameView.game.rules = GameSettings(this).load()
-        gameView.game.newGame()
+        // Debug-only: Eingegebenen Seed verwenden (leer = neuer Zufalls-Seed)
+        val debugSeed = startMenuController.parseSeedInput()
+        if (debugSeed != null) {
+            gameView.game.newGame(debugSeed)
+        } else {
+            gameView.game.newGame()
+        }
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE
         // KI starten, falls sie den ersten Zug hat
@@ -323,7 +329,13 @@ class MainActivity : Activity() {
         gameView.game.vsAi = false
         gameView.game.aiVsAi = true
         gameView.setPlayerNames(playerRed, playerBlack)
-        gameView.game.newGame()
+        // Debug-only: Eingegebenen Seed verwenden (leer = neuer Zufalls-Seed)
+        val debugSeed = startMenuController.parseSeedInput()
+        if (debugSeed != null) {
+            gameView.game.newGame(debugSeed)
+        } else {
+            gameView.game.newGame()
+        }
         gameStarted = true
         startMenuController.startMenu.visibility = View.GONE
         gameView.kickAi()

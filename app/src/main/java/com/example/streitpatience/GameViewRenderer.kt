@@ -287,20 +287,26 @@ internal class GameViewRenderer(private val view: GameView) {
         }
     }
 
-    /** Zeichnet die Karten aller Stapel; gezogene/snappende Karten werden ausgelassen. */
+    /** Zeichnet die Karten aller Stapel; gezogene/snappende/animierte Karten werden ausgelassen. */
     fun drawPileCards(canvas: Canvas) {
         // Count-Chips werden gesammelt und erst NACH allen Karten über
         // drawCountChips gezeichnet: Dort werden sie gemeinsam pro Spielerzone
         // layoutet, damit kein Chip über das Zonen-Panel hinausragt und sich
         // keine Chips überlappen (Bugfix, Details siehe drawCountChips).
         val chipRequests = mutableListOf<CountChipRequest>()
+        // Während der KI-Fliganimation wird die animierende Karte am Zielstapel
+        // ausgelassen – sie wird stattdessen von drawAiMoveAnimation an der
+        // interpolierten Position gezeichnet.
+        val aiAnimating = view.aiAnimCard != null && view.aiAnimAtMs != null &&
+            (SystemClock.elapsedRealtime() - (view.aiAnimAtMs ?: 0L)) < GameView.AI_ANIM_DURATION_MS
         for (pile in view.game.allPiles) {
             val pos = view.positions.getValue(pile)
             val hasCountLabel = pile.type == PileType.HAND ||
                 pile.type == PileType.WASTE || pile.type == PileType.RESERVE
             val count = pile.cards.size -
                 (if (pile === view.drag.dragFrom) view.drag.dragCount else 0) -
-                (if (pile === view.drag.snapPile) 1 else 0)
+                (if (pile === view.drag.snapPile) 1 else 0) -
+                (if (aiAnimating && pile === view.aiAnimTo) 1 else 0)
             if (count <= 0) {
                 // Auch leere Spieler-Stapel bleiben durch Beschriftung und Zähler erkennbar.
                 if (pile.cards.isEmpty() && hasCountLabel) {
@@ -914,6 +920,64 @@ internal class GameViewRenderer(private val view: GameView) {
         paint.strokeWidth = (2.5f + 3.5f * progress) * cardU
         paint.color = BaseGameView.withAlpha(color, (230 * progress).toInt())
         canvas.drawRoundRect(rect, cardRadius, cardRadius, paint)
+        view.postInvalidateOnAnimation()
+    }
+
+    /**
+     * Fliganimation für KI-Kartenzüge: Die bewegte Karte gleitet sichtbar
+     * von der Quelle zum Ziel (300ms, Decelerate-Easing), statt instantan
+     * an der Zielposition zu erscheinen. Die Karte wird an ihrer interpolierten
+     * Position gezeichnet; am Zielstapel wird sie während der Animation
+     * ausgelassen (siehe [drawPileCards]), damit sie nicht doppelt erscheint.
+     * Nach Ablauf der Animation wird der Zustand zurückgesetzt.
+     */
+    fun drawAiMoveAnimation(canvas: Canvas) {
+        val card = view.aiAnimCard ?: return
+        val from = view.aiAnimFrom ?: return
+        val to = view.aiAnimTo ?: return
+        val startMs = view.aiAnimAtMs ?: return
+
+        val elapsed = SystemClock.elapsedRealtime() - startMs
+        if (elapsed >= GameView.AI_ANIM_DURATION_MS) {
+            // Animation abgelaufen – Zustand zurücksetzen
+            view.aiAnimFrom = null
+            view.aiAnimCard = null
+            view.aiAnimTo = null
+            view.aiAnimAtMs = null
+            return
+        }
+
+        // Fortschritt 0..1 mit Decelerate-Easing (schnell starten, weich auslaufen)
+        val rawProgress = elapsed.toFloat() / GameView.AI_ANIM_DURATION_MS
+        val progress = 1f - (1f - rawProgress) * (1f - rawProgress) // Quad-Ease-Out
+
+        // Quellposition: Wo die Karte VOR dem Zug lag. Da der Zug bereits
+        // ausgeführt ist, ist die Karte nicht mehr auf dem Quellstapel.
+        // Bei nicht-leerem Stapel: Position der neuen obersten Karte.
+        // Bei leerem Stapel: Basis-Slot-Position aus der Positions-Map.
+        val fromPos = view.positions[from]
+        val fromRect = if (fromPos != null) {
+            if (from.cards.isNotEmpty()) {
+                view.topRect(from)
+            } else {
+                RectF(fromPos.x, fromPos.y, fromPos.x + view.cardW, fromPos.y + view.cardH)
+            }
+        } else {
+            null
+        }
+
+        // Zielposition: Wo die Karte JETZT liegt (oberste Karte des Zielstapels)
+        val toRect = if (to.cards.isNotEmpty()) view.topRect(to) else null
+
+        if (fromRect == null || toRect == null) return
+
+        // Interpolierte Position
+        val x = fromRect.left + (toRect.left - fromRect.left) * progress
+        val y = fromRect.top + (toRect.top - fromRect.top) * progress
+
+        // Karte an interpolierter Position zeichnen (leicht angehoben mit Schatten)
+        drawCardAt(canvas, card, x, y, view.cardW)
+
         view.postInvalidateOnAnimation()
     }
 

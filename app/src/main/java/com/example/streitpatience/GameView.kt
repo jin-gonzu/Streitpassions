@@ -40,9 +40,11 @@ class GameView(context: Context) : BaseGameView(context) {
     /** Oberkante des Spielfelds = Unterkante der HUD-Leiste (+ Lücke). */
     internal var boardTop = 0f
 
-    private companion object {
+    internal companion object {
         /** Zusatzpuffer zwischen Header-Trennlinie und oberer Spielerzone. */
         const val TOP_ZONE_GAP = 6f
+        /** Dauer der KI-Fliganimation in Millisekunden. */
+        const val AI_ANIM_DURATION_MS = 300L
     }
 
     /** Rendering (Zeichnen) und Drag/Touch/Animationen: spezialisierte Helfer. */
@@ -86,6 +88,20 @@ class GameView(context: Context) : BaseGameView(context) {
      */
     internal var aiMoveFlashTarget: Pile? = null
     internal var aiMoveFlashAtMs: Long? = null
+
+    // ========== KI-Zug-Fliganimation ==========
+
+    /**
+     * Fliganimation für KI-Kartenzüge: Die bewegte Karte gleitet sichtbar
+     * von der Quelle zum Ziel, statt instantan zu erscheinen. Gespeichert
+     * werden Quelle, Karte und Startzeitpunkt; der Fortschritt wird in
+     * [GameViewRenderer.drawAiMoveAnimation] aus der verstrichenen Zeit
+     * berechnet (Muster wie [aiMoveFlashAtMs]).
+     */
+    internal var aiAnimFrom: Pile? = null
+    internal var aiAnimCard: Card? = null
+    internal var aiAnimTo: Pile? = null
+    internal var aiAnimAtMs: Long? = null
 
     /**
      * Issue #36: Zählt aufeinanderfolgende Exceptions der KI-Schritte –
@@ -147,6 +163,11 @@ class GameView(context: Context) : BaseGameView(context) {
         aiRetryGuard.reset()
         // Neuer KI-Zug: Mindest-Sichtzeit des vorherigen Zugs zurücksetzen.
         lastAiMoveAtMs = null
+        // Fliganimation zurücksetzen
+        aiAnimFrom = null
+        aiAnimCard = null
+        aiAnimTo = null
+        aiAnimAtMs = null
         // KI klopft sofort, wenn der menschliche Spieler nach seinem Ablegen noch
         // einen Pflichtzug (Ass-Stapel) hat – auch mitten im Zug des Menschen.
         // Debug-Modus KI vs KI: Die KI des Nicht-Säumigen klopft (claimStopp
@@ -181,6 +202,10 @@ class GameView(context: Context) : BaseGameView(context) {
             aiSteps = 0
             aiRetryGuard.reset()
             lastAiMoveAtMs = null
+            aiAnimFrom = null
+            aiAnimCard = null
+            aiAnimTo = null
+            aiAnimAtMs = null
         }
         // Mindest-Sichtzeit pro KI-Kartenzug (AiMovePacing): Der nächste
         // Schritt wartet mindestens so lange, dass der letzten Kartenzug
@@ -280,6 +305,15 @@ class GameView(context: Context) : BaseGameView(context) {
             lastAiMoveAtMs = SystemClock.elapsedRealtime()
             aiMoveFlashAtMs = lastAiMoveAtMs
             aiMoveFlashTarget = game.lastMove?.to
+            // Fliganimation: Quelle, Karte und Ziel des neuen Zugs merken,
+            // damit der Renderer die Karte von A nach B gleiten lassen kann.
+            val newEntry = lastMoveEntry()
+            if (newEntry != null && newEntry.kind == MoveKind.MOVE && newEntry.card != null) {
+                aiAnimFrom = newEntry.from
+                aiAnimCard = newEntry.card
+                aiAnimTo = newEntry.to
+                aiAnimAtMs = lastAiMoveAtMs
+            }
         }
         invalidate()
         scheduleAiIfTurn()
@@ -295,6 +329,10 @@ class GameView(context: Context) : BaseGameView(context) {
                     aiSteps = 0
                     aiRetryGuard.reset()
                     lastAiMoveAtMs = null
+                    aiAnimFrom = null
+                    aiAnimCard = null
+                    aiAnimTo = null
+                    aiAnimAtMs = null
                     invalidate()
                     scheduleAiIfTurn()
                     if (BuildConfig.DEBUG) GameLog.add("KI vs KI: neue Partie gestartet, currentPlayer=${game.currentPlayer}")
@@ -436,6 +474,9 @@ class GameView(context: Context) : BaseGameView(context) {
         // Gegnerzug-Hervorhebung: Start-/Zielfeld des letzten gegnerischen Zuges
         renderer.drawOpponentMoveHighlight(canvas)
 
+        // Fliganimation: KI-Karte gleitet von Quelle zu Ziel
+        renderer.drawAiMoveAnimation(canvas)
+
         // Kurzer Ziel-Puls nach jedem KI-Kartenzug (Mindest-Sichtzeit, s. AiMovePacing)
         renderer.drawAiMoveFlash(canvas)
 
@@ -465,19 +506,30 @@ class GameView(context: Context) : BaseGameView(context) {
     }
 
     /**
-     * Rückgängig ist möglich, wenn Züge in der Historie liegen und Eingaben erlaubt sind.
-     * Issue #48: Im Einzelspieler-Modus verweigert Game.canUndo() zusätzlich,
-     * sobald der oberste Historien-Eintrag der KI gehört (Zugende-Ablage oder
-     * Mittelzug) – die KI lässt sich so nicht neu würfeln.
-     * Issue #80: Undo gibt es nur im Spiel gegen die KI (vsAi, nicht aiVsAi) –
-     * nicht in 2-Spieler-lokal, nicht online, nicht im KI-vs-KI-Debugmodus.
+     * Gegen die KI: Undo nimmt den letzten menschlichen Zug zurück – inklusive
+     * aller KI-Züge danach (Game.undoToLastHumanMove). Funktioniert auch
+     * während des KI-Zugs. Nur gegen die KI (vsAi, nicht aiVsAi) – nicht in
+     * 2-Spieler-lokal, nicht online, nicht im KI-vs-KI-Debugmodus.
      */
     internal override fun undoAvailable(): Boolean =
-        game.vsAi && !game.aiVsAi && game.canUndo() && inputAllowed() && !isAiTurn()
+        game.vsAi && !game.aiVsAi && game.canUndoToLastHumanMove() && !game.drawOfferPending
 
-    /** Macht den letzten Zug rückgängig und meldet die Änderung (z. B. an den Multiplayer-Gast). */
+    /** Macht den letzten menschlichen Zug rückgängig (inkl. KI-Züge danach). */
     override fun performUndo() {
-        if (undoAvailable() && game.undo()) onLocalAction?.invoke()
+        if (undoAvailable() && game.undoToLastHumanMove()) {
+            // KI-Steuerung neu starten: Nach dem Undo ist der Mensch wieder am Zug,
+            // eine ggf. laufende KI-Sequenz muss gestoppt werden.
+            pauseAi()
+            //Animationszustand zurücksetzen
+            aiAnimFrom = null
+            aiAnimCard = null
+            aiAnimTo = null
+            aiAnimAtMs = null
+            aiMoveFlashTarget = null
+            aiMoveFlashAtMs = null
+            onLocalAction?.invoke()
+            kickAi()
+        }
     }
 
     /** Gibt den Bitmap-Cache der Kartenbilder frei (aufgerufen aus
@@ -691,6 +743,10 @@ class GameView(context: Context) : BaseGameView(context) {
         drag.cancelSnapBack()
         drag.cancelDropAnimation()
         removeCallbacks(aiRunnable)
+        aiAnimFrom = null
+        aiAnimCard = null
+        aiAnimTo = null
+        aiAnimAtMs = null
         super.onDetachedFromWindow()
     }
 }

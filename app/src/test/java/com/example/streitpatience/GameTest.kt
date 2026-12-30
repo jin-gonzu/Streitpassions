@@ -2122,6 +2122,109 @@ class GameTest {
         assertFalse(game.canUndo())
     }
 
+    // ========== TESTS FÜR undoToLastHumanMove() (Undo trotz KI-Züge) ==========
+
+    @Test
+    fun testUndoToLastHumanMove_CanUndoWhenAiMoveOnTop() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        // Mensch: Handkarte auf Ablage -> Zugende
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        // KI: Zugende-Ablage -> wieder Spieler 0
+        game.hands[1].cards.add(Card(Suit.HERZ, 8, 1, true))
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+
+        // Altes canUndo(): false (KI-Eintrag oben)
+        assertFalse(game.canUndo())
+        // Neues canUndoToLastHumanMove(): true (menschlicher Eintrag vorhanden)
+        assertTrue(game.canUndoToLastHumanMove())
+    }
+
+    @Test
+    fun testUndoToLastHumanMove_UndoesHumanAndAiMoves() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        val humanCard = Card(Suit.PIK, 9, 0, true)
+        val aiCard = Card(Suit.HERZ, 8, 1, true)
+        // Mensch: Hand -> Ablage (Zugende)
+        game.hands[0].cards.add(humanCard)
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        // KI: Hand -> Ablage (Zugende)
+        game.hands[1].cards.add(aiCard)
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+
+        // Undo muss BEIDE Züge zurücknehmen
+        assertTrue(game.undoToLastHumanMove())
+        assertEquals(humanCard, game.hands[0].top)
+        assertEquals(aiCard, game.hands[1].top)
+        assertEquals(0, game.wastes[0].cards.size)
+        assertEquals(0, game.wastes[1].cards.size)
+        assertEquals(0, game.currentPlayer)
+        // Historie ist leer
+        assertFalse(game.canUndoToLastHumanMove())
+    }
+
+    @Test
+    fun testUndoToLastHumanMove_MultipleAiMovesBetween() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        val humanCard = Card(Suit.PIK, 9, 0, true)
+        // Mensch: Hand -> Tableau (kein Zugende)
+        game.hands[0].cards.add(humanCard)
+        assertTrue(game.move(game.hands[0], game.tableau[0]))
+        assertEquals(0, game.currentPlayer)
+        // Mensch: noch eine Karte -> Ablage (Zugende)
+        game.hands[0].cards.add(Card(Suit.KARO, 5, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+        assertEquals(1, game.currentPlayer)
+        // KI: zwei Züge (Mittelzug + Zugende)
+        game.hands[1].cards.add(Card(Suit.HERZ, 8, 1, true))
+        assertTrue(game.move(game.hands[1], game.tableau[1]))
+        assertEquals(1, game.currentPlayer) // Mittelzug, KI bleibt am Zug
+        game.hands[1].cards.add(Card(Suit.KREUZ, 3, 1, true))
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+        assertEquals(0, game.currentPlayer)
+
+        // Undo muss ALLE drei KI/human-Züge seit dem letzten menschlichen
+        //Zugende zurücknehmen: KI-Zugende, KI-Mittelzug, menschliches Zugende.
+        // Der menschliche Tableau-Zug bleibt bestehen (war vor dem Zugende).
+        assertTrue(game.undoToLastHumanMove())
+        assertEquals(humanCard, game.tableau[0].top) // Erster menschlicher Zug bleibt
+        assertEquals(0, game.wastes[0].cards.size)    // Menschliches Zugende zurück
+        assertEquals(0, game.wastes[1].cards.size)    // KI-Zugende zurück
+        assertEquals(0, game.tableau[1].cards.size)   // KI-Mittelzug zurück
+    }
+
+    @Test
+    fun testUndoToLastHumanMove_NoHumanMoves_ReturnsFalse() {
+        vsAiUndoBoard()
+        game.vsAi = true
+        // Nur KI-Züge, kein menschlicher Eintrag
+        game.hands[1].cards.add(Card(Suit.HERZ, 8, 1, true))
+        game.currentPlayer = 1
+        assertTrue(game.move(game.hands[1], game.wastes[1]))
+
+        assertFalse(game.canUndoToLastHumanMove())
+        assertFalse(game.undoToLastHumanMove())
+    }
+
+    @Test
+    fun testUndoToLastHumanMove_NotVsAi_DelegatesToUndo() {
+        vsAiUndoBoard()
+        game.vsAi = false // Hot-Seat-Modus
+        game.hands[0].cards.add(Card(Suit.PIK, 9, 0, true))
+        assertTrue(game.move(game.hands[0], game.wastes[0]))
+
+        // Im Hot-Seat-Modus verhält sich undoToLastHumanMove wie undo()
+        assertTrue(game.undoToLastHumanMove())
+        assertEquals(0, game.wastes[0].cards.size)
+    }
+
     // ========== STOPP/KLOPFEN: Anspruch direkt nach dem Ablegen (nicht erst beim Zugwechsel) ==========
 
     @Test

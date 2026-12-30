@@ -51,6 +51,9 @@ internal class StartMenuController(
         internal set
     lateinit var nameBlackInput: EditText
         internal set
+    /** Debug-only: Seed-Eingabe für reproduzierbare Partien (leer = Zufall). */
+    lateinit var seedInput: EditText
+        internal set
     /** Statistik-Zeilen in den Spielerkarten ("0 S · 4 N · 0 U"). */
     private lateinit var scoreRedView: TextView
     private lateinit var scoreBlackView: TextView
@@ -164,7 +167,30 @@ internal class StartMenuController(
             aiVsAiButton.visibility = View.GONE
         }
 
+        // Debug-only: Seed-Eingabe für reproduzierbare Partien.
+        // Default-Seed voreintragen; leeres Feld = neuer Zufalls-Seed.
+        // Im Release ausgeblendet.
+        seedInput = startMenu.findViewById(R.id.menu_seed_input)
+        if (BuildConfig.DEBUG) {
+            seedInput.setText(DEFAULT_SEED.toString())
+            finishNameInputOnDone(seedInput)
+        } else {
+            seedInput.visibility = View.GONE
+        }
+
         return startMenu
+    }
+
+    /**
+     * Liest den eingegebenen Seed aus dem Debug-Feld.
+     * @return der geparste Seed oder null, wenn das Feld leer/ungültig ist
+     *         (dann soll ein neuer Zufalls-Seed erzeugt werden)
+     */
+    fun parseSeedInput(): Long? {
+        if (!BuildConfig.DEBUG) return null
+        val text = seedInput.text.toString().trim()
+        if (text.isEmpty()) return null
+        return text.toLongOrNull()
     }
 
     /** Schließt die Namens-Eingabe bei Done/Enter, ohne den automatischen
@@ -351,5 +377,8 @@ internal class StartMenuController(
 
         /** Anzeigename des Computergegners im Einzelspieler-Modus. */
         const val AI_OPPONENT_NAME = "Computer"
+
+        /** Default-Seed für das Debug-Eingabefeld (reproduzierbare Partie). */
+        const val DEFAULT_SEED = 1850650686109623150L
     }
 }

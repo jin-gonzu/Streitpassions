@@ -71,6 +71,7 @@
 
     <!-- Multiplayer (Online über Relay-Server) -->
     <string name="menu_ai_vs_ai">KI vs KI (Debug)</string>
+    <string name="menu_seed_hint">Seed (Debug, leer = Zufall)</string>
     <string name="mp_connecting">Verbinde mit %s…</string>
     <string name="mp_connecting_title">Verbindung wird aufgebaut</string>
     <string name="mp_connected_toast">Verbunden mit %s</string>

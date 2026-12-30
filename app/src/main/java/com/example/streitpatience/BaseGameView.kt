@@ -382,23 +382,21 @@ abstract class BaseGameView(context: Context) : View(context) {
     }
 
     /**
-     * Undo ist verfügbar, wenn Züge in der Historie liegen, Eingaben erlaubt
-     * sind und nicht die KI am Zug ist – seit Issue #80 nur im Spiel gegen
-     * die KI (vsAi, nicht aiVsAi): nicht in 2-Spieler-lokal, nicht online,
-     * nicht im KI-vs-KI-Debugmodus. Issue #48: Im Einzelspieler-Modus
-     * verweigert Game.canUndo() zusätzlich, sobald der oberste Historien-
-     * Eintrag der KI gehört – die KI lässt sich so nicht neu würfeln.
+     * Undo ist verfügbar, wenn ein menschlicher Zug in der Historie liegt.
+     * Gegen die KI (vsAi, nicht aiVsAi): Undo nimmt den letzten menschlichen
+     * Zug zurück – inklusive aller KI-Züge danach (Game.undoToLastHumanMove).
+     * Funktioniert auch während des KI-Zugs. Nicht in 2-Spieler-lokal,
+     * nicht online, nicht im KI-vs-KI-Debugmodus.
      */
     internal open fun undoAvailable(): Boolean {
         val g = game ?: return false
-        return g.vsAi && !g.aiVsAi && g.canUndo() && inputAllowed() && !isAiTurn()
+        return g.vsAi && !g.aiVsAi && g.canUndoToLastHumanMove() && !g.drawOfferPending
     }
 
-    /** Macht den letzten Zug rückgängig und meldet die Änderung (Issue #80:
-     *  gemeinsamer Aktions-Pfad für Touch und den TalkBack-Knoten, der die
-     *  aktuelle Guard-Prüfung über [undoAvailable] vornimmt). */
+    /** Macht den letzten menschlichen Zug rückgängig (inkl. KI-Züge danach)
+     *  und meldet die Änderung. */
     protected open fun performUndo() {
-        if (undoAvailable() && game?.undo() == true) onLocalAction?.invoke()
+        if (undoAvailable() && game?.undoToLastHumanMove() == true) onLocalAction?.invoke()
     }
 
     // ========== Gegnerzug-Hervorhebung ==========
