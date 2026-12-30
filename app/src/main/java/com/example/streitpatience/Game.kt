@@ -1041,7 +1041,7 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
      * bis zum letzten Eintrag mit [MoveHistory.previousCurrentPlayer] == 0
      * (menschlicher Spieler) und nimmt alle Einträge ab dort zurück.
      *
-     * Das লöst das Problem, dass Undo bisher unbrauchbar war, sobald die KI
+     * Das löst das Problem, dass Undo bisher unbrauchbar war, sobald die KI
      * auch nur einen Zug gemacht hatte: Der Button ist jetzt jederzeit
      * verfügbar, solange mindestens ein menschlicher Zug in der Historie liegt.
      *
