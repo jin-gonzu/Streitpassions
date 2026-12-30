@@ -35,30 +35,52 @@ class GameStateStore internal constructor(
 
     /** Lädt gespeicherte Punkte; defekte Daten ergeben einen leeren Stand. */
     fun loadScores() {
-        val json = prefs.getString(KEY_SCORES, null) ?: return
-        try {
-            scores.parse(json)
-        } catch (e: Exception) {
-            // Defekte Daten: leerer Punktestand statt Absturz oder Teilimport
-            scores.clear()
+        prefs.getString(KEY_SCORES, null)?.let { json ->
+            try {
+                scores.parse(json)
+            } catch (e: Exception) {
+                // Defekte Daten: leerer Punktestand statt Absturz oder Teilimport
+                scores.clear()
+            }
+        }
+        // KI-Stufen-Bilanz unter eigenem Schlüssel (Format von serialize()
+        // bleibt unverändert); defekte Daten ergeben eine leere Bilanz.
+        prefs.getString(KEY_AI_SCORES, null)?.let { aiJson ->
+            try {
+                scores.parseAiStats(aiJson)
+            } catch (e: Exception) {
+                // Defekte Daten: leere KI-Bilanz statt Absturz oder Teilimport
+            }
         }
     }
 
     /** Trägt ein Partieergebnis genau einmal ein und sichert Scores plus ID gemeinsam.
+     * @param aiDifficulty gespielte KI-Stufe bei Einzelspieler-Partien (Mensch =
+     *        Spieler 0), null bei Hotseat/Online – dann wird keine Stufen-Bilanz
+     *        geführt.
      * @return true, wenn das Ergebnis neu verbucht wurde. */
     fun recordResult(
         resultId: String,
         nameRed: String,
         nameBlack: String,
-        winner: Int?
+        winner: Int?,
+        aiDifficulty: AiDifficulty? = null
     ): Boolean {
         require(resultId.isNotBlank()) { "resultId darf nicht leer sein" }
         if (prefs.getString(KEY_LAST_RECORDED_RESULT_ID, null) == resultId) return false
         scores.recordGame(nameRed, nameBlack, winner)
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_SCORES, scores.serialize())
             .putString(KEY_LAST_RECORDED_RESULT_ID, resultId)
-            .apply()
+        if (aiDifficulty != null) {
+            scores.recordAiGame(aiDifficulty, winner)
+            editor.putString(KEY_AI_SCORES, scores.serializeAiStats())
+            // Freischaltung „Unfair“: erster Sieg des Menschen gegen HARD.
+            if (aiDifficulty == AiDifficulty.HARD && winner == 0) {
+                editor.putBoolean(KEY_UNFAIR_UNLOCKED, true)
+            }
+        }
+        editor.apply()
         return true
     }
 
@@ -99,6 +121,28 @@ class GameStateStore internal constructor(
     /** Sichert die gewählte Schwierigkeit des Computergegners dauerhaft. */
     fun saveAiDifficulty(difficulty: AiDifficulty) {
         prefs.edit().putString(KEY_AI_DIFFICULTY, difficulty.name).apply()
+    }
+
+    // ========== Freischaltung der Stufe EXPERT („Unfair“) ==========
+
+    /**
+     * True, wenn die Stufe EXPERT („Unfair“) spielbar ist: entweder wurde
+     * das Freischalt-Flag gesetzt (erster Sieg gegen HARD oder Bestandsschutz)
+     * oder die gespeicherte Stufen-Bilanz enthält mindestens einen Sieg
+     * gegen HARD.
+     */
+    fun isUnfairUnlocked(): Boolean =
+        prefs.getBoolean(KEY_UNFAIR_UNLOCKED, false) || scores.hasBeaten(AiDifficulty.HARD)
+
+    /**
+     * Bestandsschutz beim Update: Wer die Stufe EXPERT bereits als
+     * gespeicherte Schwierigkeit hat, darf sie weiter spielen, ohne erst
+     * gegen HARD gewinnen zu müssen. Idempotent.
+     */
+    fun grandfatherUnfairIfExpertSaved() {
+        if (loadAiDifficulty() == AiDifficulty.EXPERT) {
+            prefs.edit().putBoolean(KEY_UNFAIR_UNLOCKED, true).apply()
+        }
     }
 
     // ========== Onboarding-Flag (Issue #39) ==========
@@ -236,6 +280,8 @@ class GameStateStore internal constructor(
         private const val KEY_NAME_BLACK = "nameBlack"
         private const val KEY_VS_AI = "vsAi"
         private const val KEY_AI_DIFFICULTY = "aiDifficulty"
+        private const val KEY_AI_SCORES = "aiScores"
+        private const val KEY_UNFAIR_UNLOCKED = "unfairUnlocked"
         private const val KEY_ONBOARDING_DONE = "onboardingDone"
         private const val KEY_HAS_PLAYED_GAME = "hasPlayedGame"
         private const val KEY_HUD_GAME_ID = "hudGameId"

@@ -3,6 +3,7 @@ package com.example.streitpatience
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -17,9 +18,21 @@ private fun cappedActionLimit(value: Int): Int = value.coerceAtMost(MAX_AI_SIM_A
 private fun actionLimit(value: Int, allowLong: Boolean): Int =
     if (allowLong) value else cappedActionLimit(value)
 
+/** Liest eine Seed-Liste: ein Seed pro Zeile, `#`-Kommentare und Leerzeilen werden übersprungen. */
+private fun readSeedFile(file: File): List<Long> =
+    file.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .map { line ->
+            line.toLongOrNull()
+                ?: throw IllegalArgumentException("Ungültiger Seed in ${file.path}: $line")
+        }
+
 /**
  * Headless KI-gegen-KI-Simulation. Start über simulate-ai.sh oder mit
  * AI_SIM_GAMES>0 und --tests "com.example.streitpatience.AiVsAiSimulationTest".
+ * Alternativ definiert AI_SIM_SEED_FILE eine Datei mit einem Seed pro Zeile
+ * (Benchmark-Pools, siehe simulations/benchmark-baseline.sh).
  * Ohne AI_SIM_GAMES wird der konfigurierbare Lauf in der normalen Suite übersprungen.
  * Standard sind höchstens 150 Aktionen pro Partie; nur AI_SIM_ALLOW_LONG=true
  * erlaubt ein größeres Fenster für ausdrückliche Langzeit-Diagnosen. LIMIT ist kein Fehler und
@@ -37,7 +50,13 @@ class AiVsAiSimulationTest {
     @Test
     fun configuredAiVsAiSimulation() {
         val config = Config.fromEnvironment()
-        assumeTrue("AI_SIM_GAMES ist 0; Simulation nur auf ausdrücklichen Aufruf", config.games > 0)
+        val seeds = config.seedFile?.let { readSeedFile(File(it)) }
+            ?: (config.firstSeed until config.firstSeed + config.games).toList()
+        assumeTrue(
+            "Keine Seeds konfiguriert (AI_SIM_GAMES=0 ohne AI_SIM_SEED_FILE); " +
+                "Simulation nur auf ausdrücklichen Aufruf",
+            seeds.isNotEmpty()
+        )
         val reportDir = File(config.reportDir)
         check(reportDir.isDirectory || reportDir.mkdirs()) {
             "Berichtverzeichnis konnte nicht erstellt werden: ${config.reportDir}"
@@ -47,14 +66,16 @@ class AiVsAiSimulationTest {
         val results = mutableListOf<GameResult>()
         try {
             GameLog.muted = true
-            for (index in 0 until config.games) {
-                results.add(runGame(config.firstSeed + index, config, reportDir))
+            for (seed in seeds) {
+                results.add(runGame(seed, config, reportDir))
             }
         } finally {
             GameLog.muted = previousMuted
         }
 
-        val summary = summary(results, config, reportDir)
+        val seedLabel = config.seedFile?.let { "Datei $it (${seeds.size} Seeds)" }
+            ?: "${config.firstSeed}..${config.firstSeed + results.size - 1}"
+        val summary = summary(results, config, reportDir, seedLabel)
         File(reportDir, "summary.txt").writeText(summary)
         File(reportDir, "results.txt").writeText(
             results.joinToString("\n", postfix = "\n") { it.line() }
@@ -82,6 +103,29 @@ class AiVsAiSimulationTest {
         assertEquals(75, cappedActionLimit(75))
         assertEquals(150, actionLimit(20_000, allowLong = false))
         assertEquals(20_000, actionLimit(20_000, allowLong = true))
+    }
+
+    @Test
+    fun seedFileParsingReadsSeedsAndSkipsComments() {
+        val file = Files.createTempFile("streitpassions-seeds", ".txt").toFile()
+        try {
+            file.writeText("# Kommentar\n\n42\n-7\n  13  \n")
+            assertEquals(listOf(42L, -7L, 13L), readSeedFile(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun seedFileParsingRejectsInvalidLines() {
+        val file = Files.createTempFile("streitpassions-seeds", ".txt").toFile()
+        try {
+            file.writeText("42\nabc\n")
+            val error = assertThrows(IllegalArgumentException::class.java) { readSeedFile(file) }
+            assertTrue(error.message!!.contains("abc"))
+        } finally {
+            file.delete()
+        }
     }
 
     @Test
@@ -345,14 +389,14 @@ class AiVsAiSimulationTest {
         File(reportDir, "$filePrefix-$seed.txt").writeText(text)
     }
 
-    private fun summary(results: List<GameResult>, config: Config, reportDir: File): String {
+    private fun summary(results: List<GameResult>, config: Config, reportDir: File, seedLabel: String): String {
         val failures = results.filter { it.failure != null }
         val completed = results.count { it.failure == null && (it.winner != null || it.draw) }
         val limits = results.count { it.limitReached }
         return buildString {
             appendLine(
                 "AI-Simulation: ${results.size}x ${config.player0} (p0) vs ${config.player1} (p1), " +
-                    "Seeds ${config.firstSeed}..${config.firstSeed + results.size - 1}, " +
+                    "Seeds $seedLabel, " +
                     "Fenster=${config.maxActions} Aktionen"
             )
             appendLine("Regeln: ${config.ruleLabel()}")
@@ -392,6 +436,7 @@ class AiVsAiSimulationTest {
     private data class Config(
         val games: Int,
         val firstSeed: Long,
+        val seedFile: String? = null,
         val player0: AiDifficulty,
         val player1: AiDifficulty,
         val maxActions: Int,
@@ -415,6 +460,7 @@ class AiVsAiSimulationTest {
             fun fromEnvironment() = Config(
                 games = envInt("AI_SIM_GAMES", 0),
                 firstSeed = envLong("AI_SIM_SEED", 1L),
+                seedFile = System.getenv("AI_SIM_SEED_FILE")?.takeIf { it.isNotBlank() },
                 player0 = envDifficulty("AI_SIM_P0"),
                 player1 = envDifficulty("AI_SIM_P1"),
                 maxActions = actionLimit(

@@ -16,16 +16,20 @@ import com.example.streitpatience.ai.policy.EasyPolicy
  *   Unterschied.
  * - [HARD]: bisherige Logik mit bester Zugauswahl, Gegenzug-Bewertung,
  *   Ausgrab-Ketten und Zugplanung mit Simulation.
+ * - [EXPERT]: suchbasierte 2-Ply-Minimax-Auswahl in [ExpertPolicy] über der
+ *   HARD-Heuristik; bisher nur in Simulationen und Tests verwendet, nicht
+ *   im Startmenü angeboten.
  *
  * Die Karten-Zugauswahlimplementierungen liegen hinter [KiStrategy]:
- * [EasyPolicy] für EASY und [GreedyAi] für MEDIUM/HARD.
+ * [EasyPolicy] für EASY, [GreedyAi] für MEDIUM/HARD und [ExpertPolicy]
+ * für EXPERT.
  *
  * Nur EASY zieht seine Zufälligkeit aus einem seeded Random ([AiPlayer]
  * Konstruktor-Parameter `seed`), damit Unit-Tests deterministisch sind.
  * Reine Kotlin-Logik ohne Android-Abhängigkeiten.
  */
 enum class AiDifficulty {
-    EASY, MEDIUM, HARD;
+    EASY, MEDIUM, HARD, EXPERT;
 
     /**
      * Issue #36 (#17/#35): Standard-Restkartenschwelle, ab der die Stufe die
@@ -33,13 +37,14 @@ enum class AiDifficulty {
      * AiPlayer-Konstruktor individuell überschrieben werden.
      * - EASY: Phasen-/Rennbewertung deaktiviert (nie FUEHRUNG, nur Status quo),
      * - MEDIUM: erst bei klarem Vorsprung (6 Karten) Tempo spielen,
-     * - HARD: bisheriger Standard aus Issue #35 (4 Karten).
+     * - HARD: bisheriger Standard aus Issue #35 (4 Karten),
+     * - EXPERT: wie HARD (4 Karten).
      */
     internal val defaultLeadThreshold: Int
         get() = when (this) {
             EASY -> PHASE_DISABLED_THRESHOLD
             MEDIUM -> MEDIUM_PHASE_THRESHOLD
-            HARD -> AiPlayer.DEFAULT_LEAD_THRESHOLD
+            HARD, EXPERT -> AiPlayer.DEFAULT_LEAD_THRESHOLD
         }
 
     /**
@@ -50,7 +55,7 @@ enum class AiDifficulty {
         get() = when (this) {
             EASY -> PHASE_DISABLED_THRESHOLD
             MEDIUM -> MEDIUM_PHASE_THRESHOLD
-            HARD -> AiPlayer.DEFAULT_TRAIL_THRESHOLD
+            HARD, EXPERT -> AiPlayer.DEFAULT_TRAIL_THRESHOLD
         }
 
     companion object {

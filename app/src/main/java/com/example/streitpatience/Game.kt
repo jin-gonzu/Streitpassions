@@ -756,6 +756,16 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
         findFoundationMoveFrom(player, sourceType) != null
 
     /**
+     * True, wenn [pile] ein vollendeter Ass-Stapel ist (Ass bis König =
+     * 13 Karten, Regel über baseCanMove erzwungen). Die UI zeigt einen
+     * vollendeten Ass-Stapel wie im realen Spiel umgedreht: statt des
+     * Königs liegt der Kartenrücken oben (Issue „Ass-Stapel markieren“).
+     * Bewusst Typ-Prüfung: Auch der Dreizehner-Stapel hat 13 Karten.
+     */
+    fun isFoundationComplete(pile: Pile): Boolean =
+        pile.type == PileType.FOUNDATION && pile.cards.size == 13
+
+    /**
      * Erster möglicher Pflichtzug (Ass-Stapel) des Spielers [player] in zwei
      * Prioritätsstufen: P1 = Tableau → Ass-Stapel (immer Pflicht und Vorrang
      * vor allem), sonst P2 = eigener Stapel (Dreizehner/Waste/Hand) → Ass-Stapel.
@@ -1036,6 +1046,42 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     }
 
     /**
+     * Gegen die KI: Macht den letzten menschlichen Zug rückgängig – inklusive
+     * aller KI-Züge, die danach erfolgt sind. Geht rückwärts durch die Historie
+     * bis zum letzten Eintrag mit [MoveHistory.previousCurrentPlayer] == 0
+     * (menschlicher Spieler) und nimmt alle Einträge ab dort zurück.
+     *
+     * Das löst das Problem, dass Undo bisher unbrauchbar war, sobald die KI
+     * auch nur einen Zug gemacht hatte: Der Button ist jetzt jederzeit
+     * verfügbar, solange mindestens ein menschlicher Zug in der Historie liegt.
+     *
+     * @return true, wenn mindestens ein Zug rückgängig gemacht wurde
+     */
+    fun undoToLastHumanMove(): Boolean {
+        if (drawOfferPending || moveHistory.isEmpty()) return false
+        if (!vsAi) return undo() // Hot-Seat: unverändertes Verhalten
+
+        // Letzten menschlichen Eintrag finden (rückwärts suchen)
+        val lastHumanIndex = moveHistory.indexOfLast { it.previousCurrentPlayer == 0 }
+        if (lastHumanIndex < 0) return false
+
+        // Alle Einträge ab dem letzten menschlichen Zug rückgängig machen
+        // (einschließlich der KI-Züge danach)
+        var undoneAny = false
+        while (moveHistory.size > lastHumanIndex) {
+            if (undoLastMove()) {
+                undoneAny = true
+            } else {
+                // Sicherheitsprüfung in undoLastMove() hat den Eintrag
+                // zurückgelegt – abbrechen, um inkonsistenten Zustand zu vermeiden
+                break
+            }
+        }
+        if (undoneAny) resetRepetitionHistory()
+        return undoneAny
+    }
+
+    /**
      * Gibt zurück, ob ein Rückgängig möglich ist.
      * Issue #48: Im Einzelspieler-Modus ([vsAi]) nimmt Undo nur Einträge des
      * menschlichen Spielers (Spieler 0) zurück. Liegt die Zugende-Ablage der
@@ -1049,6 +1095,15 @@ class Game private constructor(skipNewGame: Boolean) : Parcelable {
     fun canUndo(): Boolean =
         !drawOfferPending && moveHistory.isNotEmpty() &&
             !(vsAi && moveHistory.last().previousCurrentPlayer != 0)
+
+    /**
+     * Gegen die KI: True, wenn [undoToLastHumanMove] einen Zug zurücknehmen
+     * könnte – also mindestens ein menschlicher Eintrag in der Historie liegt.
+     * Im Gegensatz zu [canUndo] ist dabei egal, ob die KI dazwischen oder
+     * zuletzt gezogen hat.
+     */
+    fun canUndoToLastHumanMove(): Boolean =
+        !drawOfferPending && vsAi && moveHistory.any { it.previousCurrentPlayer == 0 }
 
     /**
      * Löscht die Zug-Historie und startet die Wiederholungszählung am aktuellen Zustand neu.

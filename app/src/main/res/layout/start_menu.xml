@@ -283,7 +283,7 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:background="@drawable/bg_menu_pill"
                     android:text="@string/ai_difficulty_easy"
@@ -308,13 +308,51 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
                     android:gravity="center"
                     android:background="@drawable/bg_menu_pill"
                     android:text="@string/ai_difficulty_hard"
                     android:textSize="12.5sp"
                     android:textColor="@color/menu_white_85" />
+
+                <TextView
+                    android:id="@+id/menu_ai_difficulty_expert"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="2dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_menu_pill"
+                    android:text="@string/ai_difficulty_expert"
+                    android:textSize="12.5sp"
+                    android:textColor="@color/menu_white_85" />
             </LinearLayout>
+
+            <!-- Freischalt-Hinweis für die Stufe „Unfair“: nur sichtbar, solange
+                 EXPERT gesperrt ist (StartMenuController steuert die Sichtbarkeit). -->
+            <TextView
+                android:id="@+id/menu_ai_difficulty_lock_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="12sp"
+                android:textColor="@color/menu_gold"
+                android:visibility="gone"
+                tools:text="Unfair ist noch gesperrt: Gewinne einmal gegen Schwer, um die Stufe freizuschalten." />
+
+            <!-- Bilanz des Menschen gegen die gewählte KI-Stufe (nur im
+                 Einzelspieler-Modus sichtbar, Sichtbarkeit wie die Pillen-Gruppe). -->
+            <TextView
+                android:id="@+id/menu_ai_difficulty_stats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textSize="12sp"
+                android:alpha="0.75"
+                android:textColor="#FFFFFFFF"
+                android:visibility="gone"
+                tools:text="Bilanz gegen Schwer: 2 S · 1 N · 0 U" />
 
             <!-- Online-Multiplayer (Relay-Server): Host erstellt einen Raum (Code wird
                  im Warte-Dialog angezeigt), Gast tritt mit dem Code bei. Sekundär-Reihe
@@ -490,6 +528,28 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
             </LinearLayout>
+
+            <!-- Debug-only: Seed-Eingabe für reproduzierbare Partien.
+                 Leer = neuer Zufalls-Seed. Default voreingetragen.
+                 Im Release blendet StartMenuController dieses Feld aus. -->
+            <EditText
+                android:id="@+id/menu_seed_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_onboarding_input"
+                android:gravity="center"
+                android:hint="@string/menu_seed_hint"
+                android:inputType="numberSigned"
+                android:importantForAutofill="no"
+                android:maxLines="1"
+                android:imeOptions="actionDone"
+                android:minHeight="48dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textSize="14sp"
+                android:textColor="@color/onboarding_ink"
+                android:textColorHint="@color/onboarding_ink_soft" />
 
             <!-- Debug-only: KI vs KI – beide Seiten vom Computer spielen lassen.
                  Dezenter Text-Button am Ende statt in der Hauptspalte; im Release
