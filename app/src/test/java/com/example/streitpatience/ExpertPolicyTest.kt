@@ -6,6 +6,7 @@ import com.example.streitpatience.ai.core.GameAiView
 import com.example.streitpatience.ai.core.GameLegalMoveGenerator
 import com.example.streitpatience.ai.policy.ExpertPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -158,5 +159,55 @@ class ExpertPolicyTest {
         assertEquals(104, game.allPiles.sumOf { it.cards.size })
         assertEquals(52, game.allPiles.sumOf { pile -> pile.cards.count { it.owner == 0 } })
         assertEquals(52, game.allPiles.sumOf { pile -> pile.cards.count { it.owner == 1 } })
+    }
+
+    @Test
+    fun progressMoveClassification() {
+        val policy = ExpertPolicy(player = 0)
+        val hand0 = Pile(PileType.HAND, owner = 0)
+        val waste0 = Pile(PileType.WASTE, owner = 0)
+        val reserve0 = Pile(PileType.RESERVE, owner = 0)
+        val waste1 = Pile(PileType.WASTE, owner = 1)
+        val reserve1 = Pile(PileType.RESERVE, owner = 1)
+        val tableau = Pile(PileType.TABLEAU, owner = -1)
+        val foundation = Pile(PileType.FOUNDATION, owner = -1)
+
+        // Eigene gezählte Stapel verlassen = sofortiger Rest-Fortschritt …
+        assertTrue(policy.isProgressMove(AiAction.Play(hand0, foundation), 0))
+        assertTrue(policy.isProgressMove(AiAction.Play(hand0, tableau), 0))
+        assertTrue(policy.isProgressMove(AiAction.Play(reserve0, tableau), 0))
+        assertTrue(policy.isProgressMove(AiAction.Play(waste0, foundation), 0))
+        // … außer auf den eigenen gezählten Stapel (Hand→eigene Ablage = Zugende) …
+        assertFalse(policy.isProgressMove(AiAction.Play(hand0, waste0), 0))
+        assertFalse(policy.isProgressMove(AiAction.Play(waste0, reserve0), 0))
+        // … oder der Zug belastet einen gegnerischen gezählten Stapel (Streit) …
+        assertTrue(policy.isProgressMove(AiAction.Play(hand0, waste1), 0))
+        assertTrue(policy.isProgressMove(AiAction.Play(tableau, reserve1), 0))
+        // Reine Umsortierung ist restneutral und zählt nicht …
+        assertFalse(policy.isProgressMove(AiAction.Play(tableau, tableau), 0))
+        assertFalse(policy.isProgressMove(AiAction.Play(tableau, foundation), 0))
+        // Perspektivwechsel: für Spieler 1 ist hand0 ein Gegnerstapel.
+        assertTrue(policy.isProgressMove(AiAction.Play(tableau, hand0), 1))
+        assertFalse(policy.isProgressMove(AiAction.Play(hand0, foundation), 1))
+    }
+
+    @Test
+    fun workBudgetLimitsCandidateEvaluations() {
+        val game = simGame(seed = 1L)
+        val player = game.currentPlayer
+        // Minimales Budget: genau ein Kandidat wird bewertet.
+        val tiny = ExpertPolicy(player, candidateWorkBudget = 1)
+        tiny.chooseMove(GameAiView(game), context(player))
+        assertEquals(1, tiny.lastCandidateEvaluations)
+        // Standard-Budget: mindestens ein, höchstens maxOwnCandidates Kandidaten.
+        val standard = ExpertPolicy(player)
+        standard.chooseMove(GameAiView(game), context(player))
+        assertTrue(standard.lastCandidateEvaluations >= 1)
+        assertTrue(standard.lastCandidateEvaluations <= 12)
+        // Auch mit Mini-Budget bleibt die Entscheidung deterministisch.
+        val first = tiny.chooseMove(GameAiView(game), context(player))
+        val second = ExpertPolicy(player, candidateWorkBudget = 1)
+            .chooseMove(GameAiView(game), context(player))
+        assertEquals(first, second)
     }
 }

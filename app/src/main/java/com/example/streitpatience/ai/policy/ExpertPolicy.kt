@@ -36,9 +36,13 @@ import com.example.streitpatience.remainingCards
  *    inklusive Fallback (Aufdecken, Ablegen auf eigene Ablage = Zugende, Pass).
  * 4. Kompletten gegnerischen Zug greedy nach der HARD-Heuristik simulieren,
  *    danach eigener Stopp-Anspruch auf den Gegnerzug.
- * 5. Statische Bewertung des Endzustands: Restkarten-Differenz (Hand + Ablage
- *    + Dreizehner) aus Sicht von [player] – wer zuerst ohne Restkarten ist,
- *    gewinnt. Terminalzustände (Sieg/Niederlage/Remis) haben eigene Werte.
+ * 5. Statische Bewertung des Endzustands aus Sicht von [player]: Restkarten-
+ *    Differenz (Hand + Ablage + Dreizehner) ×1000, Reserve-Differenz ×300,
+ *    Fortschritts-Mobilität ×100 (nur Züge, die sofort Restkarten abbauen
+ *    oder den Gegner belasten – reine Tableau-Umsortierung zählt nicht mehr,
+ *    sie hat im Live-Spiel ganze Züge ohne Rest-Fortschritt verbrannt) und
+ *    nichtlinearer Endgame-Term ×400. Terminalzustände (Sieg/Niederlage/
+ *    Remis) haben eigene Werte.
  *
  * Kandidatenauswahl: Alle legalen Züge werden mit der HARD-Heuristik
  * ([AiScoring]) vorsortiert und auf die besten [maxOwnCandidates] begrenzt.
@@ -58,29 +62,32 @@ import com.example.streitpatience.remainingCards
  * immer den Höchstscore und werden daher in der Greedy-Simulation nie
  * übersehen; der Fallback erreicht sie nur, wenn kein Foundation-Zug existiert.
  *
- * Bewusste Grenzen (spätere Ausbaustufen): statische Bewertung nur über
- * Restkarten-Differenz (keine Mobilitäts-/Positions-Terme); greedy statt
- * suchbasierter Zugfortsetzung.
+ * Bewusste Grenzen (spätere Ausbaustufen): greedy statt suchbasierter
+ * Zugfortsetzung. Die Kandidatensuche arbeitet mit einem deterministischen
+ * Arbeitsbudget in Aktions-Einheiten ([candidateWorkBudget]): Teure Kandidaten
+ * (viele simulierte Aktionen) verbrauchen mehr Budget, sodass in komplexen
+ * Stellungen weniger Kandidaten bewertet werden und die Entscheidung in
+ * Echtzeit spielbar bleibt. Bewusst kein Wall-Clock-Deckel – der würde die
+ * bit-identische Reproduzierbarkeit der Simulationen brechen.
  */
 internal class ExpertPolicy(
     private val player: Int,
     private val moveGenerator: LegalMoveGenerator = GameLegalMoveGenerator(),
     private val maxOwnCandidates: Int = DEFAULT_MAX_OWN_CANDIDATES,
     private val maxOwnTurnActions: Int = DEFAULT_MAX_TURN_ACTIONS,
-    private val maxOpponentTurnActions: Int = DEFAULT_MAX_TURN_ACTIONS
+    private val maxOpponentTurnActions: Int = DEFAULT_MAX_TURN_ACTIONS,
+    private val candidateWorkBudget: Int = DEFAULT_CANDIDATE_WORK_BUDGET
 ) : AiPolicy {
 
     private val executor = AiActionExecutor()
 
+    /** Diagnose (Tests): Anzahl tatsächlich bewerteter Kandidaten der letzten Entscheidung. */
+    internal var lastCandidateEvaluations: Int = 0
+        private set
+
     /** HARD-Heuristik zur Vorsortierung und für den eigenen Greedy-Zug. */
     private val ownScoring = AiScoring(
         player, AiDifficulty.HARD,
-        AiPlayer.DEFAULT_LEAD_THRESHOLD, AiPlayer.DEFAULT_TRAIL_THRESHOLD
-    )
-
-    /** Gleiches Heuristik-Modell für den simulierten gegnerischen Zug. */
-    private val opponentScoring = AiScoring(
-        1 - player, AiDifficulty.HARD,
         AiPlayer.DEFAULT_LEAD_THRESHOLD, AiPlayer.DEFAULT_TRAIL_THRESHOLD
     )
 
@@ -109,7 +116,13 @@ internal class ExpertPolicy(
         // die nur die Dreifachwiederholung füttern.
         var bestScore = evaluateFallback(game)
         var best: AiAction.CardMove? = null
+        val budget = WorkBudget(candidateWorkBudget)
+        lastCandidateEvaluations = 0
         for ((move, _) in ranked) {
+            // Arbeitsbudget erschöpft: besten bisherigen Kandidaten spielen.
+            // Ein begonnener Kandidat wird immer vollständig zu Ende bewertet
+            // (sonst wäre seine Zyklus-Bewertung unvollständig und irreführend).
+            if (budget.remaining <= 0) break
             // Strenger Loop-Schutz wie EasyPolicy: besuchte Folgezustände
             // werden übersprungen, kein Rückfall in den ungefilterten Pool.
             if (boardKeyAfterMove(game, move) in context.loopGuard) continue
@@ -121,7 +134,8 @@ internal class ExpertPolicy(
             if (isTableauShuffle(move) && context.tableauShuffles >= MAX_TABLEAU_SHUFFLES_PER_TURN) {
                 continue
             }
-            val score = evaluateMove(game, move)
+            val score = evaluateMove(game, move, budget)
+            lastCandidateEvaluations++
             if (score > bestScore) {
                 bestScore = score
                 best = move
@@ -130,45 +144,73 @@ internal class ExpertPolicy(
         return best
     }
 
+    /**
+     * Deterministisches Arbeitsbudget in Aktions-Einheiten: Jede simulierte
+     * Aktion, jeder Kandidat und jeder StateSnapshot verbraucht Einheiten.
+     * Rein zustandsabhängig gezählt – damit bleiben Simulationen bit-identisch
+     * reproduzierbar (ein Wall-Clock-Deckel würde das brechen).
+     */
+    private class WorkBudget(var remaining: Int) {
+        fun charge(units: Int = WORK_PER_ACTION) {
+            remaining -= units
+        }
+    }
+
     /** Tableau↔Tableau-Zug (restneutral und umkehrbar – die Shuffle-Klasse). */
     private fun isTableauShuffle(move: AiAction.CardMove): Boolean =
         move.from.type == PileType.TABLEAU && move.to.type == PileType.TABLEAU
 
     /** Wert der Fallback-Aktion (wie AiPlayer.fallbackAction) über den Zugzyklus. */
     private fun evaluateFallback(game: Game): Long = muteGameLog {
+        // Eigener, großzügiger Budget-Anteil: Die Fallback-Bewertung muss
+        // immer vollständig laufen (faire Baseline), ist aber als einzelne
+        // Zyklus-Bewertung ohnehin durch die Aktions-Caps begrenzt.
+        val budget = WorkBudget(FALLBACK_WORK_BUDGET)
+        budget.charge(WORK_PER_SNAPSHOT)
         val sim = StateSnapshot.of(game).game
         if (!simulateFallback(sim, player)) return@muteGameLog staticEval(sim)
-        evaluateAfterOwnMove(sim)
+        budget.charge()
+        evaluateAfterOwnMove(sim, budget)
     }
 
     /** Bewertet einen eigenen Zug über den kompletten Zugzyklus (s. KDoc). */
-    private fun evaluateMove(game: Game, move: AiAction.CardMove): Long = muteGameLog {
+    private fun evaluateMove(game: Game, move: AiAction.CardMove, budget: WorkBudget): Long = muteGameLog {
+        budget.charge(WORK_PER_CANDIDATE + WORK_PER_SNAPSHOT)
         val sim = StateSnapshot.of(game).game
         if (!executeOn(sim, game, move, player)) return@muteGameLog Long.MIN_VALUE + 1
-        evaluateAfterOwnMove(sim)
+        evaluateAfterOwnMove(sim, budget)
     }
 
-    private fun evaluateAfterOwnMove(sim: Game): Long {
+    private fun evaluateAfterOwnMove(sim: Game, budget: WorkBudget): Long {
         if (sim.isGameOver()) return terminalValue(sim)
         // Sofortiger Stopp-Anspruch des Gegners auf meinen Zug.
         if (sim.stoppClaimableFor == player) {
+            budget.charge()
             sim.claimStopp(1 - player)
             if (sim.isGameOver()) return terminalValue(sim)
         }
         // Rest meines Zuges greedy weiterspielen (inkl. Fallback = Zugende).
         if (sim.currentPlayer == player) {
-            simulateGreedyTurn(sim, player, ownScoring, maxOwnTurnActions)
+            simulateGreedyTurn(sim, player, ownScoring, maxOwnTurnActions, budget)
             if (sim.isGameOver()) return terminalValue(sim)
             if (sim.stoppClaimableFor == player) {
+                budget.charge()
                 sim.claimStopp(1 - player)
                 if (sim.isGameOver()) return terminalValue(sim)
             }
         }
         if (sim.currentPlayer == player) return staticEval(sim) // Aktions-Cap erreicht
         // Kompletter gegnerischer Zug (echter HARD inkl. Zugplanung),
-        // danach mein Stopp-Anspruch darauf.
+        // danach mein Stopp-Anspruch darauf. takeTurn ist nicht unterbrechbar –
+        // seine Aktionen werden über die Historie nachbelastet und begrenzen
+        // dadurch die Anzahl weiterer Kandidaten. Gegner-Aktionen wiegen
+        // schwerer (HARD-Zugplanung mit Snapshots pro Aktion ist die teuerste
+        // reale Arbeit pro Kandidat).
+        val historyBefore = sim.moveHistory.size
         opponentAi.takeTurn(sim, maxOpponentTurnActions)
+        budget.charge((sim.moveHistory.size - historyBefore) * WORK_PER_OPPONENT_ACTION)
         if (sim.stoppClaimableFor == 1 - player && !sim.isGameOver()) {
+            budget.charge()
             sim.claimStopp(player)
         }
         if (sim.isGameOver()) return terminalValue(sim)
@@ -181,11 +223,14 @@ internal class ExpertPolicy(
      * Ablegen auf eigene Ablage = Zugende, Ablage wenden, Pass). Bricht bei
      * Wiederholung eines Brettzustands ab (Oszillations-Schutz).
      */
-    private fun simulateGreedyTurn(sim: Game, mover: Int, scoring: AiScoring, maxActions: Int) {
+    private fun simulateGreedyTurn(
+        sim: Game, mover: Int, scoring: AiScoring, maxActions: Int, budget: WorkBudget
+    ) {
         val visited = HashSet<String>()
         var actions = 0
         while (actions < maxActions && !sim.isGameOver() && sim.currentPlayer == mover) {
             if (!visited.add(boardKey(sim))) break
+            budget.charge()
             val move = moveGenerator.cardMoves(sim)
                 .map { it to scoring.candidateScore(sim, it) }
                 .filter { it.second > MIN_MOVE_SCORE }
@@ -234,10 +279,14 @@ internal class ExpertPolicy(
         // zählt daher zusätzlich negativ, gegnerische positiv.
         score += (state.reserves[1 - player].cards.size - state.reserves[player].cards.size) *
             RESERVE_WEIGHT
-        // Mobilität: produktive Züge (Score über MIN_MOVE_SCORE) beider Seiten.
-        // currentPlayer wird dafür kurz umgeschaltet (wie AiOpponentReply).
-        score += (productiveMoves(state, player, ownScoring) -
-            productiveMoves(state, 1 - player, opponentScoring)) * MOBILITY_WEIGHT
+        // Mobilität: nur echte Rest-Fortschritte beider Seiten zählen (eigene
+        // Hand-/Ablage-/Reserve-Karten verlassen oder gegnerische Stapel
+        // belasten). Reine Tableau-Umsortierung darf die Bewertung nicht
+        // mehr aufblähen – sie hat im Live-Spiel ganze Züge ohne Rest-
+        // Fortschritt verbrannt. currentPlayer wird dafür kurz umgeschaltet
+        // (wie AiOpponentReply).
+        score += (progressMoves(state, player) -
+            progressMoves(state, 1 - player)) * MOBILITY_WEIGHT
         // Nichtlinearer Endgame-Term: Die letzten eigenen Restkarten sind viel
         // wertvoller als die ersten (Sieg naht), ein Gegner kurz vor dem Sieg
         // ist akut gefährlich. Linear allein unterschätzt den Endspurt.
@@ -247,15 +296,30 @@ internal class ExpertPolicy(
         return score
     }
 
-    /** Anzahl produktiver Züge von [p] in [state]; schaltet currentPlayer kurz um. */
-    private fun productiveMoves(state: Game, p: Int, scoring: AiScoring): Int {
+    /** Anzahl sofort restabbauender Züge von [p] in [state]; schaltet currentPlayer kurz um. */
+    private fun progressMoves(state: Game, p: Int): Int {
         val saved = state.currentPlayer
         state.currentPlayer = p
         return try {
-            moveGenerator.cardMoves(state).count { scoring.candidateScore(state, it) > MIN_MOVE_SCORE }
+            moveGenerator.cardMoves(state).count { isProgressMove(it, p) }
         } finally {
             state.currentPlayer = saved
         }
+    }
+
+    /**
+     * True, wenn [move] aus Sicht von [p] sofort Restkarten abbaut: eine Karte
+     * verlässt einen eigenen gezählten Stapel (Hand/Ablage/Reserve) – außer auf
+     * einen eigenen gezählten Stapel (Hand→eigene Ablage ist restneutral und
+     * Zugende) – oder der Zug belastet einen gezählten Stapel des Gegners
+     * (Streit). Tableau-Umsortierung und Tableau→Foundation sind restneutral
+     * und zählen bewusst nicht.
+     */
+    internal fun isProgressMove(move: AiAction.CardMove, p: Int): Boolean {
+        val fromOwnCounted = move.from.owner == p && move.from.type in COUNTED_PILE_TYPES
+        val toOwnCounted = move.to.owner == p && move.to.type in COUNTED_PILE_TYPES
+        val toOpponentCounted = move.to.owner == 1 - p && move.to.type in COUNTED_PILE_TYPES
+        return (fromOwnCounted && !toOwnCounted) || toOpponentCounted
     }
 
     private fun terminalValue(state: Game): Long = when (state.winner) {
@@ -306,5 +370,31 @@ internal class ExpertPolicy(
         private const val WIN_VALUE = 1_000_000_000L
         private const val LOSS_VALUE = -1_000_000_000L
         private const val DRAW_VALUE = 0L
+
+        /** Gezählte Stapel (Restkarten): Hand, Ablage, Dreizehner. */
+        private val COUNTED_PILE_TYPES = setOf(PileType.HAND, PileType.WASTE, PileType.RESERVE)
+
+        /** Arbeitsbudget-Einheiten: simulierte Aktion, Kandidat, StateSnapshot. */
+        private const val WORK_PER_ACTION = 1
+        private const val WORK_PER_CANDIDATE = 1
+        private const val WORK_PER_SNAPSHOT = 3
+
+        /**
+         * Gewicht einer simulierten Gegner-Aktion: Die HARD-Zugplanung des
+         * Gegnermodells (Snapshots pro Aktion) ist real deutlich teurer als
+         * eine eigene Greedy-Aktion – das Gewicht kalibriert das Budget auf
+         * die reale Laufzeit.
+         */
+        private const val WORK_PER_OPPONENT_ACTION = 3
+
+        /**
+         * Kandidaten-Budget pro Entscheidung in Aktions-Einheiten. Begrenzt die
+         * Zahl bewerteter Kandidaten in komplexen Stellungen (Latenz-Deckel);
+         * in einfachen Stellungen reichen 12 Kandidaten ohnehin weniger auf.
+         */
+        private const val DEFAULT_CANDIDATE_WORK_BUDGET = 100
+
+        /** Budget-Anteil der Fallback-Bewertung (eine Zyklus-Bewertung, generous bemessen). */
+        private const val FALLBACK_WORK_BUDGET = 64
     }
 }
